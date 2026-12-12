@@ -830,16 +830,22 @@ export function doctorEMR(params) {
                     <div class="flex-1">
                       <p class="text-sm font-medium text-gray-800">Dosis ${d.dose_number}/${d.total_doses} ${d.date_given ? '— Selesai' : '— Terjadwal'}${d.vaccine_brand ? ' | '+d.vaccine_brand : ''}</p>
                       <p class="text-xs text-gray-500">${d.date_given ? formatDate(d.date_given) + (d.batch_number ? ' | Batch: '+d.batch_number : '') + (d.location ? ' | '+d.location : '') : 'Jadwal: ' + formatDate(d.next_dose_date)}</p>
+                      ${d.date_given && d.next_dose_date ? `<p class="text-xs text-amber-700">Dosis berikutnya: ${formatDate(d.next_dose_date)}</p>` : ''}
                     </div>
                     <div class="flex gap-1">
-                      <button @click="editing=!editing" class="px-2 py-1 rounded text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 transition">Edit</button>
+                      <button @click="editing=!editing" class="px-2 py-1 rounded text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 transition">Edit / Ubah Tanggal</button>
                       <button onclick="if(confirm('Hapus data vaksinasi dosis ini?')){window.__store.deleteVaccination('${d.id}'); setTimeout(function(){ window.__rerender && window.__rerender() }, 150)}" class="px-2 py-1 rounded text-xs font-medium text-red-600 bg-red-50 hover:bg-red-100 transition">Hapus</button>
                     </div>
                   </div>
                   <template x-if="editing"><div class="ml-11 mt-2 p-3 rounded-lg bg-blue-50 border border-blue-200 text-sm" x-data="{
-                    ef: { dose_number: ${d.dose_number}, total_doses: ${d.total_doses}, vaccine_brand:'${qAttr(d.vaccine_brand)}', batch_number:'${qAttr(d.batch_number)}', location:'${qAttr(d.location)}', date_given:'${d.date_given||''}', next_dose_date:'${d.next_dose_date||''}' },
-                    saveVax() {
-                      const r = window.__store.updateVaccination('${d.id}', this.ef);
+                    ef: { dose_number: ${d.dose_number}, total_doses: ${d.total_doses}, vaccine_brand:'${qAttr(d.vaccine_brand)}', batch_number:'${qAttr(d.batch_number)}', location:'${qAttr(d.location)}', date_given:'${String(d.date_given||'').slice(0,10)}', next_dose_date:'${String(d.next_dose_date||'').slice(0,10)}' },
+                    saving: false,
+                    async saveVax() {
+                      if (this.saving) return;
+                      if (!this.ef.date_given) { window.__showToast && window.__showToast('Gagal', 'Tanggal pemberian wajib diisi.'); return; }
+                      this.saving = true;
+                      const r = await window.__store.updateVaccination('${d.id}', this.ef);
+                      this.saving = false;
                       if (r && r.error) { window.__showToast && window.__showToast('Gagal', r.error); return; }
                       this.editing = false;
                       window.__showToast && window.__showToast('Tersimpan', 'Data vaksinasi diperbarui.');
@@ -852,11 +858,11 @@ export function doctorEMR(params) {
                       <div><label class="block text-xs text-gray-500 mb-1">Total Dosis</label><input type="number" x-model.number="ef.total_doses" min="1" class="w-full px-2 py-1.5 border border-blue-200 rounded text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-400/50"></div>
                       <div><label class="block text-xs text-gray-500 mb-1">Merk</label><input type="text" x-model="ef.vaccine_brand" class="w-full px-2 py-1.5 border border-blue-200 rounded text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-400/50"></div>
                       <div><label class="block text-xs text-gray-500 mb-1">Batch</label><input type="text" x-model="ef.batch_number" class="w-full px-2 py-1.5 border border-blue-200 rounded text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-400/50"></div>
-                      <div><label class="block text-xs text-gray-500 mb-1">Tanggal</label><input type="date" x-model="ef.date_given" class="w-full px-2 py-1.5 border border-blue-200 rounded text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-400/50"></div>
-                      <div><label class="block text-xs text-gray-500 mb-1">Jadwal Berikut</label><input type="date" x-model="ef.next_dose_date" class="w-full px-2 py-1.5 border border-blue-200 rounded text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-400/50"></div>
+                      <div><label class="block text-xs text-gray-500 mb-1">Tanggal Pemberian</label><input type="date" x-model="ef.date_given" class="w-full px-2 py-1.5 border border-blue-200 rounded text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-400/50"></div>
+                      <div><label class="block text-xs text-gray-500 mb-1">Jadwal Dosis Berikutnya</label><input type="date" x-model="ef.next_dose_date" class="w-full px-2 py-1.5 border border-blue-200 rounded text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-400/50"></div>
                       <div><label class="block text-xs text-gray-500 mb-1">Lokasi</label><input type="text" x-model="ef.location" class="w-full px-2 py-1.5 border border-blue-200 rounded text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-400/50"></div>
                       <div class="flex items-end gap-1">
-                        <button @click="saveVax()" class="px-3 py-1.5 rounded text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 transition flex-1">Simpan</button>
+                        <button @click="saveVax()" :disabled="saving" class="px-3 py-1.5 rounded text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 transition flex-1 disabled:opacity-50" x-text="saving ? 'Menyimpan...' : 'Simpan'">Simpan</button>
                         <button @click="editing=false" class="px-3 py-1.5 rounded text-xs font-medium text-gray-600 bg-gray-100 hover:bg-gray-200 transition">Batal</button>
                       </div>
                     </div>

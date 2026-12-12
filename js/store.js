@@ -3390,7 +3390,7 @@ class Store {
 
   // Vaccinations
   getVaccinations(patientId) {
-    return this.data.vaccinations.filter(v => v.patient_id === patientId).sort((a, b) => a.date_given.localeCompare(b.date_given));
+    return this.data.vaccinations.filter(v => v.patient_id === patientId).sort((a, b) => String(a.date_given || '').localeCompare(String(b.date_given || '')));
   }
 
   // Menandai baris vaksinasi yang di luar jadwal SEBELUM ia masuk ke data.
@@ -3449,7 +3449,13 @@ class Store {
     return newVax;
   }
 
-  updateVaccination(vaxId, updates) {
+  // Mengembalikan Promise: pemanggil yang menunggu (await) tahu apakah
+  // perubahan BENAR-BENAR sampai ke server. Dulu kegagalan server tidak
+  // pernah terlihat -- supabase.update mengembalikan { error } alih-alih
+  // melempar, jadi .catch() tidak pernah jalan -- sehingga layar berkata
+  // 'Tersimpan' padahal tanggal yang dibetulkan kembali ke tanggal lama
+  // setelah halaman dimuat ulang.
+  async updateVaccination(vaxId, updates) {
     const v = this.data.vaccinations.find(x => x.id === vaxId);
     if (!v) return { error: 'Data vaksinasi tidak ditemukan' };
     Object.assign(v, updates);
@@ -3457,7 +3463,13 @@ class Store {
     // Membetulkan tanggal atau nama vaksin mengubah jawaban atas "apakah dosis
     // ini di luar jadwal". Tanpa hitung ulang, tanda lama bertahan dan justru
     // membekukan kekeliruan yang baru saja diperbaiki.
-    let kirim = { ...updates };
+    // Kolom tanggal yang dikosongkan ('') ditolak Postgres sebagai DATE dan
+    // MENGGAGALKAN seluruh pembaruan, termasuk tanggal pemberian yang justru
+    // sedang dibetulkan. Kosong dikirim sebagai null.
+    let kirim = sanitizeDates({ ...updates }, ['date_given', 'next_dose_date']);
+    for (const k of ['date_given', 'next_dose_date']) {
+      if (!Object.prototype.hasOwnProperty.call(updates || {}, k)) delete kirim[k];
+    }
     const pengaruh = ['date_given', 'vaccine_name', 'vaccine_brand', 'series_key'];
     if (pengaruh.some(k => Object.prototype.hasOwnProperty.call(updates || {}, k))) {
       const sebelum = { luar: v.off_schedule === true, alasan: v.off_schedule_reason || '' };
@@ -3469,14 +3481,18 @@ class Store {
 
 
     this._save();
-    if (!CONFIG.DEMO_MODE) {
-      supabase.update('vaccinations', vaxId, kirim).catch(() => {
+    if (!CONFIG.DEMO_MODE && !String(vaxId).startsWith('id_')) {
+      let r = await supabase.update('vaccinations', vaxId, kirim).catch(e => ({ error: (e && e.message) || 'Network error' }));
+      if (r && r.error) {
         // Migrasi kolomnya mungkin belum dijalankan — simpan sisanya, jangan
         // sampai pembetulan tanggalnya ikut hilang.
         const tanpa = { ...kirim };
         for (const k of KOLOM_VAX_BARU) delete tanpa[k];
-        if (Object.keys(tanpa).length) supabase.update('vaccinations', vaxId, tanpa).catch(() => {});
-      });
+        if (Object.keys(tanpa).length && Object.keys(tanpa).length !== Object.keys(kirim).length) {
+          r = await supabase.update('vaccinations', vaxId, tanpa).catch(e => ({ error: (e && e.message) || 'Network error' }));
+        }
+      }
+      if (r && r.error) return { error: 'Perubahan belum tersimpan ke server: ' + r.error };
     }
     return { success: true };
   }
@@ -3617,7 +3633,7 @@ class Store {
     const v = (this.data.vaccinations || []).find(x => x.id === vaxId);
     if (!v) return { error: 'Data vaksinasi tidak ditemukan' };
     const updates = { approval_status: 'approved', approved_at: new Date().toISOString(), reject_reason: '' };
-    const r = this.updateVaccination(vaxId, updates);
+    const r = await this.updateVaccination(vaxId, updates);
     if (r && r.error) return r;
     if (v.approval_created_by) {
       this.addNotification(v.approval_created_by, 'Vaksinasi Disahkan',
@@ -3629,7 +3645,7 @@ class Store {
   async rejectVaccination(vaxId, reason) {
     const v = (this.data.vaccinations || []).find(x => x.id === vaxId);
     if (!v) return { error: 'Data vaksinasi tidak ditemukan' };
-    const r = this.updateVaccination(vaxId, { approval_status: 'rejected', reject_reason: reason || '' });
+    const r = await this.updateVaccination(vaxId, { approval_status: 'rejected', reject_reason: reason || '' });
     if (r && r.error) return r;
     if (v.approval_created_by) {
       this.addNotification(v.approval_created_by, 'Vaksinasi Ditolak',
