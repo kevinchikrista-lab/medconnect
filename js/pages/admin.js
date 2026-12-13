@@ -1289,15 +1289,28 @@ export function adminPatientDetail(params) {
         });
       } catch(e) { this.vaxCek = { luarJadwal:false, dikenali:true, alasan:[] }; }
     },
-    openVax() { this.vaxMsg = ''; this.vaxCek = { luarJadwal:false, dikenali:true, alasan:[] }; this.vaxOpen = true; },
+    // Jadwal dosis selanjutnya untuk vaksin berseri. Nama vaksin yang
+    // dikenali (mis. Hepatitis B) langsung mengisi total dosis & tanggalnya
+    // dari pola bulan 0-1-6; semua tetap bisa diubah sebelum disimpan.
+    vaxJadwal: [],
+    get vaxPola() { return this.vax.vax_mode === 'series' ? window.__store.vaxPola(this.vax.vaccine_name, this.vax.vaccine_brand) : null; },
+    susunVaxJadwal(timpa) {
+      if (this.vax.vax_mode !== 'series') { this.vaxJadwal = []; return; }
+      const p = this.vaxPola;
+      if (p && (parseInt(this.vax.total_doses) || 1) < p.bulan.length && (parseInt(this.vax.dose_number) || 1) < p.bulan.length) this.vax.total_doses = p.bulan.length;
+      this.vaxJadwal = window.__store.vaxRencana({ ...this.vax, patient_id: '${patient.id}', lama: this.vaxJadwal, timpa: !!timpa });
+    },
+    openVax() { this.vaxMsg = ''; this.vaxJadwal = []; this.susunVaxJadwal(false); this.vaxCek = { luarJadwal:false, dikenali:true, alasan:[] }; this.vaxOpen = true; },
     async submitVax() {
       if (this.vaxSaving) return;
       if (!this.vaxDoctorId) { this.vaxMsg = 'Pilih dokter penanggung jawab (yang meng-ACC) terlebih dahulu.'; return; }
       if (!(this.vax.vaccine_name || '').trim()) { this.vaxMsg = 'Nama vaksin wajib diisi.'; return; }
       if (!this.vax.date_given) { this.vaxMsg = 'Tanggal pemberian wajib diisi.'; return; }
       this.vaxSaving = true; this.vaxMsg = '';
+      const isSeri = this.vax.vax_mode === 'series';
       const r = await window.__store.addVaccinationByAdmin({
         patient_id: '${patient.id}', created_by: '${adminId}', approval_doctor_id: this.vaxDoctorId, ...this.vax,
+        ...(isSeri ? { dose_schedule: this.vaxJadwal.map(j => ({ dose: j.dose, date: j.date })), next_dose_date: this.vaxJadwal.length ? this.vaxJadwal[0].date : '' } : {}),
       });
       this.vaxSaving = false;
       if (r && r.error) { this.vaxMsg = r.error; return; }
@@ -1476,6 +1489,8 @@ export function adminPatientDetail(params) {
           return `<div class="p-3 text-sm" x-data="{ ubah:false, simpanTgl:false, tglErr:'', tg:{ date_given:'${String(v.date_given || '').slice(0, 10)}', next_dose_date:'${String(v.next_dose_date || '').slice(0, 10)}' },
               info: window.__store.vaxJadwalSeri('${vid}'),
               jadwal: window.__store.vaxJadwalSeri('${vid}').jadwal,
+              pola: window.__store.vaxPolaDariId('${vid}'),
+              isiOtomatis() { this.jadwal = window.__store.vaxRencanaSeri('${vid}', { date_given: this.tg.date_given }); },
               async simpanTanggal() {
                 if (this.simpanTgl) return;
                 if (!this.tg.date_given) { this.tglErr = 'Tanggal pemberian wajib diisi.'; return; }
@@ -1513,6 +1528,7 @@ export function adminPatientDetail(params) {
                   <button @click="ubah=false" class="px-3 py-1.5 rounded text-xs font-medium text-gray-600 bg-gray-100 hover:bg-gray-200 transition">Batal</button>
                 </div>
               </div>
+              <button type="button" x-show="pola && jadwal.length" @click="isiOtomatis()" class="mt-2 px-2 py-1 rounded text-[11px] font-medium text-blue-700 bg-white border border-blue-200 hover:bg-blue-100" x-text="'Isi otomatis (bulan ' + (pola ? pola.bulan.join(', ') : '') + ')'"></button>
               <p x-show="tglErr" x-text="tglErr" class="text-xs text-red-600 mt-2"></p>
               <p class="text-[11px] text-gray-500 mt-2" x-text="info.isBooster ? 'Kosongkan jadwal booster bila tidak ada booster lanjutan.' : (jadwal.length ? 'Tanggal dosis selanjutnya berlaku untuk seluruh seri vaksin ini. Kosongkan bila belum dijadwalkan.' : 'Semua dosis seri ini sudah diberikan.')"></p>
             </div>
@@ -1535,21 +1551,32 @@ export function adminPatientDetail(params) {
             </div>
             <div class="space-y-3">
               <div class="grid grid-cols-2 gap-3">
-                <div><label class="block text-xs text-gray-600 mb-1">Nama Vaksin *</label><input type="text" x-model="vax.vaccine_name" @change="periksaVax()" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-400/50" placeholder="Contoh: Meningitis ACYW135"></div>
-                <div><label class="block text-xs text-gray-600 mb-1">Merk / Brand</label><input type="text" x-model="vax.vaccine_brand" @change="periksaVax()" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-400/50" placeholder="Contoh: Menveo"></div>
+                <div><label class="block text-xs text-gray-600 mb-1">Nama Vaksin *</label><input type="text" x-model="vax.vaccine_name" @change="periksaVax(); susunVaxJadwal(false)" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-400/50" placeholder="Contoh: Meningitis ACYW135"></div>
+                <div><label class="block text-xs text-gray-600 mb-1">Merk / Brand</label><input type="text" x-model="vax.vaccine_brand" @change="periksaVax(); susunVaxJadwal(false)" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-400/50" placeholder="Contoh: Menveo"></div>
               </div>
               <div class="flex gap-2">
-                <button @click="vax.vax_mode='series'" :class="vax.vax_mode==='series' ? 'bg-purple-600 text-white' : 'bg-gray-100 text-gray-600'" class="flex-1 px-3 py-2 rounded-lg text-sm font-medium transition">Seri (berdosis)</button>
-                <button @click="vax.vax_mode='booster'" :class="vax.vax_mode==='booster' ? 'bg-purple-600 text-white' : 'bg-gray-100 text-gray-600'" class="flex-1 px-3 py-2 rounded-lg text-sm font-medium transition">Booster / ulangan</button>
+                <button @click="vax.vax_mode='series'; susunVaxJadwal(false)" :class="vax.vax_mode==='series' ? 'bg-purple-600 text-white' : 'bg-gray-100 text-gray-600'" class="flex-1 px-3 py-2 rounded-lg text-sm font-medium transition">Seri (berdosis)</button>
+                <button @click="vax.vax_mode='booster'; susunVaxJadwal(false)" :class="vax.vax_mode==='booster' ? 'bg-purple-600 text-white' : 'bg-gray-100 text-gray-600'" class="flex-1 px-3 py-2 rounded-lg text-sm font-medium transition">Booster / ulangan</button>
               </div>
               <div class="grid grid-cols-2 gap-3">
-                <div><label class="block text-xs text-gray-600 mb-1" x-text="vax.vax_mode==='booster' ? 'Pemberian ke-' : 'Dosis ke-'"></label><input type="number" min="1" x-model="vax.dose_number" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-400/50"></div>
-                <div x-show="vax.vax_mode==='series'"><label class="block text-xs text-gray-600 mb-1">Total Dosis</label><input type="number" min="1" x-model="vax.total_doses" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-400/50"></div>
+                <div><label class="block text-xs text-gray-600 mb-1" x-text="vax.vax_mode==='booster' ? 'Pemberian ke-' : 'Dosis ke-'"></label><input type="number" min="1" x-model="vax.dose_number" @change="susunVaxJadwal(false)" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-400/50"></div>
+                <div x-show="vax.vax_mode==='series'"><label class="block text-xs text-gray-600 mb-1">Total Dosis</label><input type="number" min="1" x-model="vax.total_doses" @change="susunVaxJadwal(false)" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-400/50"></div>
                 <div x-show="vax.vax_mode==='booster'" x-cloak><label class="block text-xs text-gray-600 mb-1">Interval Ulangan (bulan)</label><input type="number" min="1" x-model="vax.booster_interval_months" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-400/50"></div>
               </div>
               <div class="grid grid-cols-2 gap-3">
-                <div><label class="block text-xs text-gray-600 mb-1">Tanggal Pemberian *</label><input type="date" x-model="vax.date_given" @change="periksaVax()" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-400/50"></div>
-                <div><label class="block text-xs text-gray-600 mb-1">Jadwal Berikutnya</label><input type="date" x-model="vax.next_dose_date" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-400/50"></div>
+                <div><label class="block text-xs text-gray-600 mb-1">Tanggal Pemberian *</label><input type="date" x-model="vax.date_given" @change="periksaVax(); susunVaxJadwal(!!vaxPola)" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-400/50"></div>
+                <div x-show="vax.vax_mode==='booster'"><label class="block text-xs text-gray-600 mb-1">Jadwal Booster Berikutnya</label><input type="date" x-model="vax.next_dose_date" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-400/50"></div>
+              </div>
+              <div x-show="vax.vax_mode==='series' && vaxJadwal.length" class="p-3 rounded-lg bg-blue-50 border border-blue-100">
+                <div class="flex items-center justify-between gap-2 mb-2 flex-wrap">
+                  <p class="text-xs font-semibold text-blue-700">Jadwal dosis selanjutnya</p>
+                  <button type="button" x-show="vaxPola" @click="susunVaxJadwal(true)" class="px-2 py-1 rounded text-[11px] font-medium text-blue-700 bg-white border border-blue-200 hover:bg-blue-100" x-text="'Isi otomatis (bulan ' + (vaxPola ? vaxPola.bulan.join(', ') : '') + ')'"></button>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <template x-for="j in vaxJadwal" :key="j.dose">
+                    <div><label class="block text-xs text-gray-600 mb-1" x-text="'Tanggal Dosis ke-' + j.dose"></label><input type="date" x-model="j.date" class="w-full px-3 py-2 border border-blue-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-400/50"></div>
+                  </template>
+                </div>
               </div>
               <div class="grid grid-cols-2 gap-3">
                 <div><label class="block text-xs text-gray-600 mb-1">No. Batch</label><input type="text" x-model="vax.batch_number" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-400/50" placeholder="Contoh: MNV-2026-A1"></div>
