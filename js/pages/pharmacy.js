@@ -33,12 +33,13 @@ function pasienBaruXData(pilihExpr) {
     // Yang paling sering terjadi: namanya sudah diketik di kotak cari, lalu
     // ternyata belum terdaftar. Karena itu nama yang sudah diketik dibawa masuk
     // ke formulir ini, bukan mulai dari kosong lagi.
-    npOpen: false, npSaving: false, npErr: '', npMirip: [],
+    npOpen: false, npSaving: false, npErr: '', npMirip: [], npKonfirmasi: false,
     npKosong() { return { full_name: '', nik: '', birth_date: '', gender: '', phone: '', address: '', allergies: '', family_name: '', family_phone: '', family_relation: '' }; },
     npForm: { full_name: '', nik: '', birth_date: '', gender: '', phone: '', address: '', allergies: '', family_name: '', family_phone: '', family_relation: '' },
     bukaPasienBaru(namaAwal) {
       this.npErr = '';
       this.npForm = { ...this.npKosong(), full_name: (namaAwal || '').trim() };
+      this.npKonfirmasi = false;
       this.cekMirip();
       this.npOpen = true;
     },
@@ -46,7 +47,8 @@ function pasienBaruXData(pilihExpr) {
     // itu sudah terlambat. Jadi calon kembarannya ditampilkan sambil diketik,
     // sebelum ada yang tersimpan.
     cekMirip() {
-      this.npMirip = window.__store.findSimilarPatients({ full_name: this.npForm.full_name, phone: this.npForm.phone, nik: this.npForm.nik });
+      this.npMirip = window.__store.findSimilarPatients({ full_name: this.npForm.full_name, phone: this.npForm.phone, nik: this.npForm.nik, birth_date: this.npForm.birth_date, gender: this.npForm.gender });
+      this.npKonfirmasi = false;
     },
     // 'Ternyata sudah ada' — pakai yang lama, jangan buat yang kedua.
     pakaiPasienLama(p) {
@@ -60,9 +62,13 @@ function pasienBaruXData(pilihExpr) {
       this.npErr = '';
       if (!(this.npForm.full_name || '').trim()) { this.npErr = 'Nama lengkap pasien wajib diisi.'; return; }
       this.npSaving = true;
-      const res = await window.__store.createPatientByStaff(this.npForm, { byUserId: this.userId, via: 'apotek' });
+      const res = await window.__store.createPatientByStaff({ ...this.npForm, confirmSameName: this.npKonfirmasi }, { byUserId: this.userId, via: 'apotek' });
       this.npSaving = false;
-      if (!res || !res.success) { this.npErr = (res && res.error) || 'Gagal menyimpan data pasien.'; return; }
+      if (!res || !res.success) {
+        this.npErr = (res && res.error) || 'Gagal menyimpan data pasien.';
+        if (res && res.needConfirm) this.npKonfirmasi = true;
+        return;
+      }
       const p = res.patient;
       // Dimasukkan sendiri ke daftar pilihan halaman ini (bukan memuat ulang
       // seluruh halaman) lalu langsung terpilih, supaya resepnya bisa
@@ -101,7 +107,8 @@ function pasienBaruModal() {
                     <div class="min-w-0">
                       <p class="text-[12.5px] font-semibold text-gray-800 truncate" x-text="m.full_name"></p>
                       <p class="text-[11px] text-slate-500 truncate">
-                        <span x-text="m.match_reason"></span>
+                        <span x-text="'Lahir: ' + (window.__store.formatTglLahir(m.birth_date) || '-')"></span>
+                        <span x-text="' · ' + (m.gender || 'JK -')"></span>
                         <span x-text="m.phone ? ' · ' + m.phone : ''"></span>
                         <span x-text="m.rm_number ? ' · RM ' + m.rm_number : ''"></span>
                       </p>
@@ -127,11 +134,11 @@ function pasienBaruModal() {
               </div>
               <div>
                 <label class="block text-xs text-gray-600 mb-1">Tanggal Lahir</label>
-                <input type="date" x-model="npForm.birth_date" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-400/50">
+                <input type="date" x-model="npForm.birth_date" @change="cekMirip()" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-400/50">
               </div>
               <div>
                 <label class="block text-xs text-gray-600 mb-1">Jenis Kelamin</label>
-                <select x-model="npForm.gender" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-purple-400/50">
+                <select x-model="npForm.gender" @change="cekMirip()" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-purple-400/50">
                   <option value="">-</option>
                   <option value="Laki-laki">Laki-laki</option>
                   <option value="Perempuan">Perempuan</option>
@@ -166,7 +173,7 @@ function pasienBaruModal() {
             <div class="flex gap-2 justify-end mt-4">
               <button @click="npOpen=false" class="px-4 py-2 rounded-lg text-sm text-gray-600 border border-gray-200">Batal</button>
               <button @click="simpanPasienBaru()" :disabled="npSaving || !npForm.full_name.trim()" class="px-4 py-2 rounded-lg text-sm font-semibold text-white disabled:opacity-40" style="background:linear-gradient(135deg,#7c3aed,#5b21b6)">
-                <span x-show="!npSaving">Simpan Pasien</span><span x-show="npSaving" x-cloak>Menyimpan...</span>
+                <span x-show="!npSaving" x-text="npKonfirmasi ? 'Tetap simpan sebagai pasien baru' : 'Simpan Pasien'"></span><span x-show="npSaving" x-cloak>Menyimpan...</span>
               </button>
             </div>
           </div>

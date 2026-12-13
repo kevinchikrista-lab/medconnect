@@ -7,6 +7,7 @@ import { crmSetup, crmXData, crmBody } from './crm.js';
 import { stockXData, stockBody } from './stock.js';
 import { tasksSetup, tasksXData, tasksBody, calendarTasksSetup, calendarTasksXData, calendarTasksBlock } from './tasks.js';
 import { umrohSetup, umrohXData, umrohBody } from './umroh.js';
+import { saranPasienDropdown } from '../saran-pasien.js';
 import { vaxAnakXData, vaxAnakBody, vaxScheduleXData, vaxScheduleBody } from './vaksin.js';
 
 function formatDate(d) {
@@ -98,19 +99,29 @@ export function adminUsers() {
         <div x-show="showCreate" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50" @click.self="showCreate=false">
           <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto">
             <h3 class="text-lg font-bold text-gray-800 mb-4">Tambah User Baru</h3>
-            <div x-show="createMsg" class="mb-3 p-2 rounded-lg text-sm" :class="createMsg.includes('berhasil') ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'" x-text="createMsg"></div>
+            <div x-show="createMsg" class="mb-3 p-2 rounded-lg text-sm" :class="createMsg.includes('berhasil') ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'">
+              <span x-text="createMsg"></span>
+              <a x-show="createKembarId" x-cloak :href="'#/admin/patients/' + createKembarId" @click="showCreate=false" class="ml-1 font-semibold underline">Buka profil pasien yang sudah ada &rarr;</a>
+            </div>
             <form @submit.prevent="createUser">
-              <div class="mb-3"><label class="block text-xs text-gray-600 mb-1">Role *</label><select x-model="newUser.role" required class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"><option value="">Pilih Role</option><option value="superadmin">Super Admin</option><option value="doctor">Dokter</option>${canCreateOwner ? `<option value="owner">Owner (SuperAdmin + Dokter)</option>` : ''}<option value="patient">Pasien</option><option value="pharmacy">Apotek Mitra</option></select><p x-show="newUser.role==='superadmin'" x-cloak class="text-[11px] text-gray-400 mt-1">Super Admin bisa lebih dari satu. Setiap Super Admin punya akses penuh ke konsol admin, termasuk panel To-Do &amp; Tugas.</p></div>
+              <div class="mb-3"><label class="block text-xs text-gray-600 mb-1">Role *</label><select x-model="newUser.role" @change="cariSaran(false)" required class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"><option value="">Pilih Role</option><option value="superadmin">Super Admin</option><option value="doctor">Dokter</option>${canCreateOwner ? `<option value="owner">Owner (SuperAdmin + Dokter)</option>` : ''}<option value="patient">Pasien</option><option value="pharmacy">Apotek Mitra</option></select><p x-show="newUser.role==='superadmin'" x-cloak class="text-[11px] text-gray-400 mt-1">Super Admin bisa lebih dari satu. Setiap Super Admin punya akses penuh ke konsol admin, termasuk panel To-Do &amp; Tugas.</p></div>
               <div class="grid grid-cols-2 gap-3 mb-3">
-                <div class="col-span-2"><label class="block text-xs text-gray-600 mb-1" x-text="newUser.role==='pharmacy' ? 'Nama Apotek *' : 'Nama Lengkap *'"></label><input type="text" x-model="newUser.full_name" required class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
+                <div class="col-span-2 relative"><label class="block text-xs text-gray-600 mb-1" x-text="newUser.role==='pharmacy' ? 'Nama Apotek *' : 'Nama Lengkap *'"></label><input type="text" x-model="newUser.full_name" @input.debounce.250ms="cariSaran(true)" @focus="saranOpen = saran.length > 0" @keydown.escape="saranOpen=false" autocomplete="off" required class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50">${saranPasienDropdown('#/admin/patients/')}
+                  <div x-show="saranUser.length" x-cloak class="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5">
+                    <p class="text-[11px] font-semibold text-amber-900">Sudah ada akun dengan nama serupa:</p>
+                    <template x-for="u in saranUser" :key="u.id">
+                      <p class="text-[11.5px] text-amber-900"><span class="font-semibold" x-text="u.full_name"></span> <span class="text-amber-700" x-text="'· ' + ({superadmin:'Super Admin',doctor:'Dokter',owner:'Owner',pharmacy:'Apotek'}[u.role] || u.role) + (u.email ? ' · ' + u.email : ' · tanpa email')"></span></p>
+                    </template>
+                  </div>
+                </div>
                 <div><label class="block text-xs text-gray-600 mb-1">Email <span class="text-gray-400">(opsional)</span></label><input type="email" x-model="newUser.email" placeholder="Kosongkan jika tanpa login" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
                 <div><label class="block text-xs text-gray-600 mb-1">Password <span class="text-gray-400" x-text="newUser.email && newUser.email.trim() ? '' : '(diabaikan tanpa email)'"></span></label><input type="text" x-model="newUser.password" :disabled="!(newUser.email && newUser.email.trim())" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50 disabled:bg-gray-50 disabled:text-gray-400"></div>
                 <div><label class="block text-xs text-gray-600 mb-1">Telepon</label><input type="tel" x-model="newUser.phone" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
                 <template x-if="newUser.role==='doctor' || newUser.role==='owner'"><div><label class="block text-xs text-gray-600 mb-1">SIP</label><input type="text" x-model="newUser.sip_number" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div></template>
                 <template x-if="newUser.role==='doctor' || newUser.role==='owner'"><div><label class="block text-xs text-gray-600 mb-1">Spesialisasi</label><input type="text" x-model="newUser.specialization" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div></template>
-                <template x-if="newUser.role==='patient'"><div><label class="block text-xs text-gray-600 mb-1">NIK</label><input type="text" x-model="newUser.nik" maxlength="16" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div></template>
-                <template x-if="newUser.role==='patient'"><div><label class="block text-xs text-gray-600 mb-1">Tanggal Lahir</label><input type="date" x-model="newUser.birth_date" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div></template>
-                <template x-if="newUser.role==='patient'"><div><label class="block text-xs text-gray-600 mb-1">Jenis Kelamin</label><select x-model="newUser.gender" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"><option value="">Pilih</option><option>Laki-laki</option><option>Perempuan</option></select></div></template>
+                <template x-if="newUser.role==='patient'"><div><label class="block text-xs text-gray-600 mb-1">NIK</label><input type="text" x-model="newUser.nik" @change="cariSaran(false)" maxlength="16" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div></template>
+                <template x-if="newUser.role==='patient'"><div><label class="block text-xs text-gray-600 mb-1">Tanggal Lahir</label><input type="date" x-model="newUser.birth_date" @change="cariSaran(false)" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div></template>
+                <template x-if="newUser.role==='patient'"><div><label class="block text-xs text-gray-600 mb-1">Jenis Kelamin</label><select x-model="newUser.gender" @change="cariSaran(false)" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"><option value="">Pilih</option><option>Laki-laki</option><option>Perempuan</option></select></div></template>
                 <template x-if="newUser.role==='patient'"><div><label class="block text-xs text-gray-600 mb-1">Nama Keluarga / Wali</label><input type="text" x-model="newUser.family_name" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div></template>
                 <template x-if="newUser.role==='patient'"><div><label class="block text-xs text-gray-600 mb-1">No. HP Keluarga</label><input type="tel" x-model="newUser.family_phone" placeholder="0812..." class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div></template>
                 <template x-if="newUser.role==='patient'"><div><label class="block text-xs text-gray-600 mb-1">Hubungan dgn Pasien</label><select x-model="newUser.family_relation" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"><option value="">Pilih</option>${(CONFIG.FAMILY_RELATIONS||[]).map(r=>`<option>${r}</option>`).join('')}</select></div></template>
@@ -126,7 +137,7 @@ export function adminUsers() {
                 </div></template>
                 <div class="col-span-2"><label class="block text-xs text-gray-600 mb-1">Alamat</label><input type="text" x-model="newUser.address" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
               </div>
-              <div class="flex gap-2 justify-end"><button type="button" @click="showCreate=false" class="px-4 py-2 rounded-lg text-sm text-gray-600 border border-gray-200">Batal</button><button type="submit" :disabled="creating" class="px-4 py-2 rounded-lg text-sm font-medium text-white disabled:opacity-50" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)"><span x-show="!creating">Buat Akun</span><span x-show="creating" x-cloak>Memproses...</span></button></div>
+              <div class="flex gap-2 justify-end"><button type="button" @click="showCreate=false" class="px-4 py-2 rounded-lg text-sm text-gray-600 border border-gray-200">Batal</button><button type="submit" :disabled="creating" class="px-4 py-2 rounded-lg text-sm font-medium text-white disabled:opacity-50" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)"><span x-show="!creating" x-text="createKonfirmasi ? 'Tetap buat akun baru' : 'Buat Akun'"></span><span x-show="creating" x-cloak>Memproses...</span></button></div>
             </form>
           </div>
         </div>
@@ -270,6 +281,20 @@ export function adminUsersData() {
     sideOpen: window.innerWidth > 1024,
     filter: '', search: '',
     showCreate: false, createMsg: '', creating: false,
+    // Pagar data ganda di form Tambah User — lihat store.userDuplicateError.
+    saran: [], saranOpen: false, saranUser: [], createKonfirmasi: false, createKembarId: '',
+    cariSaran(buka) {
+      const nu = this.newUser || {};
+      if (nu.role === 'patient') {
+        this.saran = window.__store.findSimilarPatients({ full_name: nu.full_name, birth_date: nu.birth_date, gender: nu.gender, phone: nu.phone, nik: nu.nik });
+        this.saranUser = [];
+      } else {
+        this.saran = [];
+        this.saranUser = nu.role ? window.__store.findSimilarUsers({ full_name: nu.full_name }) : [];
+      }
+      if (buka) this.saranOpen = this.saran.length > 0;
+      this.createKonfirmasi = false; this.createKembarId = '';
+    },
     editingUser: null, newEmail: '', editMsg: '',
     editDoc: null, docForm: { full_name: '', sip_number: '', specialization: '', phone: '' }, docMsg: '', savingDoc: false,
     resetUser: null, resetNewPass: '', resetMsg: '', resetting: false,
@@ -416,6 +441,15 @@ export function adminUsersData() {
       const currentUser = JSON.parse(sessionStorage.getItem('medconnect_user') || 'null');
       const ownerAlreadyExists = store.getUsers('owner').length > 0;
       if (this.newUser.role === 'owner' && currentUser?.role !== 'owner' && ownerAlreadyExists) { this.createMsg = 'Hanya akun Owner yang bisa membuat akun Owner baru'; this.creating = false; return; }
+      // Data ganda dicek SEBELUM apa pun dibuat (termasuk akun login), supaya
+      // tidak ada akun setengah jadi yang tertinggal.
+      const ganda = store.userDuplicateError({ ...this.newUser, email: hasEmail ? email : '', confirmSameName: this.createKonfirmasi });
+      if (ganda) {
+        this.createMsg = ganda.error; this.creating = false;
+        this.createKembarId = (ganda.existing && ganda.existing.id) || '';
+        if (ganda.needConfirm) this.createKonfirmasi = true;
+        return;
+      }
       if (!CONFIG.DEMO_MODE) {
         try {
           // Create an auth login only when an email was provided. Without one,
@@ -458,11 +492,12 @@ export function adminUsersData() {
           this.createMsg = hasEmail ? 'User berhasil dibuat! (tersimpan di cloud)' : 'Akun dibuat tanpa email — belum bisa login. Tambahkan email lewat tombol "Email" pada baris user untuk mengaktifkan login.';
         } catch(e) { this.createMsg = 'Error: ' + e.message; this.creating = false; return; }
       } else {
-        const result = store.createUser({ ...this.newUser, name: this.newUser.full_name });
+        const result = store.createUser({ ...this.newUser, name: this.newUser.full_name, confirmSameName: this.createKonfirmasi });
         if (result.error) { this.createMsg = result.error; this.creating = false; return; }
         this.createMsg = 'User berhasil dibuat!';
       }
       this.creating = false;
+      this.saran = []; this.saranUser = []; this.saranOpen = false; this.createKonfirmasi = false; this.createKembarId = '';
       this.newUser = { role: '', full_name: '', email: '', password: 'default123', phone: '', sip_number: '', specialization: '', nik: '', birth_date: '', gender: '', license_no: '', address: '', family_name: '', family_phone: '', family_relation: '' };
       // filteredUsers reads from `store` directly (not an Alpine-reactive proxy),
       // so the list won't refresh on its own after a create — force a re-render.

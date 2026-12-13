@@ -30,10 +30,11 @@ export function crmXData() {
     waLink(l) { return window.__waHref(l.phone, window.__crmWaMsg(l.full_name, l.interest)); },
     onWa(l) { window.__store.logLeadWa(l.id); l.wa_count = ((l.wa_count)||0)+1; },
     async convert(l) { if(!confirm('Jadikan '+(l.full_name||'')+' sebagai pasien terdaftar?')) return;
-      const r = await window.__store.convertLeadToPatient(l);
+      let r = await window.__store.convertLeadToPatient(l);
+      if(r.needConfirm){ if(!confirm(r.error)) return; r = await window.__store.convertLeadToPatient(l, { confirmSameName: true }); }
       if(r.error){ window.__showToast && window.__showToast('Gagal', r.error); return; }
       l.stage='pasien'; l.converted_patient_id=r.patientId;
-      window.__showToast && window.__showToast('Berhasil', (l.full_name||'')+' kini terdaftar sebagai pasien.'); },
+      window.__showToast && window.__showToast('Berhasil', r.linkedExisting ? (l.full_name||'')+' ternyata sudah terdaftar — dihubungkan ke data pasien yang ada, tidak dibuat ganda.' : (l.full_name||'')+' kini terdaftar sebagai pasien.'); },
     fmt(d) { if(!d) return ''; const dt=new Date(d); return isNaN(dt)?d:dt.toLocaleDateString('id-ID',{day:'numeric',month:'short'}); }`;
 }
 
