@@ -844,8 +844,16 @@ class Store {
 
   // Turn a lead into a registered patient (reuses the email-optional register
   // flow), then mark the lead as converted so it lands in the "Jadi Pasien" stage.
-  async convertLeadToPatient(lead) {
-    const r = await this.register({ full_name: lead.full_name, phone: lead.phone || '' });
+  //
+  // Bila orangnya ternyata SUDAH terdaftar (nama + nomor HP sama), lead-nya
+  // dihubungkan ke data pasien yang ada — bukan dibuatkan pasien kedua.
+  async convertLeadToPatient(lead, opts) {
+    const r = await this.register({ full_name: lead.full_name, phone: lead.phone || '', confirmSameName: !!(opts && opts.confirmSameName) });
+    if (r.duplicate && r.existing) {
+      await this.updateLead(lead.id, { stage: 'pasien', converted_patient_id: r.existing.id });
+      return { success: true, patientId: r.existing.id, linkedExisting: true, existingName: r.existing.full_name };
+    }
+    if (r.needConfirm) return { error: r.error, needConfirm: true };
     if (r.error) return { error: r.error };
     const patientId = (r.profile && r.profile.id) ? r.profile.id : null;
     await this.updateLead(lead.id, { stage: 'pasien', converted_patient_id: patientId });
@@ -1073,7 +1081,10 @@ class Store {
     // blank, we register a login-less account under a unique placeholder email.
     const hasEmail = !!(userData.email && userData.email.trim());
     const email = hasEmail ? userData.email.trim() : placeholderEmail();
-    if (hasEmail && this.data.users.find(u => u.email === email)) return { error: 'Email sudah terdaftar' };
+    if (hasEmail && this.data.users.find(u => String(u.email || '').toLowerCase() === email.toLowerCase())) return { error: 'Email sudah terdaftar' };
+    // Pasien yang sama tidak boleh terdaftar dua kali (lihat checkPatientDuplicate).
+    const ganda = this.patientDuplicateError(userData);
+    if (ganda) return ganda;
 
     if (!CONFIG.DEMO_MODE) {
       try {
@@ -1197,7 +1208,8 @@ class Store {
     // Email optional (see register): blank → unique placeholder, no login.
     const hasEmail = !!(userData.email && userData.email.trim());
     const email = hasEmail ? userData.email.trim() : placeholderEmail();
-    if (hasEmail && this.data.users.find(u => u.email === email)) return { error: 'Email sudah terdaftar' };
+    const ganda = this.userDuplicateError({ ...userData, email: hasEmail ? email : '' });
+    if (ganda) return ganda;
     if (userData.role === 'owner') {
       const currentUser = JSON.parse(sessionStorage.getItem('medconnect_user') || 'null');
       const ownerAlreadyExists = this.data.users.some(u => u.role === 'owner');
@@ -1237,7 +1249,7 @@ class Store {
   updateUserEmail(userId, newEmail) {
     const user = this.data.users.find(u => u.id === userId);
     if (!user) return { error: 'User tidak ditemukan' };
-    const exists = this.data.users.find(u => u.email === newEmail && u.id !== userId);
+    const exists = this.data.users.find(u => String(u.email || '').toLowerCase() === String(newEmail || '').toLowerCase() && u.id !== userId);
     if (exists) return { error: 'Email sudah digunakan' };
     user.email = newEmail;
     this._save();
@@ -1865,26 +1877,163 @@ class Store {
 
   // Pasien yang MUNGKIN orang yang sama. Ini peringatan, bukan penghalang:
   // nama yang sama persis itu lumrah di Indonesia, jadi yang memutuskan tetap
-  // petugasnya. Yang benar-benar ditolak (NIK sama) diurus createPatientByStaff.
-  findSimilarPatients(data, limit = 5) {
+  // petugasnya. Yang benar-benar ditolak diurus checkPatientDuplicate.
+  //
+  // Dipakai juga sebagai daftar saran di bawah kolom nama saat mendaftarkan
+  // pasien baru: cukup mengetik sebagian nama ('ahm fau' menemukan
+  // 'Ahmad Fauzi'), karena petugas biasanya belum selesai mengetik ketika
+  // kembarannya sudah perlu terlihat.
+  findSimilarPatients(data, limit = 6) {
     const d = data || {};
     const nama = this.normalizeName(d.full_name);
     const hp = this.normalizePhone(d.phone);
     const nik = String(d.nik || '').replace(/\D/g, '');
+    const tgl = String(d.birth_date || '').slice(0, 10);
     if (!nama && !hp && !nik) return [];
+    const kata = nama ? nama.split(' ') : [];
     const hasil = [];
     for (const p of (this.data.patients || [])) {
+      if (d.excludeId && p.id === d.excludeId) continue;
       const alasan = [];
+      let skor = 0;
       // Diurut dari yang paling meyakinkan: NIK menandai orang, nomor HP
       // menandai satu rumah tangga, nama hanya menandai kemungkinan.
-      if (nik && String(p.nik || '').replace(/\D/g, '') === nik) alasan.push('NIK sama');
-      if (hp && this.normalizePhone(p.phone) === hp) alasan.push('nomor HP sama');
+      if (nik && String(p.nik || '').replace(/\D/g, '') === nik) { alasan.push('NIK sama'); skor += 10; }
+      if (hp.length >= 6 && this.normalizePhone(p.phone) === hp) { alasan.push('nomor HP sama'); skor += 3; }
       const namaP = this.normalizeName(p.full_name);
-      if (nama && namaP && namaP === nama) alasan.push('nama sama persis');
-      else if (nama.length >= 4 && namaP && (namaP.includes(nama) || nama.includes(namaP))) alasan.push('nama mirip');
-      if (alasan.length) hasil.push({ ...p, match_reason: alasan.join(', '), match_score: alasan.length });
+      let namaCocok = false;
+      if (nama && namaP && namaP === nama) { alasan.push('nama sama persis'); skor += 4; namaCocok = true; }
+      else if (nama.length >= 2 && namaP && this._namaMirip(kata, namaP, nama)) { alasan.push('nama mirip'); skor += namaP.startsWith(nama) ? 2.5 : 2; namaCocok = true; }
+      // Tanggal lahir & jenis kelamin hanya menguatkan nama yang sudah cocok —
+      // sendirian keduanya dimiliki ribuan orang.
+      if (namaCocok && tgl && String(p.birth_date || '').slice(0, 10) === tgl) { alasan.push('tgl lahir sama'); skor += 3; }
+      if (namaCocok && d.gender && p.gender && d.gender === p.gender) skor += 1;
+      if (alasan.length) hasil.push({ ...p, match_reason: alasan.join(', '), match_score: skor });
     }
-    return hasil.sort((a, b) => b.match_score - a.match_score).slice(0, limit);
+    return hasil
+      .sort((a, b) => b.match_score - a.match_score || String(a.full_name || '').localeCompare(String(b.full_name || '')))
+      .slice(0, limit);
+  }
+
+  // 'ahm fau' cocok dengan 'ahmad fauzi': setiap kata yang diketik harus
+  // menjadi awal salah satu kata di nama itu. Ditambah pencocokan sebagian
+  // biasa untuk ketikan yang lebih panjang ('fauzi' di 'muhammad fauzi').
+  _namaMirip(kata, namaP, nama) {
+    const kataP = namaP.split(' ');
+    if (kata.length && kata.every(k => kataP.some(w => w.startsWith(k)))) return true;
+    if (nama.length >= 4 && (namaP.includes(nama) || nama.includes(namaP))) return true;
+    return false;
+  }
+
+  // Tanggal lahir untuk ditampilkan di daftar saran: '12 Mar 1990 (35 th)'.
+  formatTglLahir(v) {
+    const t = String(v || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) return '';
+    const [y, m, dd] = t.split('-').map(Number);
+    const bln = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'][m - 1] || '';
+    const now = new Date();
+    let umur = now.getFullYear() - y;
+    if (now.getMonth() + 1 < m || (now.getMonth() + 1 === m && now.getDate() < dd)) umur--;
+    return dd + ' ' + bln + ' ' + y + (umur >= 0 && umur < 130 ? ' (' + umur + ' th)' : '');
+  }
+
+  // =========================================================================
+  // PAGAR DATA GANDA — satu aturan untuk SEMUA pintu masuk pasien (form dokter,
+  // Manajemen User, apotek, CRM). Pagar yang disalin per halaman cepat atau
+  // lambat menyimpang.
+  //
+  //   block — hampir pasti orang yang sama, DITOLAK:
+  //           NIK sama; atau nama sama + tanggal lahir sama (jenis kelamin
+  //           tidak bertentangan); atau nama sama + nomor HP sama.
+  //   warn  — nama sama persis tapi tak ada pembeda (tgl lahir kosong di
+  //           salah satunya). Boleh disimpan, tapi petugas harus menekan
+  //           Simpan sekali lagi (confirmSameName) setelah melihat daftarnya.
+  //
+  // Nama sama dengan tanggal lahir BERBEDA tidak dianggap ganda: memang orang
+  // lain yang kebetulan senama.
+  // =========================================================================
+  checkPatientDuplicate(data, opts) {
+    const d = data || {};
+    const o = opts || {};
+    const nama = this.normalizeName(d.full_name);
+    const nik = String(d.nik || '').replace(/\D/g, '');
+    const tgl = String(d.birth_date || '').slice(0, 10);
+    const hp = this.normalizePhone(d.phone);
+    const warn = [];
+    for (const p of (this.data.patients || [])) {
+      if (o.excludeId && p.id === o.excludeId) continue;
+      if (nik && String(p.nik || '').replace(/\D/g, '') === nik) {
+        return { block: p, reason: 'NIK ' + nik + ' sudah terdaftar atas nama ' + (p.full_name || '-'), warn: [] };
+      }
+      if (!nama || this.normalizeName(p.full_name) !== nama) continue;
+      const tglP = String(p.birth_date || '').slice(0, 10);
+      const genderBentrok = d.gender && p.gender && d.gender !== p.gender;
+      if (tgl && tglP && tgl === tglP && !genderBentrok) {
+        return { block: p, reason: 'Pasien ' + (p.full_name || '-') + ' dengan tanggal lahir ' + this.formatTglLahir(tglP) + ' sudah terdaftar', warn: [] };
+      }
+      if (hp.length >= 6 && this.normalizePhone(p.phone) === hp && !genderBentrok) {
+        return { block: p, reason: 'Pasien ' + (p.full_name || '-') + ' dengan nomor HP yang sama sudah terdaftar', warn: [] };
+      }
+      if ((!tgl || !tglP) && !genderBentrok) warn.push(p);
+    }
+    return { block: null, reason: '', warn };
+  }
+
+  // Dipakai semua pintu simpan pasien. Mengembalikan null bila boleh lanjut,
+  // atau objek { error, existing, needConfirm } yang tinggal diteruskan.
+  patientDuplicateError(data) {
+    const r = this.checkPatientDuplicate(data);
+    if (r.block) return { error: r.reason + '. Pakai data pasien yang sudah ada — jangan dibuat dua kali.', existing: r.block, duplicate: true };
+    if (r.warn.length && !(data && data.confirmSameName)) {
+      return { error: 'Sudah ada pasien bernama ' + (r.warn[0].full_name || '-') + ' (tanggal lahir belum lengkap, jadi tidak bisa dipastikan orang yang berbeda). Periksa dulu; bila memang orang lain, tekan Simpan sekali lagi.', existing: r.warn[0], needConfirm: true };
+    }
+    return null;
+  }
+
+  // Nama tampilan sebuah akun, apa pun perannya.
+  _namaAkun(u) {
+    const prof = this.getProfile(u) || {};
+    return prof.full_name || prof.name || u.full_name || '';
+  }
+
+  // Pagar data ganda untuk akun (Manajemen User).
+  //   - E-mail sama (huruf besar/kecil diabaikan) → ditolak.
+  //   - Peran sama + nama sama → ditolak (Dokter dan Owner dihitung satu
+  //     kelompok karena keduanya punya baris dokter).
+  //   - Peran Pasien → aturan pasien di atas.
+  // Mengembalikan null bila aman, atau { error, needConfirm? }.
+  userDuplicateError(data) {
+    const d = data || {};
+    const email = String(d.email || '').trim().toLowerCase();
+    if (email) {
+      const ada = (this.data.users || []).find(u => String(u.email || '').toLowerCase() === email);
+      if (ada) return { error: 'Email ' + email + ' sudah dipakai akun ' + (this._namaAkun(ada) || 'lain') + '.' };
+    }
+    if (d.role === 'patient') return this.patientDuplicateError(d);
+    const nama = this.normalizeName(d.full_name);
+    if (!nama) return null;
+    const kelompok = (r) => (r === 'owner' ? 'doctor' : r);
+    const kembar = (this.data.users || []).find(u => kelompok(u.role) === kelompok(d.role) && this.normalizeName(this._namaAkun(u)) === nama);
+    if (kembar) {
+      const label = { superadmin: 'Super Admin', doctor: 'Dokter', owner: 'Owner', pharmacy: 'Apotek' }[kembar.role] || kembar.role;
+      return { error: 'Sudah ada akun ' + label + ' bernama ' + this._namaAkun(kembar) + (kembar.email && !isPlaceholderEmail(kembar.email) ? ' (' + kembar.email + ')' : '') + '. Akun tidak dibuat dua kali — ubah data akun yang sudah ada saja.' };
+    }
+    return null;
+  }
+
+  // Akun dengan nama mirip, untuk ditampilkan di bawah kolom nama di form
+  // Tambah User (peran selain pasien).
+  findSimilarUsers(data, limit = 5) {
+    const d = data || {};
+    const nama = this.normalizeName(d.full_name);
+    if (nama.length < 2) return [];
+    const kata = nama.split(' ');
+    return (this.data.users || [])
+      .filter(u => u.role !== 'patient')
+      .map(u => ({ u, n: this.normalizeName(this._namaAkun(u)) }))
+      .filter(x => x.n && (x.n === nama || this._namaMirip(kata, x.n, nama)))
+      .slice(0, limit)
+      .map(x => ({ id: x.u.id, role: x.u.role, full_name: this._namaAkun(x.u), email: isPlaceholderEmail(x.u.email) ? '' : (x.u.email || '') }));
   }
 
   // opts: { byUserId, via } — jejak siapa yang mendaftarkan, lihat catatan
@@ -1902,13 +2051,9 @@ class Store {
       if (me && me.role === 'patient') return { success: false, error: 'Akun pasien tidak bisa mendaftarkan pasien lain.' };
     } catch (e) { /* sesi tidak terbaca — biarkan RLS yang memutuskan */ }
 
-    // NIK adalah identitas tunggal. Kalau sudah dipakai, yang benar hampir
-    // pasti memakai data yang sudah ada, bukan membuat data kedua.
-    const nik = String(d.nik || '').replace(/\D/g, '');
-    if (nik) {
-      const kembar = (this.data.patients || []).find(p => String(p.nik || '').replace(/\D/g, '') === nik);
-      if (kembar) return { success: false, error: 'NIK ini sudah terdaftar atas nama ' + (kembar.full_name || '-') + '. Pakai data pasien yang sudah ada saja.', existing: kembar };
-    }
+    // Pagar data ganda — aturan yang sama dengan semua pintu masuk pasien.
+    const ganda = this.patientDuplicateError(d);
+    if (ganda) return { success: false, ...ganda };
 
     const isi = {
       full_name: nama,

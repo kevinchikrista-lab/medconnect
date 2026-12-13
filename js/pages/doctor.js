@@ -7,6 +7,7 @@ import { waButton, waHref, waKontrolMsg, waVaksinMsg, waSentBadge, apptResponseB
 import { crmSetup, crmXData, crmBody } from './crm.js';
 import { calendarTasksSetup, calendarTasksXData, calendarTasksBlock } from './tasks.js';
 import { vaxAnakXData, vaxAnakBody } from './vaksin.js';
+import { saranPasienDropdown } from '../saran-pasien.js';
 import { LAB_PANEL, KELOMPOK, teksRujukan, susunHasil, kalimatNarkoba, CATATAN_NARKOBA } from '../lab-panel.js';
 
 function getDoctor() {
@@ -367,15 +368,26 @@ export function doctorPatients() {
     pernahSaya(id) { return this.saya.indexOf(id) !== -1; },
     newPatient: { full_name:'',nik:'',birth_date:'',gender:'',phone:'',address:'',blood_type:'',allergies:'',family_name:'',family_phone:'',family_relation:'',email:'',password:'pasien123' },
     regSaving: false, regMsg: '', regMsgErr: false,
+    saran: [], saranOpen: false, regKonfirmasi: false, regKembarId: '',
+    cariSaran(buka) {
+      this.saran = window.__store.findSimilarPatients({ full_name: this.newPatient.full_name, birth_date: this.newPatient.birth_date, gender: this.newPatient.gender, phone: this.newPatient.phone, nik: this.newPatient.nik });
+      if (buka) this.saranOpen = this.saran.length > 0;
+      this.regKonfirmasi = false; this.regKembarId = '';
+    },
     async registerPatient() {
       this.regSaving = true; this.regMsg = ''; this.regMsgErr = false;
       const hadEmail = !!(this.newPatient.email && this.newPatient.email.trim());
       try {
-        const r = await window.__store.register({ ...this.newPatient });
-        if (r && r.error) { this.regMsg = r.error; this.regMsgErr = true; this.regSaving = false; return; }
+        const r = await window.__store.register({ ...this.newPatient, confirmSameName: this.regKonfirmasi });
+        if (r && r.error) {
+          this.regMsg = r.error; this.regMsgErr = true; this.regSaving = false;
+          this.regKembarId = (r.existing && r.existing.id) || '';
+          if (r.needConfirm) this.regKonfirmasi = true;
+          return;
+        }
         window.__showToast && window.__showToast('Pasien tersimpan', hadEmail ? 'Pasien berhasil didaftarkan (tersimpan di cloud).' : 'Pasien didaftarkan tanpa email. Admin bisa menambahkan email nanti untuk login.');
         this.newPatient = { full_name:'',nik:'',birth_date:'',gender:'',phone:'',address:'',blood_type:'',allergies:'',family_name:'',family_phone:'',family_relation:'',email:'',password:'pasien123' };
-        this.showNewForm = false; this.regSaving = false;
+        this.showNewForm = false; this.regSaving = false; this.saran = []; this.saranOpen = false; this.regKonfirmasi = false; this.regKembarId = '';
         setTimeout(function(){ window.__rerender && window.__rerender(); }, 200);
       } catch (e) {
         this.regMsg = 'Terjadi kesalahan tak terduga: ' + (e && e.message ? e.message : e);
@@ -412,14 +424,17 @@ export function doctorPatients() {
         </div>
         <div x-show="showNewForm" x-cloak class="bg-white border border-slate-100 rounded-3xl p-6 mb-6">
           <h3 class="font-semibold text-gray-800 mb-4">Registrasi Pasien Baru</h3>
-          <div x-show="regMsg" x-cloak class="mb-3 p-2 rounded-lg text-sm" :class="regMsgErr ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700'" x-text="regMsg"></div>
+          <div x-show="regMsg" x-cloak class="mb-3 p-2 rounded-lg text-sm" :class="regMsgErr ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700'">
+            <span x-text="regMsg"></span>
+            <a x-show="regKembarId" x-cloak :href="'#/doctor/emr/' + regKembarId" class="ml-1 font-semibold underline">Buka profil pasien yang sudah ada &rarr;</a>
+          </div>
           <form @submit.prevent="registerPatient()">
             <div class="grid grid-cols-2 lg:grid-cols-3 gap-3 mb-4">
-              <div><label class="block text-xs text-gray-600 mb-1">Nama Lengkap *</label><input type="text" x-model="newPatient.full_name" required class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
-              <div><label class="block text-xs text-gray-600 mb-1">NIK <span class="text-gray-400">(opsional)</span></label><input type="text" x-model="newPatient.nik" maxlength="16" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
-              <div><label class="block text-xs text-gray-600 mb-1">Tanggal Lahir <span class="text-gray-400">(opsional)</span></label><input type="date" x-model="newPatient.birth_date" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
-              <div><label class="block text-xs text-gray-600 mb-1">Jenis Kelamin</label><select x-model="newPatient.gender" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"><option value="">Pilih</option><option>Laki-laki</option><option>Perempuan</option></select></div>
-              <div><label class="block text-xs text-gray-600 mb-1">Telepon</label><input type="tel" x-model="newPatient.phone" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
+              <div class="relative"><label class="block text-xs text-gray-600 mb-1">Nama Lengkap *</label><input type="text" x-model="newPatient.full_name" @input.debounce.250ms="cariSaran(true)" @focus="saranOpen = saran.length > 0" @keydown.escape="saranOpen=false" autocomplete="off" required class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50">${saranPasienDropdown('#/doctor/emr/')}</div>
+              <div><label class="block text-xs text-gray-600 mb-1">NIK <span class="text-gray-400">(opsional)</span></label><input type="text" x-model="newPatient.nik" @change="cariSaran(false)" maxlength="16" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
+              <div><label class="block text-xs text-gray-600 mb-1">Tanggal Lahir <span class="text-gray-400">(opsional)</span></label><input type="date" x-model="newPatient.birth_date" @change="cariSaran(false)" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
+              <div><label class="block text-xs text-gray-600 mb-1">Jenis Kelamin</label><select x-model="newPatient.gender" @change="cariSaran(false)" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"><option value="">Pilih</option><option>Laki-laki</option><option>Perempuan</option></select></div>
+              <div><label class="block text-xs text-gray-600 mb-1">Telepon</label><input type="tel" x-model="newPatient.phone" @change="cariSaran(false)" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
               <div><label class="block text-xs text-gray-600 mb-1">Email <span class="text-gray-400">(opsional)</span></label><input type="email" x-model="newPatient.email" placeholder="Kosongkan jika tanpa login" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
               <div class="col-span-2"><label class="block text-xs text-gray-600 mb-1">Alamat</label><input type="text" x-model="newPatient.address" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
               <div><label class="block text-xs text-gray-600 mb-1">Gol. Darah</label><select x-model="newPatient.blood_type" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"><option value="">-</option><option>A</option><option>B</option><option>AB</option><option>O</option></select></div>
@@ -428,7 +443,7 @@ export function doctorPatients() {
               <div><label class="block text-xs text-gray-600 mb-1">No. HP Keluarga</label><input type="tel" x-model="newPatient.family_phone" placeholder="0812..." class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
               <div><label class="block text-xs text-gray-600 mb-1">Hubungan dengan Pasien</label><select x-model="newPatient.family_relation" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"><option value="">Pilih</option>${(CONFIG.FAMILY_RELATIONS||[]).map(r=>`<option>${r}</option>`).join('')}</select></div>
             </div>
-            <div class="flex gap-2"><button type="submit" :disabled="regSaving" class="px-4 py-2 rounded-lg text-sm font-medium text-white disabled:opacity-50" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)"><span x-text="regSaving ? 'Menyimpan...' : 'Simpan'"></span></button><button type="button" @click="showNewForm=false" class="px-4 py-2 rounded-lg text-sm font-medium text-gray-600 border border-gray-200">Batal</button></div>
+            <div class="flex gap-2"><button type="submit" :disabled="regSaving" class="px-4 py-2 rounded-lg text-sm font-medium text-white disabled:opacity-50" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)"><span x-text="regSaving ? 'Menyimpan...' : (regKonfirmasi ? 'Tetap simpan sebagai pasien baru' : 'Simpan')"></span></button><button type="button" @click="showNewForm=false" class="px-4 py-2 rounded-lg text-sm font-medium text-gray-600 border border-gray-200">Batal</button></div>
           </form>
         </div>
         <div class="bg-white border border-slate-100 rounded-3xl overflow-hidden">
