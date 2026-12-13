@@ -1469,13 +1469,21 @@ export function adminPatientDetail(params) {
           // dan/atau jadwal dosis berikutnya. Statusnya (Sah / Menunggu ACC)
           // tidak disentuh.
           const vid = String(v.id).replace(/[^A-Za-z0-9_-]/g, '');
+          // Seri: tanggal tiap dosis yang belum diberikan (mis. dosis 2 & 3)
+          // bisa diubah satu per satu. Booster: satu tanggal booster berikutnya.
+          const seri = store.vaxJadwalSeri(v.id);
+          const jadwalTampil = (!seri.isBooster && seri.lastId === v.id) ? seri.jadwal.filter(j => j.date) : [];
           return `<div class="p-3 text-sm" x-data="{ ubah:false, simpanTgl:false, tglErr:'', tg:{ date_given:'${String(v.date_given || '').slice(0, 10)}', next_dose_date:'${String(v.next_dose_date || '').slice(0, 10)}' },
+              info: window.__store.vaxJadwalSeri('${vid}'),
+              jadwal: window.__store.vaxJadwalSeri('${vid}').jadwal,
               async simpanTanggal() {
                 if (this.simpanTgl) return;
                 if (!this.tg.date_given) { this.tglErr = 'Tanggal pemberian wajib diisi.'; return; }
-                if (this.tg.next_dose_date && this.tg.next_dose_date <= this.tg.date_given) { this.tglErr = 'Jadwal dosis berikutnya harus sesudah tanggal pemberian.'; return; }
+                if (this.info.isBooster && this.tg.next_dose_date && this.tg.next_dose_date <= this.tg.date_given) { this.tglErr = 'Jadwal booster berikutnya harus sesudah tanggal pemberian.'; return; }
                 this.simpanTgl = true; this.tglErr = '';
-                const r = await window.__store.updateVaccination('${vid}', { date_given: this.tg.date_given, next_dose_date: this.tg.next_dose_date });
+                const kirim = this.info.isBooster ? { date_given: this.tg.date_given, next_dose_date: this.tg.next_dose_date } : { date_given: this.tg.date_given };
+                let r = await window.__store.updateVaccination('${vid}', kirim);
+                if (!(r && r.error) && !this.info.isBooster) r = await window.__store.simpanJadwalSeri('${vid}', this.jadwal);
                 this.simpanTgl = false;
                 if (r && r.error) { this.tglErr = r.error; return; }
                 this.ubah = false;
@@ -1486,7 +1494,8 @@ export function adminPatientDetail(params) {
               <div class="min-w-0">
                 <p class="font-medium text-gray-800 flex items-center gap-2 flex-wrap">${escHtml(v.vaccine_name)} ${escHtml(v.vaccine_brand || '')} ${badge}</p>
                 <p class="text-xs text-gray-500">${v.vax_mode === 'booster' ? 'Booster ke-' + (v.dose_number || 1) : 'Dosis ' + (v.dose_number || '-') + '/' + (v.total_doses || '-')}${v.date_given ? ' — ' + formatDate(v.date_given) : ''}${v.batch_number ? ' | Batch: ' + escHtml(v.batch_number) : ''}${v.location ? ' | ' + escHtml(v.location) : ''}</p>
-                ${v.next_dose_date ? `<p class="text-xs text-amber-700">Dosis berikutnya: ${formatDate(v.next_dose_date)}</p>` : ''}
+                ${seri.isBooster && v.next_dose_date ? `<p class="text-xs text-amber-700">Booster berikutnya: ${formatDate(v.next_dose_date)}</p>` : ''}
+                ${jadwalTampil.length ? `<p class="text-xs text-amber-700">Jadwal: ${jadwalTampil.map(j => 'dosis ke-' + j.dose + ' ' + formatDate(j.date)).join(' · ')}</p>` : ''}
                 ${dr ? `<p class="text-xs text-gray-400">Dokter: ${escHtml(dr)}</p>` : ''}
                 ${st === 'rejected' && v.reject_reason ? `<p class="text-xs text-red-600 mt-0.5">Alasan ditolak: ${escHtml(v.reject_reason)}</p>` : ''}
               </div>
@@ -1495,14 +1504,17 @@ export function adminPatientDetail(params) {
             <div x-show="ubah" x-cloak class="mt-2 p-3 rounded-lg bg-blue-50 border border-blue-200">
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
                 <div><label class="block text-xs text-gray-600 mb-1">Tanggal Pemberian *</label><input type="date" x-model="tg.date_given" class="w-full px-2 py-1.5 border border-blue-200 rounded text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-400/50"></div>
-                <div><label class="block text-xs text-gray-600 mb-1">Jadwal Dosis Berikutnya</label><input type="date" x-model="tg.next_dose_date" class="w-full px-2 py-1.5 border border-blue-200 rounded text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-400/50"></div>
+                <div x-show="info.isBooster"><label class="block text-xs text-gray-600 mb-1">Jadwal Booster Berikutnya</label><input type="date" x-model="tg.next_dose_date" class="w-full px-2 py-1.5 border border-blue-200 rounded text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-400/50"></div>
+                <template x-for="j in (info.isBooster ? [] : jadwal)" :key="j.dose">
+                  <div><label class="block text-xs text-gray-600 mb-1" x-text="'Tanggal Dosis ke-' + j.dose"></label><input type="date" x-model="j.date" class="w-full px-2 py-1.5 border border-blue-200 rounded text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-400/50"></div>
+                </template>
                 <div class="flex gap-1">
                   <button @click="simpanTanggal()" :disabled="simpanTgl" class="flex-1 px-3 py-1.5 rounded text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 transition disabled:opacity-50" x-text="simpanTgl ? 'Menyimpan...' : 'Simpan'">Simpan</button>
                   <button @click="ubah=false" class="px-3 py-1.5 rounded text-xs font-medium text-gray-600 bg-gray-100 hover:bg-gray-200 transition">Batal</button>
                 </div>
               </div>
               <p x-show="tglErr" x-text="tglErr" class="text-xs text-red-600 mt-2"></p>
-              <p class="text-[11px] text-gray-500 mt-2">Kosongkan jadwal berikutnya bila tidak ada dosis lanjutan.</p>
+              <p class="text-[11px] text-gray-500 mt-2" x-text="info.isBooster ? 'Kosongkan jadwal booster bila tidak ada booster lanjutan.' : (jadwal.length ? 'Tanggal dosis selanjutnya berlaku untuk seluruh seri vaksin ini. Kosongkan bila belum dijadwalkan.' : 'Semua dosis seri ini sudah diberikan.')"></p>
             </div>
           </div>`;
         }).join('')}</div>`}

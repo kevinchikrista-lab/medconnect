@@ -845,7 +845,7 @@ export function doctorEMR(params) {
                     <div class="flex-1">
                       <p class="text-sm font-medium text-gray-800">Dosis ${d.dose_number}/${d.total_doses} ${d.date_given ? '— Selesai' : '— Terjadwal'}${d.vaccine_brand ? ' | '+d.vaccine_brand : ''}</p>
                       <p class="text-xs text-gray-500">${d.date_given ? formatDate(d.date_given) + (d.batch_number ? ' | Batch: '+d.batch_number : '') + (d.location ? ' | '+d.location : '') : 'Jadwal: ' + formatDate(d.next_dose_date)}</p>
-                      ${d.date_given && d.next_dose_date ? `<p class="text-xs text-amber-700">Dosis berikutnya: ${formatDate(d.next_dose_date)}</p>` : ''}
+                      ${d.date_given && d.vax_mode === 'booster' && d.next_dose_date ? `<p class="text-xs text-amber-700">Booster berikutnya: ${formatDate(d.next_dose_date)}</p>` : ''}
                     </div>
                     <div class="flex gap-1">
                       <button @click="editing=!editing" class="px-2 py-1 rounded text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 transition">Edit / Ubah Tanggal</button>
@@ -854,12 +854,28 @@ export function doctorEMR(params) {
                   </div>
                   <template x-if="editing"><div class="ml-11 mt-2 p-3 rounded-lg bg-blue-50 border border-blue-200 text-sm" x-data="{
                     ef: { dose_number: ${d.dose_number}, total_doses: ${d.total_doses}, vaccine_brand:'${qAttr(d.vaccine_brand)}', batch_number:'${qAttr(d.batch_number)}', location:'${qAttr(d.location)}', date_given:'${String(d.date_given||'').slice(0,10)}', next_dose_date:'${String(d.next_dose_date||'').slice(0,10)}' },
+                    info: window.__store.vaxJadwalSeri('${d.id}'),
+                    jadwal: window.__store.vaxJadwalSeri('${d.id}').jadwal,
                     saving: false,
+                    // Jadwal dosis yang belum diberikan milik SERI, disimpan
+                    // di dosis terakhir. Kalau total dosis dosis terakhir
+                    // diubah di sini, daftar tanggalnya ikut menyesuaikan.
+                    susunJadwal() {
+                      if (this.info.isBooster || this.info.lastId !== '${d.id}') return;
+                      const lama = this.jadwal;
+                      const ke = Number(this.ef.dose_number) || 1, total = Number(this.ef.total_doses) || 1;
+                      const baru = [];
+                      for (let n = ke + 1; n <= total; n++) { const l = lama.find(j => j.dose === n); baru.push({ dose: n, date: l ? l.date : '' }); }
+                      this.jadwal = baru;
+                    },
                     async saveVax() {
                       if (this.saving) return;
                       if (!this.ef.date_given) { window.__showToast && window.__showToast('Gagal', 'Tanggal pemberian wajib diisi.'); return; }
                       this.saving = true;
-                      const r = await window.__store.updateVaccination('${d.id}', this.ef);
+                      const kirim = { ...this.ef };
+                      if (!this.info.isBooster) delete kirim.next_dose_date;
+                      let r = await window.__store.updateVaccination('${d.id}', kirim);
+                      if (!(r && r.error) && !this.info.isBooster) r = await window.__store.simpanJadwalSeri('${d.id}', this.jadwal);
                       this.saving = false;
                       if (r && r.error) { window.__showToast && window.__showToast('Gagal', r.error); return; }
                       this.editing = false;
@@ -869,17 +885,26 @@ export function doctorEMR(params) {
                   }">
                     <p class="text-xs font-semibold text-blue-700 mb-2">Edit Vaksinasi</p>
                     <div class="grid grid-cols-2 lg:grid-cols-4 gap-2">
-                      <div><label class="block text-xs text-gray-500 mb-1">Dosis Ke-</label><input type="number" x-model.number="ef.dose_number" min="1" class="w-full px-2 py-1.5 border border-blue-200 rounded text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-400/50"></div>
-                      <div><label class="block text-xs text-gray-500 mb-1">Total Dosis</label><input type="number" x-model.number="ef.total_doses" min="1" class="w-full px-2 py-1.5 border border-blue-200 rounded text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-400/50"></div>
+                      <div><label class="block text-xs text-gray-500 mb-1">Dosis Ke-</label><input type="number" x-model.number="ef.dose_number" @change="susunJadwal()" min="1" class="w-full px-2 py-1.5 border border-blue-200 rounded text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-400/50"></div>
+                      <div><label class="block text-xs text-gray-500 mb-1">Total Dosis</label><input type="number" x-model.number="ef.total_doses" @change="susunJadwal()" min="1" class="w-full px-2 py-1.5 border border-blue-200 rounded text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-400/50"></div>
                       <div><label class="block text-xs text-gray-500 mb-1">Merk</label><input type="text" x-model="ef.vaccine_brand" class="w-full px-2 py-1.5 border border-blue-200 rounded text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-400/50"></div>
                       <div><label class="block text-xs text-gray-500 mb-1">Batch</label><input type="text" x-model="ef.batch_number" class="w-full px-2 py-1.5 border border-blue-200 rounded text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-400/50"></div>
                       <div><label class="block text-xs text-gray-500 mb-1">Tanggal Pemberian</label><input type="date" x-model="ef.date_given" class="w-full px-2 py-1.5 border border-blue-200 rounded text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-400/50"></div>
-                      <div><label class="block text-xs text-gray-500 mb-1">Jadwal Dosis Berikutnya</label><input type="date" x-model="ef.next_dose_date" class="w-full px-2 py-1.5 border border-blue-200 rounded text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-400/50"></div>
+                      <div x-show="info.isBooster"><label class="block text-xs text-gray-500 mb-1">Jadwal Booster Berikutnya</label><input type="date" x-model="ef.next_dose_date" class="w-full px-2 py-1.5 border border-blue-200 rounded text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-400/50"></div>
                       <div><label class="block text-xs text-gray-500 mb-1">Lokasi</label><input type="text" x-model="ef.location" class="w-full px-2 py-1.5 border border-blue-200 rounded text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-400/50"></div>
                       <div class="flex items-end gap-1">
                         <button @click="saveVax()" :disabled="saving" class="px-3 py-1.5 rounded text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 transition flex-1 disabled:opacity-50" x-text="saving ? 'Menyimpan...' : 'Simpan'">Simpan</button>
                         <button @click="editing=false" class="px-3 py-1.5 rounded text-xs font-medium text-gray-600 bg-gray-100 hover:bg-gray-200 transition">Batal</button>
                       </div>
+                    </div>
+                    <div x-show="!info.isBooster && jadwal.length" class="mt-3 pt-3 border-t border-blue-200">
+                      <p class="text-xs font-semibold text-blue-700 mb-2">Jadwal dosis selanjutnya</p>
+                      <div class="grid grid-cols-2 lg:grid-cols-4 gap-2">
+                        <template x-for="j in jadwal" :key="j.dose">
+                          <div><label class="block text-xs text-gray-500 mb-1" x-text="'Tanggal Dosis ke-' + j.dose"></label><input type="date" x-model="j.date" class="w-full px-2 py-1.5 border border-blue-200 rounded text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-400/50"></div>
+                        </template>
+                      </div>
+                      <p class="text-[11px] text-gray-500 mt-1">Berlaku untuk seluruh seri vaksin ini. Kosongkan bila belum dijadwalkan.</p>
                     </div>
                   </div></template>
                   </div>
@@ -928,6 +953,9 @@ export function doctorEMR(params) {
                       slots = lastDose.next_dose_date ? [{ doseNum: lastDose.dose_number + 1, scheduledDate: lastDose.next_dose_date }] : [];
                     } else {
                       const sudahAda = new Set(dosesN.map(d => d.dose_number));
+                      // Tanggal tiap dosis yang belum diberikan (dosis 2, 3, ...)
+                      // dari jadwal seri -- lihat store.vaxJadwalSeri.
+                      const jadwalSeri = store.vaxJadwalSeri(lastDose.id, totalD).jadwal;
                       slots = [];
                       for (let n = 1; n <= totalD; n++) {
                         if (sudahAda.has(n)) continue;
@@ -935,7 +963,8 @@ export function doctorEMR(params) {
                         // sesudah dosis tertinggi yang sudah diberikan --
                         // dosis yang bolong di tengah (backfill) tidak pernah
                         // punya next_dose_date yang mengacu ke situ.
-                        slots.push({ doseNum: n, scheduledDate: n === lastDose.dose_number + 1 ? (lastDose.next_dose_date || '') : '' });
+                        const sch = n > lastDose.dose_number ? jadwalSeri.find(j => j.dose === n) : null;
+                        slots.push({ doseNum: n, scheduledDate: sch ? sch.date : '' });
                       }
                     }
                     if (!slots.length) return '';

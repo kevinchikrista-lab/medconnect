@@ -3594,6 +3594,54 @@ class Store {
     return newVax;
   }
 
+  // ---- Jadwal dosis yang belum diberikan, per SERI ------------------------
+  // Satu vaksin berseri (mis. 3 dosis) disimpan sebagai satu baris per dosis
+  // yang sudah diberikan. Tanggal dosis-dosis yang BELUM diberikan disimpan di
+  // baris dosis TERAKHIR (dose_number terbesar): dose_schedule memuat semua
+  // dosis sesudahnya, next_dose_date = dosis tepat berikutnya. Semua layar
+  // membaca dan menulis lewat dua fungsi ini supaya tidak ada dua versi jadwal
+  // yang saling bertentangan.
+  _barisSeri(vaxId) {
+    const v = (this.data.vaccinations || []).find(x => x.id === vaxId);
+    if (!v) return [];
+    const nama = this.normalizeName(v.vaccine_name);
+    return (this.data.vaccinations || []).filter(x => x.patient_id === v.patient_id && this.normalizeName(x.vaccine_name) === nama);
+  }
+
+  vaxJadwalSeri(vaxId, totalOverride) {
+    const rows = this._barisSeri(vaxId);
+    if (!rows.length) return { lastId: '', isBooster: false, jadwal: [] };
+    const last = rows.reduce((m, x) => ((Number(x.dose_number) || 0) > (Number(m.dose_number) || 0) ? x : m), rows[0]);
+    if (last.vax_mode === 'booster') return { lastId: last.id, isBooster: true, jadwal: [] };
+    const ke = Number(last.dose_number) || 1;
+    const total = Number(totalOverride) || Math.max(1, ...rows.map(x => Number(x.total_doses) || 1));
+    let ds = last.dose_schedule;
+    if (typeof ds === 'string') { try { ds = JSON.parse(ds); } catch (e) { ds = []; } }
+    if (!Array.isArray(ds)) ds = [];
+    const jadwal = [];
+    for (let n = ke + 1; n <= total; n++) {
+      const sch = ds.find(x => Number(x && x.dose) === n);
+      const tgl = (sch && sch.date) ? sch.date : (n === ke + 1 ? (last.next_dose_date || '') : '');
+      jadwal.push({ dose: n, date: String(tgl || '').slice(0, 10) });
+    }
+    return { lastId: last.id, isBooster: false, dosisTerakhir: ke, tglTerakhir: String(last.date_given || '').slice(0, 10), jadwal };
+  }
+
+  async simpanJadwalSeri(vaxId, jadwal) {
+    const info = this.vaxJadwalSeri(vaxId);
+    if (!info.lastId || info.isBooster) return { success: true };
+    const bersih = (jadwal || []).map(j => ({ dose: Number(j.dose), date: String(j.date || '').slice(0, 10) }))
+      .filter(j => j.dose > info.dosisTerakhir).sort((a, b) => a.dose - b.dose);
+    let sebelum = info.tglTerakhir, sebelumLabel = 'dosis ke-' + info.dosisTerakhir;
+    for (const j of bersih) {
+      if (!j.date) continue;
+      if (sebelum && j.date <= sebelum) return { error: 'Tanggal dosis ke-' + j.dose + ' harus sesudah tanggal ' + sebelumLabel + '.' };
+      sebelum = j.date; sebelumLabel = 'dosis ke-' + j.dose;
+    }
+    const berikut = bersih.find(j => j.dose === info.dosisTerakhir + 1);
+    return this.updateVaccination(info.lastId, { dose_schedule: bersih, next_dose_date: berikut ? berikut.date : '' });
+  }
+
   // Mengembalikan Promise: pemanggil yang menunggu (await) tahu apakah
   // perubahan BENAR-BENAR sampai ke server. Dulu kegagalan server tidak
   // pernah terlihat -- supabase.update mengembalikan { error } alih-alih
