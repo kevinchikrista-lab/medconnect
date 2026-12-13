@@ -363,9 +363,9 @@ export function patientHistory() {
             // Seri dosis mode
             const totalD = doses[0]?.total_doses || 1;
             const completedCount = doses.filter(d => d.date_given).length;
-            const allSchedules = doses.reduce((acc, d) => { if (d.dose_schedule) d.dose_schedule.forEach(s => { if (!doses.find(x => x.dose_number === s.dose && x.date_given)) acc.push(s); }); return acc; }, []);
-            const uniqueSchedules = [];
-            allSchedules.forEach(s => { if (!uniqueSchedules.find(u => u.dose === s.dose)) uniqueSchedules.push(s); });
+            // Jadwal dosis yang belum diberikan dibaca dari satu sumber (dosis
+            // terakhir seri ini) -- sama dengan yang diubah dokter/admin.
+            const uniqueSchedules = doses.length ? store.vaxJadwalSeri(doses[0].id).jadwal.filter(s => s.date) : [];
 
             return `<div class="bg-white border border-slate-100 rounded-3xl p-4 mb-3">
               <div class="flex items-center justify-between mb-3">
