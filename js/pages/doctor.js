@@ -856,6 +856,8 @@ export function doctorEMR(params) {
                     ef: { dose_number: ${d.dose_number}, total_doses: ${d.total_doses}, vaccine_brand:'${qAttr(d.vaccine_brand)}', batch_number:'${qAttr(d.batch_number)}', location:'${qAttr(d.location)}', date_given:'${String(d.date_given||'').slice(0,10)}', next_dose_date:'${String(d.next_dose_date||'').slice(0,10)}' },
                     info: window.__store.vaxJadwalSeri('${d.id}'),
                     jadwal: window.__store.vaxJadwalSeri('${d.id}').jadwal,
+                    pola: window.__store.vaxPolaDariId('${d.id}'),
+                    isiOtomatis() { this.jadwal = window.__store.vaxRencanaSeri('${d.id}', { date_given: this.ef.date_given, total_doses: this.ef.total_doses }); },
                     saving: false,
                     // Jadwal dosis yang belum diberikan milik SERI, disimpan
                     // di dosis terakhir. Kalau total dosis dosis terakhir
@@ -898,7 +900,10 @@ export function doctorEMR(params) {
                       </div>
                     </div>
                     <div x-show="!info.isBooster && jadwal.length" class="mt-3 pt-3 border-t border-blue-200">
-                      <p class="text-xs font-semibold text-blue-700 mb-2">Jadwal dosis selanjutnya</p>
+                      <div class="flex items-center justify-between gap-2 mb-2 flex-wrap">
+                        <p class="text-xs font-semibold text-blue-700">Jadwal dosis selanjutnya</p>
+                        <button type="button" x-show="pola" @click="isiOtomatis()" class="px-2 py-1 rounded text-[11px] font-medium text-blue-700 bg-white border border-blue-200 hover:bg-blue-100" x-text="'Isi otomatis (bulan ' + (pola ? pola.bulan.join(', ') : '') + ')'"></button>
+                      </div>
                       <div class="grid grid-cols-2 lg:grid-cols-4 gap-2">
                         <template x-for="j in jadwal" :key="j.dose">
                           <div><label class="block text-xs text-gray-500 mb-1" x-text="'Tanggal Dosis ke-' + j.dose"></label><input type="date" x-model="j.date" class="w-full px-2 py-1.5 border border-blue-200 rounded text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-400/50"></div>
@@ -1008,6 +1013,16 @@ export function doctorEMR(params) {
                             external: false
                           },
                           saving: false,
+                          // Tanggal dosis-dosis sesudah dosis ini. Diisi dari
+                          // jadwal seri yang sudah ada, atau otomatis dari
+                          // pola vaksinnya (mis. Hepatitis B bulan 0-1-6).
+                          jadwal: [],
+                          init() { ${isBooster ? '' : 'this.susunJadwal(false);'} },
+                          get pola() { return ${isBooster ? 'null' : "window.__store.vaxPola(this.af.vaccine_name, this.af.vaccine_brand)"}; },
+                          susunJadwal(timpa) {
+                            ${isBooster ? 'return;' : ''}
+                            this.jadwal = window.__store.vaxRencana({ ...this.af, patient_id: '${params.patientId}', seriVaxId: '${lastDose.id}', lama: this.jadwal, timpa: timpa });
+                          },
                           toggleExternal() {
                             this.af.external = !this.af.external;
                             this.af.location = this.af.external ? '' : '${qAttr(loc)}';
@@ -1020,7 +1035,10 @@ export function doctorEMR(params) {
                             const next = new Date(given);
                             next.setMonth(next.getMonth() + ${boosterInterval});
                             self.af.next_dose_date = next.toLocaleDateString('en-CA');
-                            ` : ''}
+                            ` : `
+                            self.af.dose_schedule = self.jadwal.map(j => ({ dose: j.dose, date: j.date }));
+                            self.af.next_dose_date = self.jadwal.length ? self.jadwal[0].date : '';
+                            `}
                             setTimeout(function() {
                               const eksternal = self.af.external;
                               const vaxPayload = { patient_id: '${params.patientId}', ...self.af };
@@ -1072,15 +1090,26 @@ export function doctorEMR(params) {
                                  tinggal betulkan angkanya sendiri sebelum
                                  menyimpan.
                             -->
-                            <div><label class="block text-xs text-gray-500 mb-1">Dosis Ke- *</label><input type="number" x-model.number="af.dose_number" min="1" class="w-full px-2 py-1.5 border border-amber-300 rounded text-sm bg-amber-50 focus:outline-none focus:ring-2 focus:ring-amber-400/50"></div>
-                            ${!isBooster ? `<div><label class="block text-xs text-gray-500 mb-1">Total Dosis *</label><input type="number" x-model.number="af.total_doses" min="1" class="w-full px-2 py-1.5 border border-amber-300 rounded text-sm bg-amber-50 focus:outline-none focus:ring-2 focus:ring-amber-400/50"></div>` : ''}
-                            <div><label class="block text-xs text-gray-500 mb-1">Tanggal Pemberian *</label><input type="date" x-model="af.date_given" class="w-full px-2 py-1.5 border border-amber-300 rounded text-sm bg-amber-50 focus:outline-none focus:ring-2 focus:ring-amber-400/50"></div>
+                            <div><label class="block text-xs text-gray-500 mb-1">Dosis Ke- *</label><input type="number" x-model.number="af.dose_number" @change="susunJadwal(false)" min="1" class="w-full px-2 py-1.5 border border-amber-300 rounded text-sm bg-amber-50 focus:outline-none focus:ring-2 focus:ring-amber-400/50"></div>
+                            ${!isBooster ? `<div><label class="block text-xs text-gray-500 mb-1">Total Dosis *</label><input type="number" x-model.number="af.total_doses" @change="susunJadwal(false)" min="1" class="w-full px-2 py-1.5 border border-amber-300 rounded text-sm bg-amber-50 focus:outline-none focus:ring-2 focus:ring-amber-400/50"></div>` : ''}
+                            <div><label class="block text-xs text-gray-500 mb-1">Tanggal Pemberian *</label><input type="date" x-model="af.date_given" @change="susunJadwal(!!pola)" class="w-full px-2 py-1.5 border border-amber-300 rounded text-sm bg-amber-50 focus:outline-none focus:ring-2 focus:ring-amber-400/50"></div>
                             <div><label class="block text-xs text-gray-500 mb-1" x-text="af.external ? 'Batch Number (kalau tahu)' : 'Batch Number *'"></label><input type="text" x-model="af.batch_number" class="w-full px-2 py-1.5 border border-gray-200 rounded text-sm focus:outline-none focus:ring-2 focus:ring-amber-400/50" placeholder="Batch no."></div>
                             <template x-if="!af.external"><div><label class="block text-xs text-gray-500 mb-1">Lokasi</label><select x-model="af.location" class="w-full px-2 py-1.5 border border-gray-200 rounded text-sm focus:outline-none focus:ring-2 focus:ring-amber-400/50">${locations.map(l=>`<option>${l}</option>`).join('')}</select></div></template>
                             <template x-if="af.external"><div><label class="block text-xs text-gray-500 mb-1">Tempat Vaksinasi (Puskesmas/Klinik Lain) *</label><input type="text" x-model="af.location" class="w-full px-2 py-1.5 border border-blue-300 rounded text-sm bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-400/50" placeholder="Nama puskesmas/klinik..."></div></template>
-                            ${!isBooster ? `<div><label class="block text-xs text-gray-500 mb-1">Jadwal Dosis Berikut</label><input type="date" x-model="af.next_dose_date" class="w-full px-2 py-1.5 border border-gray-200 rounded text-sm focus:outline-none focus:ring-2 focus:ring-amber-400/50"></div>` : ''}
+
                             <div class="col-span-2"><label class="block text-xs text-gray-500 mb-1">Catatan KIPI</label><input type="text" x-model="af.notes" class="w-full px-2 py-1.5 border border-gray-200 rounded text-sm focus:outline-none focus:ring-2 focus:ring-amber-400/50" placeholder="Opsional"></div>
                           </div>
+                          ${!isBooster ? `<div x-show="jadwal.length" class="mt-3 p-3 rounded-lg bg-blue-50 border border-blue-100">
+                            <div class="flex items-center justify-between gap-2 mb-2 flex-wrap">
+                              <p class="text-xs font-semibold text-blue-700">Jadwal dosis selanjutnya</p>
+                              <button type="button" x-show="pola" @click="susunJadwal(true)" class="px-2 py-1 rounded text-[11px] font-medium text-blue-700 bg-white border border-blue-200 hover:bg-blue-100" x-text="'Isi otomatis (bulan ' + (pola ? pola.bulan.join(', ') : '') + ')'"></button>
+                            </div>
+                            <div class="grid grid-cols-2 lg:grid-cols-3 gap-2">
+                              <template x-for="j in jadwal" :key="j.dose">
+                                <div><label class="block text-xs text-gray-500 mb-1" x-text="'Tanggal Dosis ke-' + j.dose"></label><input type="date" x-model="j.date" class="w-full px-2 py-1.5 border border-blue-200 rounded text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-400/50"></div>
+                              </template>
+                            </div>
+                          </div>` : ''}
                           <div class="flex gap-2 mt-3">
                             <button @click="saveDose()" :disabled="saving || !af.date_given.trim() || !af.location.trim() || (!af.external && !af.batch_number)" class="px-4 py-2 rounded-lg text-xs font-semibold text-white disabled:opacity-50 bg-amber-500 hover:bg-amber-600 transition"><span x-show="!saving">Simpan & Catat Vaksinasi</span><span x-show="saving" x-cloak>Menyimpan...</span></button>
                             <button @click="showForm=false" class="px-4 py-2 rounded-lg text-xs font-medium text-gray-600 border border-gray-200">Batal</button>
@@ -1569,17 +1598,28 @@ export function doctorEMRNew(params) {
       const currentDose = parseInt(this.vaxForm.dose_number) || 1;
       const totalDoses = parseInt(this.vaxForm.total_doses) || 1;
       if (this.vaxForm.vax_mode === 'series' && totalDoses > 1) {
-        const existing = this.vaxForm.dose_schedule || [];
-        const newSchedule = [];
-        for (let i = currentDose + 1; i <= totalDoses; i++) {
-          const prev = existing.find(s => s.dose === i);
-          newSchedule.push({ dose: i, date: prev ? prev.date : '' });
-        }
+        // Tanggal yang sudah diketik dipertahankan; yang kosong diisi
+        // otomatis dari pola vaksinnya (mis. Hepatitis B bulan 0-1-6).
+        const newSchedule = window.__store.vaxRencana({ ...this.vaxForm, patient_id: '${patient.id}', date_given: this.visitDate,
+          dose_number: currentDose, total_doses: totalDoses, lama: this.vaxForm.dose_schedule || [] });
         this.vaxForm.dose_schedule = newSchedule;
         this.vaxForm.next_dose_date = newSchedule.length > 0 ? newSchedule[0].date : '';
       } else {
         this.vaxForm.dose_schedule = [];
       }
+    },
+    get vaxPola() { return this.vaxForm.vax_mode === 'series' ? window.__store.vaxPola(this.vaxForm.vaccine_name, this.vaxForm.vaccine_brand) : null; },
+    // Nama/merk vaksin dikenali (mis. Hepatitis B) → total dosis & tanggal
+    // dosis berikutnya langsung terisi. Tetap bisa diubah sebelum disimpan.
+    cekPolaVaksin() {
+      const p = this.vaxPola;
+      if (!p) return;
+      if ((parseInt(this.vaxForm.total_doses) || 1) < p.bulan.length) this.vaxForm.total_doses = p.bulan.length;
+      this.updateDoseSchedule();
+    },
+    isiOtomatisVax() {
+      this.vaxForm.dose_schedule = window.__store.vaxRencana({ ...this.vaxForm, patient_id: '${patient.id}', date_given: this.visitDate, lama: this.vaxForm.dose_schedule || [], timpa: true });
+      this.vaxForm.next_dose_date = this.vaxForm.dose_schedule.length ? this.vaxForm.dose_schedule[0].date : '';
     },
     saveRecord() {
       this.saving = true;
@@ -1682,7 +1722,7 @@ export function doctorEMRNew(params) {
               </div>
               <p class="text-xs text-gray-400 mt-1" x-show="visitType==='both'">Akan membuat 2 rekam medis terpisah (konsultasi + vaksinasi) di waktu yang sama.</p>
             </div>
-            <div><label class="block text-xs text-gray-500 mb-1">Tanggal Kunjungan *</label><input type="date" x-model="visitDate" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
+            <div><label class="block text-xs text-gray-500 mb-1">Tanggal Kunjungan *</label><input type="date" x-model="visitDate" @change="vaxPola && isiOtomatisVax()" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
             <div><label class="block text-xs text-gray-500 mb-1">Lokasi / Tempat *</label><select x-model="form.location" @change="onLokasiBerubah()" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50">${locations.map(l=>`<option>${l}</option>`).join('')}<option>Lainnya</option></select></div>
             <div x-show="form.location === 'Home Care'" x-cloak class="sm:col-span-3">
               <label class="block text-xs text-gray-500 mb-1">Alamat Home Care (rumah yang dikunjungi) *</label>
@@ -1795,8 +1835,8 @@ export function doctorEMRNew(params) {
                 </div>
               </div>
               <div class="grid grid-cols-2 lg:grid-cols-3 gap-3">
-                <div><label class="block text-xs text-gray-500 mb-1">Nama Vaksin *</label><input type="text" x-model="vaxForm.vaccine_name" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-400/50" placeholder="HPV, Influenza, Hepatitis B..."></div>
-                <div><label class="block text-xs text-gray-500 mb-1">Merk Vaksin *</label><input type="text" x-model="vaxForm.vaccine_brand" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-400/50" placeholder="Gardasil 9, Influvac..."></div>
+                <div><label class="block text-xs text-gray-500 mb-1">Nama Vaksin *</label><input type="text" x-model="vaxForm.vaccine_name" @change="cekPolaVaksin()" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-400/50" placeholder="HPV, Influenza, Hepatitis B..."></div>
+                <div><label class="block text-xs text-gray-500 mb-1">Merk Vaksin *</label><input type="text" x-model="vaxForm.vaccine_brand" @change="cekPolaVaksin()" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-400/50" placeholder="Gardasil 9, Influvac..."></div>
                 <div><label class="block text-xs text-gray-500 mb-1">Batch Number *</label><input type="text" x-model="vaxForm.batch_number" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-400/50" placeholder="GRD9-2026-XX"></div>
                 <!-- Seri Dosis Fields -->
                 <template x-if="vaxForm.vax_mode==='series'">
@@ -1824,7 +1864,11 @@ export function doctorEMRNew(params) {
               <!-- Dynamic Dose Schedule (Seri Dosis) -->
               <template x-if="vaxForm.vax_mode==='series' && vaxForm.dose_schedule.length > 0">
                 <div class="mt-4 p-3 rounded-lg bg-blue-50 border border-blue-100">
-                  <label class="block text-xs text-blue-700 font-semibold mb-2">Jadwal Dosis Berikutnya</label>
+                  <div class="flex items-center justify-between gap-2 mb-2 flex-wrap">
+                    <label class="block text-xs text-blue-700 font-semibold">Jadwal Dosis Berikutnya</label>
+                    <button type="button" x-show="vaxPola" @click="isiOtomatisVax()" class="px-2 py-1 rounded text-[11px] font-medium text-blue-700 bg-white border border-blue-200 hover:bg-blue-100" x-text="'Isi otomatis (bulan ' + (vaxPola ? vaxPola.bulan.join(', ') : '') + ')'"></button>
+                  </div>
+                  <p x-show="vaxPola" class="text-[11px] text-blue-600 mb-2" x-text="'Terisi otomatis mengikuti jadwal ' + (vaxPola ? vaxPola.nama + ' bulan ke-' + vaxPola.bulan.join(', ') : '') + ' dari dosis pertama. Boleh diubah.'"></p>
                   <div class="grid grid-cols-2 lg:grid-cols-3 gap-2">
                     <template x-for="(sched, si) in vaxForm.dose_schedule" :key="si">
                       <div>
