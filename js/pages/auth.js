@@ -17,14 +17,21 @@ export function loginPage() {
             const authResult = await fetch('${CONFIG.SUPABASE_URL}/auth/v1/token?grant_type=password', {
               method: 'POST',
               headers: { 'apikey': '${CONFIG.SUPABASE_ANON_KEY}', 'Content-Type': 'application/json' },
-              body: JSON.stringify({ email: self.email, password: self.password })
+              body: JSON.stringify({ email: self.email.trim(), password: self.password })
             }).then(r => r.json());
-            if (authResult.error) { self.error = authResult.error_description || 'Email atau password salah.'; self.loading = false; return; }
+            if (authResult.error || !authResult.access_token) {
+              const kode = String(authResult.error_code || authResult.error || '');
+              const pesan = String(authResult.error_description || authResult.msg || '');
+              if (kode === 'email_not_confirmed' || /not confirmed/i.test(pesan)) self.error = 'Email akun ini belum dikonfirmasi. Minta admin mengaktifkan login akun ini.';
+              else if (kode === 'invalid_credentials' || /invalid login credentials/i.test(pesan)) self.error = 'Email atau password salah. Kalau akun dibuat admin tanpa password, password awalnya default123.';
+              else self.error = pesan || 'Email atau password salah.';
+              self.loading = false; return;
+            }
             sessionStorage.setItem('sb_token', authResult.access_token);
             sessionStorage.setItem('sb_refresh_token', authResult.refresh_token || '');
             await window.__store.loadFromSupabase();
-            const result = window.__store.login(self.email, self.password);
-            if (!result) { self.error = 'Akun tidak ditemukan atau tidak aktif.'; self.loading = false; return; }
+            const result = window.__store.login(self.email, self.password, authResult.user && authResult.user.id);
+            if (!result) { self.error = 'Login berhasil, tapi akun ini belum terhubung ke profil aktif di MedConnect (mungkin dinonaktifkan). Hubungi admin.'; self.loading = false; return; }
             sessionStorage.setItem('medconnect_user', JSON.stringify(result.user));
             sessionStorage.setItem('medconnect_profile', JSON.stringify(result.profile));
             self.loading = false;

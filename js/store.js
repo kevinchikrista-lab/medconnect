@@ -1060,17 +1060,25 @@ class Store {
   }
 
   // Auth
-  login(email, password) {
+  login(email, password, authId) {
     // In demo mode, check localStorage. In production, check Supabase profiles.
     // Note: In production with Supabase Auth, password check happens server-side.
     // For now, we match by email only (password stored in Supabase Auth, not in profiles).
+    // Email dicocokkan tanpa memedulikan huruf besar/kecil dan spasi di
+    // ujung: Supabase Auth menyimpan email dalam huruf kecil, sedangkan
+    // profiles.email menyimpan persis seperti yang diketik admin. Keyboard HP
+    // sering membuat huruf pertama jadi kapital, jadi "Chandra@..." lolos di
+    // Supabase Auth tapi dulu tidak ketemu di sini -> "Akun tidak ditemukan".
+    const norm = v => String(v || '').trim().toLowerCase();
     if (!CONFIG.DEMO_MODE) {
-      const user = this.data.users.find(u => u.email === email && u.is_active);
+      // Cocokkan dulu lewat auth_id (paling pasti), baru lewat email.
+      const user = (authId && this.data.users.find(u => u.auth_id === authId && u.is_active))
+        || this.data.users.find(u => norm(u.email) === norm(email) && u.is_active);
       if (!user) return null;
       const profile = this.getProfile(user);
       return { user, profile };
     }
-    const user = this.data.users.find(u => u.email === email && u.password === password && u.is_active);
+    const user = this.data.users.find(u => norm(u.email) === norm(email) && u.password === password && u.is_active);
     if (!user) return null;
     const profile = this.getProfile(user);
     return { user, profile };
