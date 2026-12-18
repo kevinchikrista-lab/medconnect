@@ -319,22 +319,25 @@ export function adminUsersData() {
       if (!this.editDoc || !this.editDoc.profile) { this.docMsg = 'Data dokter tidak ditemukan'; return; }
       this.savingDoc = true; this.docMsg = '';
       const { kop_location_id, ...profil } = this.docForm;
-      const result = store.updateDoctorProfile(this.editDoc.profile.id, profil);
-      this.savingDoc = false;
-      if (result && result.error) { this.docMsg = result.error; return; }
+      const result = await store.updateDoctorProfile(this.editDoc.profile.id, profil);
+      if (result && result.error) { this.docMsg = result.error; this.savingDoc = false; return; }
+      Object.assign(this.editDoc.profile, profil);
       // Kop resep disimpan lewat jalurnya sendiri karena ia menyentuh kolom
       // yang bukan bagian dari profil dokter.
       const kop = await store.setDoctorKop(this.editDoc.profile.id, kop_location_id || null);
-      if (kop && kop.error) { this.docMsg = kop.error; return; }
+      if (kop && kop.error) { this.docMsg = kop.error; this.savingDoc = false; return; }
       this.editDoc.profile.kop_location_id = kop_location_id || null;
       const tp = await store.setDoctorPracticePlaces(this.editDoc.profile.id, this.docPlaces);
+      this.savingDoc = false;
       if (tp && tp.error) { this.docMsg = tp.error; return; }
       // If the admin edited their own (owner) doctor record, refresh the cached
       // session profile so the new SIP shows on letters without re-login.
       const cur = JSON.parse(sessionStorage.getItem('medconnect_profile') || 'null');
       if (cur && cur.id === this.editDoc.profile.id) sessionStorage.setItem('medconnect_profile', JSON.stringify({ ...cur, ...this.docForm }));
       this.docMsg = 'Data dokter berhasil disimpan!';
-      setTimeout(() => { this.editDoc = null; }, 900);
+      // Daftar user digambar dari data store yang tidak reaktif, jadi nama
+      // baru baru terlihat setelah halaman digambar ulang.
+      setTimeout(() => { this.editDoc = null; window.__rerender && window.__rerender(); }, 900);
     },
     vaccineNamesFor(user) {
       if (!user || !user.profile || !user.profile.id) return [];
