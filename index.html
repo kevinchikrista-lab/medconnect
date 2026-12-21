@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="description" content="MedConnect — platform yang menghubungkan dokter, apotek, klinik, dan admin dari berbagai tempat layanan medis">
   <meta name="theme-color" content="#3A6FC9">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -42,7 +42,17 @@
   <style>
     [x-cloak] { display: none !important; }
     * { -webkit-tap-highlight-color: transparent; }
+    html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
     body { font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif; }
+    /* Satu elemen yang sedikit lebih lebar dari layar membuat seluruh halaman
+       bisa digeser ke samping di iPhone. "clip" (bukan "hidden") supaya header
+       sticky tetap menempel. */
+    #app { overflow-x: clip; }
+    /* Saat dibuka dari ikon Layar Utama, iPhone menggambar halaman sampai ke
+       bawah jam/notch. Kelas ini memberi jarak setinggi area itu. */
+    .pt-safe { padding-top: env(safe-area-inset-top); }
+    .no-scrollbar { scrollbar-width: none; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
     .ms { font-family:'Material Symbols Rounded'; font-weight:normal; font-style:normal; line-height:1; -webkit-font-feature-settings:'liga'; -webkit-font-smoothing:antialiased; }
     .ms-fill { font-variation-settings:'FILL' 1; }
     /* Daftar menu sidebar boleh digulir sendiri, supaya tombol Keluar di

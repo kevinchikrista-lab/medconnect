@@ -19,6 +19,15 @@ function getPatient() {
 }
 function getUser() { return JSON.parse(sessionStorage.getItem('medconnect_user')); }
 function formatDate(d) { if (!d) return '-'; return new Date(d).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }); }
+// "-81 hari" membingungkan pasien: tanggal yang sudah lewat ditulis
+// "Terlambat 81 hari", hari ini "Hari ini".
+function hariLabel(n) {
+  if (n == null || isNaN(n)) return '-';
+  if (n < 0) return 'Terlambat ' + (-n) + ' hari';
+  if (n === 0) return 'Hari ini';
+  if (n === 1) return 'Besok';
+  return n + ' hari lagi';
+}
 function daysUntil(d) { if (!d) return null; const diff = Math.ceil((new Date(d) - new Date()) / (1000*60*60*24)); return diff; }
 // Escape for a single-quoted JS string sitting inside a (double-quoted) x-data
 // attribute — handles backslash, both quote types, and newlines. Without this,
@@ -43,7 +52,7 @@ export function patientDashboard() {
     ${patientSidebar('home')}
     <div class="transition-all duration-300" :class="sideOpen ? 'lg:ml-[236px]' : 'ml-0'">
       <div class="hidden lg:block">${patientHeader(patient, unread)}</div>
-      <div class="lg:hidden bg-gradient-to-b from-[#2b7ee0] to-brand-dark px-5 pt-5 pb-12 relative overflow-hidden rounded-b-[28px]">
+      <div class="lg:hidden bg-gradient-to-b from-[#2b7ee0] to-brand-dark px-5 pt-[calc(env(safe-area-inset-top)+20px)] pb-12 relative overflow-hidden rounded-b-[28px]">
         <div class="absolute -right-10 -top-5 w-40 h-40 rounded-full bg-white/[.07]"></div>
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-3">
@@ -57,7 +66,7 @@ export function patientDashboard() {
         <span class="ms text-[20px] text-brand">search</span>
         <span class="text-sm text-slate-400 font-medium">Cari dokter atau layanan…</span>
       </a>
-      <main class="p-4 lg:p-6 max-w-7xl mx-auto pb-24 lg:pb-6">
+      <main class="p-4 lg:p-6 max-w-7xl mx-auto pb-[calc(env(safe-area-inset-bottom)+112px)] lg:pb-6">
       <div class="mb-6 hidden lg:block"><h2 class="text-xl font-bold text-ink">Halo, ${patient?.full_name?.split(' ')[0] || 'Pasien'}!</h2><p class="text-sm text-gray-500">Semoga hari Anda sehat.</p></div>
       <div class="lg:hidden grid grid-cols-4 gap-2.5 mb-6 mt-4">
         <a href="#/patient/services" class="flex flex-col items-center gap-2"><span class="w-[54px] h-[54px] rounded-2xl bg-tint flex items-center justify-center"><span class="ms text-[24px] text-brand">calendar_month</span></span><span class="text-[11px] font-semibold text-[#3a4b66]">Janji</span></a>
@@ -67,7 +76,7 @@ export function patientDashboard() {
       </div>
       ${upcoming.length > 0 ? `
       <div class="mb-6">
-        <h3 class="text-sm font-semibold text-gray-600 uppercase tracking-wider mb-3">Jadwal Terdekat</h3>
+        <h3 class="text-[15.5px] font-extrabold text-ink mb-3">Jadwal Terdekat</h3>
         <div class="space-y-3">
           ${upcoming.slice(0, 3).map(apt => {
             const doctor = store.getDoctor(apt.doctor_id);
@@ -82,7 +91,7 @@ export function patientDashboard() {
                   <p class="text-xs text-gray-500">${doctor?.full_name || ''}</p>
                   <p class="text-xs text-gray-500">${formatDate(apt.date)}, ${apt.time_slot}</p>
                 </div>
-                <div class="text-right"><span class="px-2 py-1 rounded-full text-xs font-medium ${days <= 3 ? 'bg-amber-100 text-amber-700' : 'bg-blue-100 text-blue-700'}">${days} hari lagi</span></div>
+                <div class="text-right"><span class="px-2 py-1 rounded-full text-xs font-medium ${days <= 3 ? 'bg-amber-100 text-amber-700' : 'bg-blue-100 text-blue-700'}">${hariLabel(days)}</span></div>
               </div>
               ${apt.notes ? `<p class="text-xs text-gray-400 mt-2 pl-13">${apt.notes}</p>` : ''}
             </div>`;
@@ -91,7 +100,7 @@ export function patientDashboard() {
       </div>` : ''}
       ${activePrescriptions.length > 0 ? `
       <div class="mb-6">
-        <h3 class="text-sm font-semibold text-gray-600 uppercase tracking-wider mb-3">Status Resep</h3>
+        <h3 class="text-[15.5px] font-extrabold text-ink mb-3">Status Resep</h3>
         ${activePrescriptions.slice(0, 2).map(rx => {
           const pharmacy = store.getPharmacy(rx.pharmacy_id);
           const isDelivery = rx.delivery_method === 'delivery';
@@ -107,12 +116,12 @@ export function patientDashboard() {
         }).join('')}
       </div>` : ''}
       <div class="mb-6">
-        <div class="flex items-center justify-between mb-3"><h3 class="text-sm font-semibold text-gray-600 uppercase tracking-wider">Layanan Kesehatan</h3><a href="#/patient/services" class="text-xs text-teal-600 hover:text-teal-700">Lihat Semua</a></div>
+        <div class="flex items-center justify-between mb-3"><h3 class="text-[15.5px] font-extrabold text-ink">Layanan Kesehatan</h3><a href="#/patient/services" class="text-xs font-semibold text-teal-600 hover:text-teal-700">Lihat Semua</a></div>
         <div class="grid grid-cols-2 gap-3">
-          ${services.map(s => `<a href="#/patient/services/${s.id}" class="bg-white border border-slate-100 rounded-3xl overflow-hidden hover:shadow-md transition group">
-            <div class="relative"><img src="${s.image_url}" alt="${s.name}" class="w-full h-24 object-cover group-hover:scale-105 transition duration-300"><div class="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent"></div></div>
-            <div class="p-3"><p class="font-medium text-gray-800 text-xs">${s.name}</p><p class="text-xs text-teal-600 font-semibold mt-1">Rp ${s.price.toLocaleString('id-ID')}</p></div>
-          </a>`).join('')}
+          ${services.map(s => { const hargaItem = (s.items || []).map(i => i.price || 0).filter(Boolean); const harga = hargaItem.length ? Math.min(...hargaItem) : (s.price || 0); const href = (s.items && s.items.length) ? '#/patient/services' : `#/patient/booking/${s.id}/0`; return `<a href="${href}" class="bg-white border border-slate-100 rounded-3xl overflow-hidden hover:shadow-md transition group">
+            <div class="relative"><img src="${s.image_url}" alt="" class="w-full h-24 object-cover bg-tint group-hover:scale-105 transition duration-300"><div class="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent"></div></div>
+            <div class="p-3"><p class="font-semibold text-gray-800 text-[13px] leading-snug line-clamp-2">${s.name}</p><p class="text-xs text-teal-600 font-bold mt-1">${harga ? (hargaItem.length > 1 ? 'Mulai ' : '') + 'Rp ' + harga.toLocaleString('id-ID') : 'Lihat pilihan'}</p></div>
+          </a>`; }).join('')}
         </div>
       </div>
       <div class="lg:hidden -mx-4">
@@ -192,15 +201,15 @@ export function patientHistory() {
   }" class="min-h-screen bg-wash">
     ${patientSidebar('history')}
     <div class="transition-all duration-300" :class="sideOpen ? 'lg:ml-[236px]' : 'ml-0'">
-      ${patientHeader(patient)}
-      <main class="p-4 lg:p-6 max-w-7xl mx-auto pb-24 lg:pb-6">
-      <h2 class="text-xl font-bold text-ink mb-4">Riwayat Kesehatan</h2>
-      <div class="flex gap-2 mb-4">
-        <button @click="tab='visits'" :class="tab==='visits' ? 'bg-teal-600 text-white' : 'bg-white text-gray-600 border border-gray-200'" class="px-4 py-2 rounded-lg text-sm font-medium transition flex-1">Kunjungan (${records.length})</button>
-        <button @click="tab='vaccines'" :class="tab==='vaccines' ? 'bg-teal-600 text-white' : 'bg-white text-gray-600 border border-gray-200'" class="px-4 py-2 rounded-lg text-sm font-medium transition flex-1">Vaksinasi (${vaccinations.length})</button>
-        <button @click="tab='bookings'" :class="tab==='bookings' ? 'bg-teal-600 text-white' : 'bg-white text-gray-600 border border-gray-200'" class="px-4 py-2 rounded-lg text-sm font-medium transition flex-1">Pendaftaran (<span x-text="bookings.length"></span>)</button>
-        <button @click="tab='lab'" :class="tab==='lab' ? 'bg-teal-600 text-white' : 'bg-white text-gray-600 border border-gray-200'" class="px-4 py-2 rounded-lg text-sm font-medium transition flex-1">Hasil Lab (<span x-text="labList.length"></span>)</button>
-        ${store.isAnak(patient) ? `<button @click="tab='jadwalvax'" :class="tab==='jadwalvax' ? 'bg-teal-600 text-white' : 'bg-white text-gray-600 border border-gray-200'" class="px-4 py-2 rounded-lg text-sm font-medium transition flex-1">Jadwal Vaksin</button>` : ''}
+      ${patientHeader(patient, 0, 'Riwayat Kesehatan')}
+      <main class="p-4 lg:p-6 max-w-7xl mx-auto pb-[calc(env(safe-area-inset-bottom)+112px)] lg:pb-6">
+      <h2 class="hidden lg:block text-xl font-bold text-ink mb-4">Riwayat Kesehatan</h2>
+      <div class="flex gap-2 mb-4 -mx-4 px-4 lg:mx-0 lg:px-0 overflow-x-auto no-scrollbar">
+        <button @click="tab='visits'" :class="tab==='visits' ? 'bg-teal-600 text-white' : 'bg-white text-gray-600 border border-gray-200'" class="px-4 py-2 rounded-full text-[13px] font-semibold transition shrink-0 whitespace-nowrap lg:flex-1">Kunjungan (${records.length})</button>
+        <button @click="tab='vaccines'" :class="tab==='vaccines' ? 'bg-teal-600 text-white' : 'bg-white text-gray-600 border border-gray-200'" class="px-4 py-2 rounded-full text-[13px] font-semibold transition shrink-0 whitespace-nowrap lg:flex-1">Vaksinasi (${vaccinations.length})</button>
+        <button @click="tab='bookings'" :class="tab==='bookings' ? 'bg-teal-600 text-white' : 'bg-white text-gray-600 border border-gray-200'" class="px-4 py-2 rounded-full text-[13px] font-semibold transition shrink-0 whitespace-nowrap lg:flex-1">Pendaftaran (<span x-text="bookings.length"></span>)</button>
+        <button @click="tab='lab'" :class="tab==='lab' ? 'bg-teal-600 text-white' : 'bg-white text-gray-600 border border-gray-200'" class="px-4 py-2 rounded-full text-[13px] font-semibold transition shrink-0 whitespace-nowrap lg:flex-1">Hasil Lab (<span x-text="labList.length"></span>)</button>
+        ${store.isAnak(patient) ? `<button @click="tab='jadwalvax'" :class="tab==='jadwalvax' ? 'bg-teal-600 text-white' : 'bg-white text-gray-600 border border-gray-200'" class="px-4 py-2 rounded-full text-[13px] font-semibold transition shrink-0 whitespace-nowrap lg:flex-1">Jadwal Vaksin</button>` : ''}
       </div>
       ${store.isAnak(patient) ? `<div x-show="tab==='jadwalvax'" x-cloak>${vaxPasienBody()}</div>` : ''}
       <div x-show="tab==='bookings'" x-cloak>
@@ -346,7 +355,7 @@ export function patientHistory() {
                 ${latestDose?.next_dose_date ? `<div class="p-3 rounded-lg bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200 mb-3">
                   <div class="flex items-center justify-between">
                     <div><p class="text-sm font-semibold text-amber-800">Booster Berikutnya</p><p class="text-xs text-amber-600">${formatDate(latestDose.next_dose_date)}</p></div>
-                    <span class="px-3 py-1 rounded-full text-xs font-bold ${daysUntil(latestDose.next_dose_date) <= 30 ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'}">${daysUntil(latestDose.next_dose_date)} hari lagi</span>
+                    <span class="px-3 py-1 rounded-full text-xs font-bold ${daysUntil(latestDose.next_dose_date) <= 30 ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'}">${hariLabel(daysUntil(latestDose.next_dose_date))}</span>
                   </div>
                 </div>` : ''}
                 <p class="text-xs text-gray-500 mb-2 font-medium">Riwayat Pemberian</p>
@@ -385,7 +394,7 @@ export function patientHistory() {
                 ${uniqueSchedules.sort((a,b) => a.dose - b.dose).map(s => `<div class="flex items-center gap-3 p-2 rounded-lg bg-amber-50 border border-amber-100">
                   <div class="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold bg-amber-400 text-white">${s.dose}</div>
                   <div class="flex-1"><p class="text-xs font-medium text-amber-800">Dosis ${s.dose}/${totalD} — Terjadwal</p><p class="text-xs text-amber-600">Jadwal: ${formatDate(s.date)}</p></div>
-                  <span class="text-xs text-amber-600 font-medium">${s.date ? daysUntil(s.date)+' hari' : '-'}</span>
+                  <span class="text-xs text-amber-600 font-medium">${s.date ? hariLabel(daysUntil(s.date)) : '-'}</span>
                 </div>`).join('')}
               </div>
             </div>`;
@@ -405,9 +414,9 @@ export function patientPrescriptions() {
   <div x-data="{ sideOpen: window.innerWidth > 1024 }" class="min-h-screen bg-wash">
     ${patientSidebar('prescriptions')}
     <div class="transition-all duration-300" :class="sideOpen ? 'lg:ml-[236px]' : 'ml-0'">
-      ${patientHeader(patient)}
-      <main class="p-4 lg:p-6 max-w-7xl mx-auto pb-24 lg:pb-6">
-      <h2 class="text-xl font-bold text-ink mb-4">Resep Saya</h2>
+      ${patientHeader(patient, 0, 'Resep Saya')}
+      <main class="p-4 lg:p-6 max-w-7xl mx-auto pb-[calc(env(safe-area-inset-bottom)+112px)] lg:pb-6">
+      <h2 class="hidden lg:block text-xl font-bold text-ink mb-4">Resep Saya</h2>
       ${prescriptions.length === 0 ? '<div class="bg-white rounded-xl p-8 text-center text-gray-400 text-sm">Belum ada resep</div>' :
       prescriptions.map(rx => {
         const doctor = store.getDoctor(rx.doctor_id);
@@ -452,14 +461,14 @@ export function patientServices() {
     ${patientSidebar('services')}
     <div class="transition-all duration-300" :class="sideOpen ? 'lg:ml-[236px]' : 'ml-0'">
       <div class="hidden lg:block">${patientHeader(patient)}</div>
-      <div class="lg:hidden bg-gradient-to-b from-[#2b7ee0] to-brand-dark px-5 pt-5 pb-6 rounded-b-[28px]">
+      <div class="lg:hidden bg-gradient-to-b from-[#2b7ee0] to-brand-dark px-5 pt-[calc(env(safe-area-inset-top)+20px)] pb-6 rounded-b-[28px]">
         <div class="text-[17px] font-extrabold text-white leading-tight">Layanan Kami</div>
         <div class="text-[11.5px] text-white/70 font-medium">Pilih & booking langsung</div>
         <div class="flex gap-2.5 overflow-x-auto mt-4">
           ${categories.map(c => `<button @click="cat='${c}'" :class="cat==='${c}' ? 'bg-white text-brand-dark' : 'bg-white/[.18] text-white'" class="shrink-0 text-[12.5px] font-bold px-4 py-2 rounded-full transition whitespace-nowrap">${c}</button>`).join('')}
         </div>
       </div>
-      <main class="p-4 lg:p-6 max-w-7xl mx-auto pb-24 lg:pb-6">
+      <main class="p-4 lg:p-6 max-w-7xl mx-auto pb-[calc(env(safe-area-inset-bottom)+112px)] lg:pb-6">
       <h2 class="hidden lg:block text-xl font-bold text-ink mb-1">Layanan Kesehatan</h2>
       <p class="hidden lg:block text-sm text-gray-500 mb-4">Pilih kategori dan daftar layanan yang Anda butuhkan</p>
       <div class="hidden lg:flex gap-2 overflow-x-auto pb-2 mb-4 no-scrollbar">
@@ -499,7 +508,7 @@ export function patientBooking(params) {
   const adminWA = CONFIG.CLINIC_WHATSAPP;
 
   return `
-  <div class="min-h-screen bg-wash pb-20" x-data="{
+  <div class="min-h-screen bg-wash pb-[calc(env(safe-area-inset-bottom)+112px)]" x-data="{
     preferred_date: '', preferred_time: 'Pagi (08:00-12:00)', notes: '',
     submitting: false, submitted: false,
     submit() {
@@ -522,7 +531,7 @@ export function patientBooking(params) {
       return 'https://wa.me/${adminWA}?text=' + msg;
     }
   }">
-    <header class="sticky top-0 z-30 h-[66px] bg-white border-b border-slate-100 px-4 flex items-center gap-3">
+    <header class="sticky top-0 z-30 h-[calc(66px+env(safe-area-inset-top))] pt-safe bg-white border-b border-slate-100 px-4 flex items-center gap-3">
       <a href="#/patient/services" class="p-2 rounded-xl hover:bg-wash transition"><span class="ms text-[20px] text-muted">arrow_back</span></a>
       <h1 class="font-bold text-ink text-sm">Pendaftaran Layanan</h1>
     </header>
@@ -596,7 +605,7 @@ export function patientProfile() {
     ${patientSidebar('profile')}
     <div class="transition-all duration-300" :class="sideOpen ? 'lg:ml-[236px]' : 'ml-0'">
       <div class="hidden lg:block">${patientHeader(patient)}</div>
-      <div class="lg:hidden bg-gradient-to-b from-[#2b7ee0] to-brand-dark px-5 pt-5 pb-8 rounded-b-[28px]">
+      <div class="lg:hidden bg-gradient-to-b from-[#2b7ee0] to-brand-dark px-5 pt-[calc(env(safe-area-inset-top)+20px)] pb-8 rounded-b-[28px]">
         <div class="flex items-center justify-between">
           <div class="text-[17px] font-extrabold text-white">Profil Saya</div>
           <button @click="editing=true" class="text-[11px] font-bold text-brand-dark bg-white px-3 py-1.5 rounded-full">Edit</button>
@@ -606,7 +615,7 @@ export function patientProfile() {
           <div class="flex-1"><div class="text-[17px] font-extrabold text-white">${patient?.full_name || '-'}</div><div class="text-xs text-white/75">${user?.email || '-'}</div></div>
         </div>
       </div>
-      <main class="p-4 lg:p-6 max-w-7xl mx-auto pb-24 lg:pb-6">
+      <main class="p-4 lg:p-6 max-w-7xl mx-auto pb-[calc(env(safe-area-inset-bottom)+112px)] lg:pb-6">
       <div class="lg:hidden -mt-5 mb-4 bg-white border border-slate-100 rounded-3xl p-4 flex shadow-lg shadow-slate-900/5">
         <div class="flex-1 text-center"><div class="text-lg font-extrabold">${recordsCount}</div><div class="text-[10.5px] text-faint font-semibold">Kunjungan</div></div>
         <div class="w-px bg-slate-100"></div>
@@ -673,11 +682,13 @@ function patientSidebar(active) {
   </aside>`;
 }
 
-function patientHeader(patient, unread = 0) {
-  return `<header class="sticky top-0 z-30 h-[66px] bg-white border-b border-slate-100 px-4 flex items-center justify-between">
-    <div class="flex items-center gap-3">
-      <button @click="sideOpen=!sideOpen" class="lg:hidden p-2 rounded-xl hover:bg-wash transition"><span class="ms text-[21px] text-muted">menu</span></button>
-      <img src="assets/logos/medconnect-logo.svg" alt="MedConnect" class="h-7 w-auto lg:hidden">
+function patientHeader(patient, unread = 0, title = '') {
+  return `<header class="sticky top-0 z-30 h-[calc(66px+env(safe-area-inset-top))] pt-safe bg-white border-b border-slate-100 px-4 flex items-center justify-between">
+    <div class="flex items-center gap-2 min-w-0">
+      <button @click="sideOpen=!sideOpen" class="lg:hidden w-10 h-10 -ml-1 rounded-xl hover:bg-wash transition flex items-center justify-center" aria-label="Menu"><span class="ms text-[22px] text-muted">menu</span></button>
+      ${title
+        ? `<h1 class="lg:hidden text-[17px] font-extrabold text-ink truncate">${title}</h1>`
+        : `<img src="assets/logos/medconnect-logo.svg" alt="MedConnect" class="h-7 w-auto lg:hidden">`}
     </div>
     <a href="#/patient/notifications" class="relative w-10 h-10 rounded-xl bg-wash flex items-center justify-center hover:bg-slate-100 transition"><span class="ms text-[21px] text-slate-600">notifications</span><span data-notif-count class="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-[#ff5436] text-white text-[10px] font-bold flex items-center justify-center border-2 border-white" style="${unread > 0 ? '' : 'display:none'}">${unread > 99 ? '99+' : unread}</span></a>
   </header>`;
@@ -686,18 +697,20 @@ function patientHeader(patient, unread = 0) {
 export function patientBottomNav(active) {
   const patient = getPatient();
   const unreadChat = patient ? store.getConsultationsForPatient(patient.id).reduce((s, c) => s + (c.unread_count || 0), 0) : 0;
+  // Ikon tanpa tulisan sulit ditebak pasien, dan "Layanan" dulu muncul dua
+  // kali (ikon + tombol tengah) sementara Riwayat tidak ada sama sekali.
   const items = [
-    { id: 'home', icon: 'home', href: '#/patient/dashboard' },
-    { id: 'services', icon: 'medical_services', href: '#/patient/services' },
-    { id: 'fab' },
-    { id: 'chat', icon: 'forum', href: '#/patient/chat', badge: unreadChat },
-    { id: 'profile', icon: 'person', href: '#/patient/profile' },
+    { id: 'home', icon: 'home', label: 'Beranda', href: '#/patient/dashboard' },
+    { id: 'history', icon: 'clinical_notes', label: 'Riwayat', href: '#/patient/history' },
+    { id: 'services', icon: 'add', label: 'Daftar', href: '#/patient/services', fab: true },
+    { id: 'chat', icon: 'forum', label: 'Chat', href: '#/patient/chat', badge: unreadChat },
+    { id: 'profile', icon: 'person', label: 'Profil', href: '#/patient/profile' },
   ];
-  return `<nav class="lg:hidden fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[440px] px-5 pb-[calc(env(safe-area-inset-bottom)+16px)] pt-2.5 z-40">
-    <div class="flex items-center justify-around bg-ink rounded-[22px] px-2.5 py-3">
-      ${items.map(i => i.id === 'fab'
-        ? `<a href="#/patient/services" class="w-11 h-11 rounded-full bg-[#ff5436] flex items-center justify-center -mt-6 border-4 border-wash"><span class="ms text-[22px] text-white">add</span></a>`
-        : `<a href="${i.href}" class="relative ms ${active === i.id ? 'ms-fill text-white' : 'text-white/50'} text-[24px]">${i.icon}${i.badge ? `<span class="absolute -top-1 -right-1.5 w-2 h-2 rounded-full bg-[#ff5436] border-2 border-ink"></span>` : ''}</a>`
+  return `<nav class="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200/80 pb-[env(safe-area-inset-bottom)]">
+    <div class="max-w-[480px] mx-auto grid grid-cols-5 h-[62px]">
+      ${items.map(i => i.fab
+        ? `<a href="${i.href}" class="flex flex-col items-center justify-center gap-0.5" aria-label="Daftar layanan"><span class="w-11 h-11 -mt-5 rounded-full bg-[#ff5436] shadow-lg shadow-[#ff5436]/30 flex items-center justify-center ring-4 ring-white"><span class="ms text-[24px] text-white">add</span></span><span class="text-[10.5px] font-bold ${active === i.id ? 'text-brand' : 'text-faint'}">${i.label}</span></a>`
+        : `<a href="${i.href}" class="flex flex-col items-center justify-center gap-0.5 ${active === i.id ? 'text-brand' : 'text-faint'}"><span class="relative ms ${active === i.id ? 'ms-fill' : ''} text-[24px]">${i.icon}${i.badge ? `<span class="absolute -top-0.5 -right-1.5 w-2.5 h-2.5 rounded-full bg-[#ff5436] border-2 border-white"></span>` : ''}</span><span class="text-[10.5px] font-bold">${i.label}</span></a>`
       ).join('')}
     </div>
   </nav>`;
@@ -706,7 +719,7 @@ export function patientBottomNav(active) {
 export function patientChatList() {
   const patient = getPatient();
   const conversations = store.getConsultationsForPatient(patient?.id);
-  return chatListPage({ sidebar: patientSidebar('chat'), header: patientHeader(patient), conversations, viewerRole: 'patient', viewerId: patient?.id, threadPathPrefix: '#/patient/chat/' });
+  return chatListPage({ sidebar: patientSidebar('chat'), header: patientHeader(patient), conversations, viewerRole: 'patient', viewerId: patient?.id, threadPathPrefix: '#/patient/chat/' }) + patientBottomNav('chat');
 }
 
 export function patientChatThread(params) {
