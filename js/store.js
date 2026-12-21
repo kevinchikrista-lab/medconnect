@@ -1154,6 +1154,11 @@ class Store {
       // Super Admin tidak punya tabel profil tersendiri — namanya disimpan
       // langsung di profiles.full_name (lihat supabase-superadmin-staff.sql),
       // supaya beberapa Super Admin bisa dibedakan satu sama lain.
+      // Kasir POS: sama seperti Super Admin, namanya ada di profiles.full_name.
+      case 'kasir': {
+        const barisK = (this.data.users || []).find(x => x.id === user.id) || {};
+        return { full_name: user.full_name || barisK.full_name || 'Kasir', phone: user.phone || barisK.phone || '', role: 'kasir' };
+      }
       case 'superadmin': {
         // Diambil dari baris profiles-nya, bukan dari objek sesi: objek sesi
         // dibekukan saat login dan tidak ikut berubah ketika izinnya diberikan
