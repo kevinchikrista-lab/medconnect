@@ -34,7 +34,7 @@ export function chatListPage(ctx) {
     ${sidebar}
     <div class="transition-all duration-300" :class="sideOpen ? 'lg:ml-[236px] lg:ml-64' : 'ml-0'">
       ${header}
-      <main class="p-4 lg:p-6 max-w-3xl mx-auto pb-24 lg:pb-6">
+      <main class="p-4 lg:p-6 max-w-3xl mx-auto pb-[calc(env(safe-area-inset-bottom)+112px)] lg:pb-6">
         <h2 class="text-xl font-bold text-ink mb-4">Pesan</h2>
         <template x-if="conversations.length === 0">
           <div class="bg-white border border-slate-100 rounded-3xl p-8 text-center">
@@ -101,7 +101,7 @@ export function chatThreadPage(ctx) {
   }" class="min-h-screen bg-wash flex flex-col">
     ${sidebar}
     <div class="transition-all duration-300 flex flex-col flex-1" :class="sideOpen ? 'lg:ml-[236px] lg:ml-64' : 'ml-0'">
-      <header class="sticky top-0 z-30 h-[66px] bg-white border-b border-slate-100 px-4 flex items-center gap-3">
+      <header class="sticky top-0 z-30 h-[calc(66px+env(safe-area-inset-top))] pt-safe bg-white border-b border-slate-100 px-4 flex items-center gap-3">
         <a href="${listPath}" class="p-2 rounded-xl hover:bg-wash transition"><span class="ms text-[20px] text-muted">arrow_back</span></a>
         <div class="w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold text-white" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">${(otherName || '?').split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()}</div>
         <h1 class="font-bold text-ink text-sm">${otherName}</h1>

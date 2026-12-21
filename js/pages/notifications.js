@@ -40,8 +40,8 @@ export function notificationsPage() {
   };
 
   return `
-  <div class="min-h-screen bg-gray-50 ${user?.role === 'patient' ? 'pb-20' : ''}">
-    <header class="sticky top-0 z-30 bg-white/80 backdrop-blur-md border-b border-gray-100 px-4 py-3 flex items-center justify-between">
+  <div class="min-h-screen bg-gray-50 ${user?.role === 'patient' ? 'pb-[calc(env(safe-area-inset-bottom)+112px)]' : ''}">
+    <header class="sticky top-0 z-30 bg-white/80 backdrop-blur-md border-b border-gray-100 px-4 py-3 pt-[calc(env(safe-area-inset-top)+12px)] flex items-center justify-between">
       <div class="flex items-center gap-3">
         <a href="${backLink}" class="p-2 rounded-lg hover:bg-gray-100 transition"><svg class="w-5 h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg></a>
         <h1 class="font-bold text-gray-800">Notifikasi</h1>
