@@ -9,6 +9,7 @@ import { doctorVaksin, doctorDashboard, doctorPatients, doctorRecords, doctorEMR
 import { patientDashboard, patientHistory, patientPrescriptions, patientServices, patientBooking, patientProfile, patientChatList, patientChatThread, patientChatStart } from './pages/patient.js';
 import { pharmacyDashboard, pharmacyPrescriptions, pharmacyCertificates, pharmacyInventory } from './pages/pharmacy.js';
 import { notificationsPage } from './pages/notifications.js';
+import { posPage, canOpenPos } from './pages/pos.js';
 import { verifyPage } from './pages/verify.js';
 import { konfirmasiPage } from './pages/konfirmasi.js';
 import { publicLandingPage, publicArticleDetail, publicGuestBooking } from './pages/landing.js';
@@ -205,7 +206,7 @@ router.beforeEach = (path, meta) => {
   // every route in the app and disable the login gate entirely.
   if (path === '/') {
     if (user) {
-      const routes = { superadmin: '#/admin/dashboard', owner: '#/admin/dashboard', doctor: '#/doctor/dashboard', patient: '#/patient/dashboard', pharmacy: '#/pharmacy/dashboard' };
+      const routes = { superadmin: '#/admin/dashboard', owner: '#/admin/dashboard', doctor: '#/doctor/dashboard', patient: '#/patient/dashboard', pharmacy: '#/pharmacy/dashboard', kasir: '#/poscashier' };
       window.location.hash = routes[user.role] || '#/login';
       return false;
     }
@@ -216,7 +217,7 @@ router.beforeEach = (path, meta) => {
 
   if (publicPaths.some(p => path.startsWith(p))) {
     if (user) {
-      const routes = { superadmin: '#/admin/dashboard', owner: '#/admin/dashboard', doctor: '#/doctor/dashboard', patient: '#/patient/dashboard', pharmacy: '#/pharmacy/dashboard' };
+      const routes = { superadmin: '#/admin/dashboard', owner: '#/admin/dashboard', doctor: '#/doctor/dashboard', patient: '#/patient/dashboard', pharmacy: '#/pharmacy/dashboard', kasir: '#/poscashier' };
       window.location.hash = routes[user.role] || '#/login';
       return false;
     }
@@ -227,6 +228,17 @@ router.beforeEach = (path, meta) => {
     window.location.hash = '#/login';
     return false;
   }
+
+  // POS Kasir (myprima.id/poscashier): kasir, apotek, Super Admin (manajemen)
+  // dan Owner. Pembatasan per menu di dalamnya ditegakkan lagi di server
+  // (lihat supabase-pos.sql).
+  if (path.startsWith('/poscashier')) {
+    if (canOpenPos(user)) return true;
+    window.location.hash = '#/login';
+    return false;
+  }
+  // Akun kasir hanya punya halaman POS.
+  if (user.role === 'kasir') { window.location.hash = '#/poscashier'; return false; }
 
   // "Tugas Saya" — halaman tugas yang didelegasikan. Sengaja di luar prefiks
   // /admin, /doctor, /pharmacy karena penerimanya bisa dari peran mana pun;
@@ -274,6 +286,7 @@ router.add('/booking-tamu/:serviceId', (p) => render(publicGuestBooking, p));
 
 // Auth pages
 router.add('/login', () => render(loginPage));
+router.add('/poscashier', () => render(posPage));
 router.add('/register', () => render(registerPage));
 router.add('/forgot-password', () => render(forgotPasswordPage));
 router.add('/reset-password', () => render(resetPasswordPage));
