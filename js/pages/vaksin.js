@@ -247,7 +247,7 @@ export function vaxAnakBody() {
           <template x-for="p in hasil" :key="p.id">
             <button @click="pilih(p)" class="w-full text-left px-3 py-2 hover:bg-wash transition">
               <span class="block text-sm font-medium text-ink" x-text="p.full_name"></span>
-              <span class="block text-[11px] text-gray-500" x-text="(p.birth_date || 'tanggal lahir kosong') + (p.rm_number ? ' · RM ' + p.rm_number : '')"></span>
+              <span class="block text-[11px] text-gray-500" x-text="(window.__store.formatTglLahir(p.birth_date, p.birth_date_estimated) || 'tanggal lahir kosong') + (p.rm_number ? ' · RM ' + p.rm_number : '')"></span>
             </button>
           </template>
         </div>
@@ -264,7 +264,8 @@ export function vaxAnakBody() {
             <div class="flex items-start justify-between gap-3 flex-wrap">
               <div class="min-w-0">
                 <p class="font-bold text-ink" x-text="plan.patient.full_name"></p>
-                <p class="text-[12px] text-gray-500 mt-0.5" x-text="'Lahir ' + tglId(plan.lahir) + ' · usia ' + plan.umur"></p>
+                <p class="text-[12px] text-gray-500 mt-0.5" x-text="(plan.patient.birth_date_estimated ? 'Usia ± ' : 'Lahir ' + tglId(plan.lahir) + ' · usia ') + plan.umur"></p>
+                <p x-show="plan.patient.birth_date_estimated" class="text-[12px] text-amber-700 mt-1">Tanggal lahir anak ini hanya perkiraan dari usia, jadi tanggal di jadwal ini juga perkiraan. Lengkapi tanggal lahir aslinya sebelum memakainya.</p>
               </div>
               <!-- Dua sudut pandang atas data yang sama. Tabel menjawab
                    'mana yang bolong'; kartu menjawab 'apa langkah berikutnya

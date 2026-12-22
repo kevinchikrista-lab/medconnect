@@ -26,7 +26,7 @@ export function saranPasienDropdown(hrefPrefix) {
                     x-text="m.match_reason"></span>
             </div>
             <p class="text-[11.5px] text-slate-500 mt-0.5">
-              <span x-text="'Lahir: ' + (window.__store.formatTglLahir(m.birth_date) || '-')"></span>
+              <span x-text="'Lahir: ' + (window.__store.formatTglLahir(m.birth_date, m.birth_date_estimated) || '-')"></span>
               <span x-text="' · ' + (m.gender || 'JK -')"></span>
               <span x-show="m.rm_number" x-text="' · RM ' + m.rm_number"></span>
               <span x-show="m.phone" x-text="' · ' + m.phone"></span>
