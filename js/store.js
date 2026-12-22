@@ -3417,6 +3417,22 @@ class Store {
     return { success: true };
   }
 
+  // Diagnosis tambahan yang ditulis dari halaman Buat E-Resep. Jawaban server
+  // ditunggu, supaya layar tidak menyatakan 'tersimpan' untuk diagnosis yang
+  // tidak pernah sampai ke rekam medisnya.
+  async saveSecondaryDiagnoses(recordId, teks) {
+    const r = this.data.medical_records.find(x => x.id === recordId);
+    if (!r) return { error: 'Rekam medis tidak ditemukan' };
+    if (!CONFIG.DEMO_MODE) {
+      const res = await supabase.update('medical_records', recordId, { diagnosis_secondary: teks });
+      // update() menjawab { success } tanpa baris bila tidak ada yang berubah.
+      if (res.error || !res.id) return { error: 'Diagnosis belum tersimpan: ' + (res.error || 'ditolak server') + '. Coba tambahkan lagi.' };
+    }
+    r.diagnosis_secondary = teks;
+    this._save();
+    return { success: true };
+  }
+
   // Appointments
   getAppointmentsByDoctor(doctorId, date) {
     let apts = this.data.appointments.filter(a => a.doctor_id === doctorId);

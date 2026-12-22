@@ -174,6 +174,63 @@ function qAttr(s) {
 function parseSecondaries(text) {
   return String(text || '').split(/;\s*|\n/).map(s => s.trim()).filter(Boolean);
 }
+if (typeof window !== 'undefined') window.__parseSecondaries = parseSecondaries;
+
+// Pencarian ICD-10 dan "Tambahkan ke Daftar Klinik", dipakai kunjungan baru,
+// edit rekam medis, dan e-resep. which: 1 = diagnosis utama, 2 = tambahan.
+function icdMethods() {
+  return `searchICD(q, which) {
+      if (!q || q.length < 2) { if(which===2){this.icdResults2=[];this.icdOpen2=false}else{this.icdResults=[];this.icdOpen=false}; this.icdKosong=''; return; }
+      const s = q.toLowerCase();
+      const results = (window.__icd10||[]).filter(d => d.code.toLowerCase().includes(s) || d.name.toLowerCase().includes(s) || d.name_id.toLowerCase().includes(s)).slice(0, 8);
+      // Daftar bawaan bukan ICD-10 utuh, jadi tidak ketemu adalah keadaan yang
+      // WAJAR dan harus punya jalan keluar — bukan jalan buntu yang memaksa
+      // dokter mengetik diagnosis tanpa kode.
+      this.icdKosong = results.length ? '' : q.trim();
+      if(which===2){this.icdResults2=results;this.icdOpen2=true}else{this.icdResults=results;this.icdOpen=true};
+    },
+    icdKosong: '', icdKodeBaru: '', icdNamaBaru: '', icdGalat: '', icdSibuk: false,
+    siapkanIcdBaru() {
+      // Yang diketik dokter bisa berupa kode ('G40.9') atau nama ('Epilepsi').
+      // Dibedakan supaya kotak isiannya sudah terisi sebagian, bukan kosong
+      // lagi setelah ia baru saja mengetik.
+      const t = (this.icdKosong || '').trim();
+      if (/^[A-Za-z][0-9]{2}(\.[0-9]{1,2})?$/.test(t)) { this.icdKodeBaru = t.toUpperCase(); this.icdNamaBaru = ''; }
+      else { this.icdKodeBaru = ''; this.icdNamaBaru = t; }
+      this.icdGalat = '';
+    },
+    async simpanIcdBaru(which) {
+      if (this.icdSibuk) return;
+      this.icdSibuk = true; this.icdGalat = '';
+      const r = await window.__store.addCustomIcd(this.icdKodeBaru, this.icdNamaBaru);
+      this.icdSibuk = false;
+      if (r && r.error) { this.icdGalat = r.error; return; }
+      window.__icd10 = window.__store.icdAll(window.__icd10);
+      this.icdKosong = ''; this.icdKodeBaru = ''; this.icdNamaBaru = '';
+      this.selectICD(r.item, which || 1);
+      window.__showToast && window.__showToast('Kode ditambahkan', r.item.code + ' kini tersedia untuk seluruh klinik.');
+    },
+    selectICD(item, which) {
+      const val = item.code + ' - ' + item.name_id;
+      if(which===2){ if(!this.secondaries.includes(val)) this.secondaries.push(val); this.icdSearch2=''; this.icdResults2=[]; this.icdOpen2=false; }
+      else {
+        this.form.diagnosis=val; this.icdSearch=val; this.icdOpen=false;
+        // Kodenya disimpan TERPISAH, bukan cuma menempel di depan teksnya.
+        // Kode yang hanya ada sebagai awalan teks akan hilang begitu ada yang
+        // menyunting kalimatnya, dan tidak pernah ada sama sekali kalau
+        // diagnosisnya diketik dengan tangan. SATUSEHAT (resource Condition)
+        // dan klaim BPJS sama-sama menuntut kodenya, bukan kalimatnya.
+        this.form.diagnosis_code = item.code;
+      }
+    },
+    // Diagnosis yang diketik tangan tidak punya kode. Dibiarkan kosong, BUKAN
+    // ditebak dari kalimatnya — tebakan kode diagnosis yang salah lebih
+    // berbahaya daripada kode yang kosong, karena yang kosong kelihatan.
+    ketikDiagnosis() {
+      const p = window.__store.pisahDiagnosis(this.form.diagnosis);
+      this.form.diagnosis_code = p.code;
+    },`;
+}
 
 // x-data methods shared by the new & edit EMR forms. Expects `secondaries` (array),
 // `icdSearch2`, `icdResults2`, `icdOpen2`, and `selectICD` to exist on the scope.
@@ -182,22 +239,9 @@ function secondaryDxMethods() {
     removeSecondary(i) { this.secondaries.splice(i,1); },`;
 }
 
-// The secondary-diagnosis UI: search + "Tambah" button + a removable chip list.
-function secondaryDxCard() {
-  return `<label class="block text-xs text-gray-500 mt-3 mb-1">Diagnosis Sekunder (ICD-10) <span class="text-gray-400">— boleh lebih dari satu</span></label>
-    <div class="relative">
-      <div class="flex gap-2">
-        <input type="text" x-model="icdSearch2" @input="searchICD(icdSearch2,2)" @focus="searchICD(icdSearch2,2)" @keydown.enter.prevent="addSecondary()" @click.away="icdOpen2=false" class="flex-1 min-w-0 px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="Cari ICD-10 lalu pilih, atau ketik lalu Tambah...">
-        <button type="button" @click="addSecondary()" class="px-3 py-2 rounded-lg text-sm font-medium text-white bg-blue-500 hover:bg-blue-600 whitespace-nowrap flex-shrink-0">+ Tambah</button>
-      </div>
-      <div x-show="icdOpen2" x-cloak class="absolute z-20 w-full mt-1 bg-white border border-gray-200 rounded-xl shadow-lg max-h-56 overflow-y-auto">
-        <template x-for="item in icdResults2" :key="item.code">
-          <button type="button" @mousedown.prevent="selectICD(item,2)" class="w-full text-left px-3 py-2.5 hover:bg-teal-50 transition border-b border-gray-50">
-            <div class="flex items-center gap-2"><span class="px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 text-xs font-mono font-bold flex-shrink-0" x-text="item.code"></span><span class="text-sm text-gray-800" x-text="item.name_id"></span></div>
-          </button>
-        </template>
-
-        <!-- Tidak ketemu bukan jalan buntu. Daftar bawaan
+// Isi daftar saran bila kodenya tidak ketemu: kode baru untuk daftar klinik.
+function icdBaruBox(which) {
+  return `<!-- Tidak ketemu bukan jalan buntu. Daftar bawaan
              bukan ICD-10 utuh, jadi kode yang hilang ditambahkan
              di sini juga — sekali, lalu tersedia untuk seluruh
              klinik. -->
@@ -211,11 +255,29 @@ function secondaryDxCard() {
                 class="px-2 py-1.5 border border-slate-200 rounded-lg text-[12.5px]">
             </div>
             <p x-show="icdGalat" x-cloak class="mt-1.5 text-[11px] text-red-700" x-text="icdGalat"></p>
-            <button type="button" @mousedown.prevent="simpanIcdBaru(2)" :disabled="icdSibuk"
-              class="mt-2 w-full px-3 py-1.5 rounded-lg text-[12px] font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50">Tambahkan ke Daftar Klinik</button>
+            <button type="button" @mousedown.prevent="simpanIcdBaru(${which})" :disabled="icdSibuk"
+              class="mt-2 w-full px-3 py-1.5 rounded-lg text-[12px] font-semibold text-white ${which === 2 ? 'bg-blue-600 hover:bg-blue-700' : 'bg-teal-600 hover:bg-teal-700'} disabled:opacity-50">Tambahkan ke Daftar Klinik</button>
             <p class="mt-1 text-[10.5px] text-slate-400">Periksa dulu kodenya dengan buku ICD-10 bila akan dipakai untuk klaim.</p>
           </div>
+        </template>`;
+}
+
+// The secondary-diagnosis UI: search + "Tambah" button + a removable chip list.
+function secondaryDxCard() {
+  return `<label class="block text-xs text-gray-500 mt-3 mb-1">Diagnosis Lain / Sekunder (ICD-10) <span class="text-gray-500">boleh lebih dari satu</span></label>
+    <div class="relative" @click.away="icdOpen2=false">
+      <div class="flex gap-2">
+        <input type="text" x-model="icdSearch2" @input="searchICD(icdSearch2,2)" @focus="searchICD(icdSearch2,2)" @keydown.enter.prevent="addSecondary()" class="flex-1 min-w-0 px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="Cari ICD-10 lalu pilih, atau ketik lalu Tambah...">
+        <button type="button" @click="addSecondary()" class="px-3 py-2 rounded-lg text-sm font-medium text-white bg-blue-500 hover:bg-blue-600 whitespace-nowrap flex-shrink-0">+ Tambah</button>
+      </div>
+      <div x-show="icdOpen2" x-cloak class="absolute z-20 w-full mt-1 bg-white border border-gray-200 rounded-xl shadow-lg max-h-56 overflow-y-auto">
+        <template x-for="item in icdResults2" :key="item.code">
+          <button type="button" @mousedown.prevent="selectICD(item,2)" class="w-full text-left px-3 py-2.5 hover:bg-teal-50 transition border-b border-gray-50">
+            <div class="flex items-center gap-2"><span class="px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 text-xs font-mono font-bold flex-shrink-0" x-text="item.code"></span><span class="text-sm text-gray-800" x-text="item.name_id"></span></div>
+          </button>
         </template>
+
+        ${icdBaruBox(2)}
       </div>
     </div>
     <div class="mt-2 space-y-1.5">
@@ -226,6 +288,45 @@ function secondaryDxCard() {
         </div>
       </template>
     </div>`;
+}
+
+// Kartu di Buat E-Resep: diagnosis tambahan langsung ditulis ke rekam medis
+// kunjungannya, supaya dokter tidak perlu keluar dari resep yang sedang diisi.
+// Data awalnya lewat window, bukan ditulis ke x-data, supaya tanda kutip aman.
+function rxDiagnosisCard(record) {
+  window.__icd10 = store.icdAll(ICD10);
+  window.__rxDx = record.diagnosis_secondary || '';
+  return `
+        <div data-diagnosis-tambahan class="bg-white border border-slate-100 rounded-3xl p-4 mb-4" x-data="{
+    secondaries: window.__parseSecondaries(window.__rxDx), dxTersimpan: window.__parseSecondaries(window.__rxDx).join('; '),
+    dxSibuk: false, dxGalat: '', dxPesan: '',
+    icdSearch2: '', icdResults2: [], icdOpen2: false,
+    ${icdMethods()}
+    ${secondaryDxMethods()}
+    async simpanDx() {
+      if (this.dxSibuk || this.secondaries.join('; ') === this.dxTersimpan) return;
+      this.dxSibuk = true; this.dxGalat = ''; this.dxPesan = '';
+      // Diulang bila daftarnya berubah lagi selagi menunggu server.
+      while (this.secondaries.join('; ') !== this.dxTersimpan) {
+        const teks = this.secondaries.join('; ');
+        const r = await window.__store.saveSecondaryDiagnoses('${record.id}', teks);
+        if (r.error) {
+          this.dxGalat = r.error;
+          this.secondaries = window.__parseSecondaries(this.dxTersimpan);
+          break;
+        }
+        this.dxTersimpan = teks; this.dxPesan = 'Tersimpan ke rekam medis.';
+      }
+      this.dxSibuk = false;
+    }
+  }" x-init="$watch('secondaries', () => simpanDx())">
+          <h4 class="font-semibold text-gray-800">Tambah Diagnosis</h4>
+          <p class="text-xs text-gray-500 mt-0.5">Langsung tersimpan ke rekam medis kunjungan ini.</p>
+          ${secondaryDxCard()}
+          <p class="mt-2 text-xs text-gray-500" x-show="dxSibuk" x-cloak>Menyimpan...</p>
+          <p class="mt-2 text-xs text-gray-600" x-show="!dxSibuk && dxPesan" x-cloak x-text="dxPesan"></p>
+          <p class="mt-2 text-xs font-medium text-red-700" x-show="dxGalat" x-cloak x-text="dxGalat"></p>
+        </div>`;
 }
 
 // Shared "Riwayat Rekam Medis" reference panel — a dropdown to pick an old
@@ -243,7 +344,7 @@ function oldRecordsPanelInner() {
     <p x-show="oldRecords.length===0" class="text-xs text-gray-400">Belum ada riwayat kunjungan sebelumnya.</p>
     <template x-if="selectedOld">
       <div class="space-y-2.5 text-sm border-t border-gray-100 pt-3">
-        <div><p class="text-xs text-gray-400 font-medium">Diagnosis</p><p class="text-gray-800" x-text="selectedOld.diagnosis || '-'"></p></div>
+        <div><p class="text-xs text-gray-400 font-medium">Diagnosis</p><p class="text-gray-800" x-text="selectedOld.diagnosis || '-'"></p><p x-show="selectedOld.diagnosis_secondary" class="text-xs text-gray-500 mt-0.5" x-text="'Sekunder: ' + selectedOld.diagnosis_secondary"></p></div>
         <div x-show="selectedOld.anamnesis"><p class="text-xs text-gray-400 font-medium">Anamnesis</p><p class="text-gray-700 whitespace-pre-line" x-text="selectedOld.anamnesis"></p></div>
         <div x-show="selectedOld.examination"><p class="text-xs text-gray-400 font-medium">Pemeriksaan Fisik</p><p class="text-gray-700 whitespace-pre-line" x-text="selectedOld.examination"></p></div>
         <div x-show="Object.values(selectedOld.vital_signs||{}).some(v=>v)">
@@ -1476,7 +1577,7 @@ export function doctorEMRNew(params) {
     : null;
   const oldRecords = store.getRecords(patient.id);
   window.__oldRecords = oldRecords.map(r => ({
-    id: r.id, visit_date: r.visit_date || '', diagnosis: r.diagnosis || '', anamnesis: r.anamnesis || '',
+    id: r.id, visit_date: r.visit_date || '', diagnosis: r.diagnosis || '', diagnosis_secondary: r.diagnosis_secondary || '', anamnesis: r.anamnesis || '',
     examination: r.examination || '', therapy: r.therapy || '', follow_up_date: r.follow_up_date || '',
     follow_up_notes: r.follow_up_notes || '', notes: r.notes || '',
     vital_signs: r.vital_signs || {},
@@ -1512,57 +1613,7 @@ export function doctorEMRNew(params) {
     },
     ${physicalExamXData()}
     icdSearch: '', icdResults: [], icdOpen: false, icdSearch2: '', icdResults2: [], icdOpen2: false, secondaries: [],
-    searchICD(q, which) {
-      if (!q || q.length < 2) { if(which===2){this.icdResults2=[];this.icdOpen2=false}else{this.icdResults=[];this.icdOpen=false}; this.icdKosong=''; return; }
-      const s = q.toLowerCase();
-      const results = (window.__icd10||[]).filter(d => d.code.toLowerCase().includes(s) || d.name.toLowerCase().includes(s) || d.name_id.toLowerCase().includes(s)).slice(0, 8);
-      // Daftar bawaan bukan ICD-10 utuh, jadi tidak ketemu adalah keadaan yang
-      // WAJAR dan harus punya jalan keluar — bukan jalan buntu yang memaksa
-      // dokter mengetik diagnosis tanpa kode.
-      this.icdKosong = results.length ? '' : q.trim();
-      if(which===2){this.icdResults2=results;this.icdOpen2=true}else{this.icdResults=results;this.icdOpen=true};
-    },
-    icdKosong: '', icdKodeBaru: '', icdNamaBaru: '', icdGalat: '', icdSibuk: false,
-    siapkanIcdBaru() {
-      // Yang diketik dokter bisa berupa kode ('G40.9') atau nama ('Epilepsi').
-      // Dibedakan supaya kotak isiannya sudah terisi sebagian, bukan kosong
-      // lagi setelah ia baru saja mengetik.
-      const t = (this.icdKosong || '').trim();
-      if (/^[A-Za-z][0-9]{2}(\.[0-9]{1,2})?$/.test(t)) { this.icdKodeBaru = t.toUpperCase(); this.icdNamaBaru = ''; }
-      else { this.icdKodeBaru = ''; this.icdNamaBaru = t; }
-      this.icdGalat = '';
-    },
-    async simpanIcdBaru(which) {
-      if (this.icdSibuk) return;
-      this.icdSibuk = true; this.icdGalat = '';
-      const r = await window.__store.addCustomIcd(this.icdKodeBaru, this.icdNamaBaru);
-      this.icdSibuk = false;
-      if (r && r.error) { this.icdGalat = r.error; return; }
-      window.__icd10 = window.__store.icdAll(window.__icd10);
-      this.icdKosong = ''; this.icdKodeBaru = ''; this.icdNamaBaru = '';
-      this.selectICD(r.item, which || 1);
-      window.__showToast && window.__showToast('Kode ditambahkan', r.item.code + ' kini tersedia untuk seluruh klinik.');
-    },
-    selectICD(item, which) {
-      const val = item.code + ' - ' + item.name_id;
-      if(which===2){ if(!this.secondaries.includes(val)) this.secondaries.push(val); this.icdSearch2=''; this.icdResults2=[]; this.icdOpen2=false; }
-      else {
-        this.form.diagnosis=val; this.icdSearch=val; this.icdOpen=false;
-        // Kodenya disimpan TERPISAH, bukan cuma menempel di depan teksnya.
-        // Kode yang hanya ada sebagai awalan teks akan hilang begitu ada yang
-        // menyunting kalimatnya, dan tidak pernah ada sama sekali kalau
-        // diagnosisnya diketik dengan tangan. SATUSEHAT (resource Condition)
-        // dan klaim BPJS sama-sama menuntut kodenya, bukan kalimatnya.
-        this.form.diagnosis_code = item.code;
-      }
-    },
-    // Diagnosis yang diketik tangan tidak punya kode. Dibiarkan kosong, BUKAN
-    // ditebak dari kalimatnya — tebakan kode diagnosis yang salah lebih
-    // berbahaya daripada kode yang kosong, karena yang kosong kelihatan.
-    ketikDiagnosis() {
-      const p = window.__store.pisahDiagnosis(this.form.diagnosis);
-      this.form.diagnosis_code = p.code;
-    },
+    ${icdMethods()}
     ${secondaryDxMethods()}
     vaxForm: { vaccine_name:'', vaccine_brand:'', vax_mode:'series', dose_number:1, total_doses:1, batch_number:'', dose_schedule:[], booster_interval_months:12, next_dose_date:'', location:'${locations[0]}', notes:'' },
     saving: false, saved: false,
@@ -1587,6 +1638,8 @@ export function doctorEMRNew(params) {
       const self = this;
       setTimeout(async function() {
         self.form.visit_type = self.visitType;
+        // Yang sudah diketik tapi belum ditekan Tambah tetap ikut tersimpan.
+        self.addSecondary();
         self.form.diagnosis_secondary = self.secondaries.join('; ');
         var result = null;
         if (self.visitType === 'consultation' || self.visitType === 'both') {
@@ -1726,9 +1779,9 @@ export function doctorEMRNew(params) {
               <div class="grid lg:grid-cols-2 gap-4">
                 <div class="bg-white border border-slate-100 rounded-3xl p-4">
                   <h4 class="font-semibold text-gray-800 mb-3 flex items-center gap-2"><svg class="w-4 h-4 text-teal-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg> Diagnosis Utama (ICD-10) *</h4>
-                  <div class="relative">
+                  <div class="relative" @click.away="icdOpen=false">
                     <div class="relative"><svg class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
-                    <input type="text" x-model="icdSearch" @input="searchICD(icdSearch,1)" @focus="searchICD(icdSearch,1)" @click.away="icdOpen=false" class="w-full pl-9 pr-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="Cari kode ICD-10 atau nama penyakit..."></div>
+                    <input type="text" x-model="icdSearch" @input="searchICD(icdSearch,1)" @focus="searchICD(icdSearch,1)" class="w-full pl-9 pr-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="Cari kode ICD-10 atau nama penyakit..."></div>
                     <div x-show="icdOpen" x-cloak class="absolute z-20 w-full mt-1 bg-white border border-gray-200 rounded-xl shadow-lg max-h-56 overflow-y-auto">
                       <template x-for="item in icdResults" :key="item.code">
                         <button type="button" @mousedown.prevent="selectICD(item,1)" class="w-full text-left px-3 py-2.5 hover:bg-teal-50 transition border-b border-gray-50">
@@ -1737,25 +1790,7 @@ export function doctorEMRNew(params) {
                         </button>
                       </template>
 
-                      <!-- Tidak ketemu bukan jalan buntu. Daftar bawaan
-                           bukan ICD-10 utuh, jadi kode yang hilang ditambahkan
-                           di sini juga — sekali, lalu tersedia untuk seluruh
-                           klinik. -->
-                      <template x-if="icdKosong">
-                        <div class="p-3 border-t border-slate-100 bg-slate-50">
-                          <p class="text-[11.5px] text-slate-600">Tidak ada kode yang cocok dengan <b x-text="icdKosong"></b>.</p>
-                          <div class="grid grid-cols-[110px_1fr] gap-2 mt-2">
-                            <input type="text" x-model="icdKodeBaru" @focus="!icdKodeBaru && !icdNamaBaru && siapkanIcdBaru()" placeholder="G40.9"
-                              class="px-2 py-1.5 border border-slate-200 rounded-lg text-[12.5px] font-mono uppercase">
-                            <input type="text" x-model="icdNamaBaru" @focus="!icdKodeBaru && !icdNamaBaru && siapkanIcdBaru()" placeholder="Nama diagnosis"
-                              class="px-2 py-1.5 border border-slate-200 rounded-lg text-[12.5px]">
-                          </div>
-                          <p x-show="icdGalat" x-cloak class="mt-1.5 text-[11px] text-red-700" x-text="icdGalat"></p>
-                          <button type="button" @mousedown.prevent="simpanIcdBaru(1)" :disabled="icdSibuk"
-                            class="mt-2 w-full px-3 py-1.5 rounded-lg text-[12px] font-semibold text-white bg-teal-600 hover:bg-teal-700 disabled:opacity-50">Tambahkan ke Daftar Klinik</button>
-                          <p class="mt-1 text-[10.5px] text-slate-400">Periksa dulu kodenya dengan buku ICD-10 bila akan dipakai untuk klaim.</p>
-                        </div>
-                      </template>
+                      ${icdBaruBox(1)}
                     </div>
                   </div>
                   <div x-show="form.diagnosis" x-cloak class="mt-2 px-3 py-2 rounded-lg bg-teal-50 border border-teal-200 text-sm text-teal-800 flex items-center gap-2">
@@ -1923,7 +1958,7 @@ export function doctorRecords() {
             allRecords.map(r => {
               const patient = store.getPatient(r.patient_id);
               const pName = patient?.full_name || 'N/A';
-              const searchStr = (pName + ' ' + (r.diagnosis||'')).toLowerCase();
+              const searchStr = (pName + ' ' + (r.diagnosis||'') + ' ' + (r.diagnosis_secondary||'')).toLowerCase();
               return `<template x-if="!search || '${qAttr(searchStr)}'.includes(search.toLowerCase())">
                 <div class="p-4 hover:bg-gray-50 transition">
                   <div class="flex items-center justify-between">
@@ -1931,7 +1966,7 @@ export function doctorRecords() {
                       <div class="w-10 h-10 rounded-lg ${r.visit_type === 'vaccination' ? 'bg-purple-50' : 'bg-teal-50'} flex items-center justify-center"><span class="text-lg">${r.visit_type === 'vaccination' ? '💉' : '🏥'}</span></div>
                       <div>
                         <p class="font-medium text-gray-800 text-sm">${escHtml(pName)}</p>
-                        <p class="text-xs text-gray-500">${formatDate(r.visit_date)} — ${escHtml(r.diagnosis || 'N/A')}${r.location ? ' — '+escHtml(r.location) : ''}</p>
+                        <p class="text-xs text-gray-500">${formatDate(r.visit_date)} — ${escHtml(r.diagnosis || 'N/A')}${r.diagnosis_secondary ? '; ' + escHtml(r.diagnosis_secondary) : ''}${r.location ? ' — '+escHtml(r.location) : ''}</p>
                       </div>
                     </div>
                     <div class="flex items-center gap-2">
@@ -2172,6 +2207,7 @@ export function doctorPrescriptionNew(params) {
             <div class="col-span-2 lg:col-span-4"><span class="text-gray-500">Alergi:</span> <span class="font-semibold ${patient.allergies && patient.allergies !== '-' ? 'text-red-600' : 'text-gray-800'}">${patient.allergies || '-'}</span></div>
           </div>
         </div>
+        ${aksesRM(patient.id).boleh ? rxDiagnosisCard(record) : ''}
         <div class="bg-white border border-slate-100 rounded-3xl p-4 mb-4">
           <h4 class="font-semibold text-gray-800 mb-4">Daftar Obat</h4>
           <div x-show="allergyConflicts.length" x-cloak class="mb-3 px-3 py-2.5 rounded-lg bg-red-50 border border-red-300 text-red-700 text-sm font-medium flex items-start gap-2">
@@ -2452,63 +2488,15 @@ export function doctorEMREdit(params) {
     ${physicalExamXData()}
     icdSearch: window.__emrEdit.diagnosis, icdResults: [], icdOpen: false,
     icdSearch2: '', icdResults2: [], icdOpen2: false, secondaries: JSON.parse(JSON.stringify(window.__emrSecondaries)),
-    searchICD(q, which) {
-      if (!q || q.length < 2) { if(which===2){this.icdResults2=[];this.icdOpen2=false}else{this.icdResults=[];this.icdOpen=false}; this.icdKosong=''; return; }
-      const s = q.toLowerCase();
-      const results = (window.__icd10||[]).filter(d => d.code.toLowerCase().includes(s) || d.name.toLowerCase().includes(s) || d.name_id.toLowerCase().includes(s)).slice(0, 8);
-      // Daftar bawaan bukan ICD-10 utuh, jadi tidak ketemu adalah keadaan yang
-      // WAJAR dan harus punya jalan keluar — bukan jalan buntu yang memaksa
-      // dokter mengetik diagnosis tanpa kode.
-      this.icdKosong = results.length ? '' : q.trim();
-      if(which===2){this.icdResults2=results;this.icdOpen2=true}else{this.icdResults=results;this.icdOpen=true};
-    },
-    icdKosong: '', icdKodeBaru: '', icdNamaBaru: '', icdGalat: '', icdSibuk: false,
-    siapkanIcdBaru() {
-      // Yang diketik dokter bisa berupa kode ('G40.9') atau nama ('Epilepsi').
-      // Dibedakan supaya kotak isiannya sudah terisi sebagian, bukan kosong
-      // lagi setelah ia baru saja mengetik.
-      const t = (this.icdKosong || '').trim();
-      if (/^[A-Za-z][0-9]{2}(\.[0-9]{1,2})?$/.test(t)) { this.icdKodeBaru = t.toUpperCase(); this.icdNamaBaru = ''; }
-      else { this.icdKodeBaru = ''; this.icdNamaBaru = t; }
-      this.icdGalat = '';
-    },
-    async simpanIcdBaru(which) {
-      if (this.icdSibuk) return;
-      this.icdSibuk = true; this.icdGalat = '';
-      const r = await window.__store.addCustomIcd(this.icdKodeBaru, this.icdNamaBaru);
-      this.icdSibuk = false;
-      if (r && r.error) { this.icdGalat = r.error; return; }
-      window.__icd10 = window.__store.icdAll(window.__icd10);
-      this.icdKosong = ''; this.icdKodeBaru = ''; this.icdNamaBaru = '';
-      this.selectICD(r.item, which || 1);
-      window.__showToast && window.__showToast('Kode ditambahkan', r.item.code + ' kini tersedia untuk seluruh klinik.');
-    },
-    selectICD(item, which) {
-      const val = item.code + ' - ' + item.name_id;
-      if(which===2){ if(!this.secondaries.includes(val)) this.secondaries.push(val); this.icdSearch2=''; this.icdResults2=[]; this.icdOpen2=false; }
-      else {
-        this.form.diagnosis=val; this.icdSearch=val; this.icdOpen=false;
-        // Kodenya disimpan TERPISAH, bukan cuma menempel di depan teksnya.
-        // Kode yang hanya ada sebagai awalan teks akan hilang begitu ada yang
-        // menyunting kalimatnya, dan tidak pernah ada sama sekali kalau
-        // diagnosisnya diketik dengan tangan. SATUSEHAT (resource Condition)
-        // dan klaim BPJS sama-sama menuntut kodenya, bukan kalimatnya.
-        this.form.diagnosis_code = item.code;
-      }
-    },
-    // Diagnosis yang diketik tangan tidak punya kode. Dibiarkan kosong, BUKAN
-    // ditebak dari kalimatnya — tebakan kode diagnosis yang salah lebih
-    // berbahaya daripada kode yang kosong, karena yang kosong kelihatan.
-    ketikDiagnosis() {
-      const p = window.__store.pisahDiagnosis(this.form.diagnosis);
-      this.form.diagnosis_code = p.code;
-    },
+    ${icdMethods()}
     ${secondaryDxMethods()}
     saveEdit() {
       this.saving = true;
       const self = this;
       setTimeout(function() {
         self.form.examination = self.peCompile();
+        // Yang sudah diketik tapi belum ditekan Tambah tetap ikut tersimpan.
+        self.addSecondary();
         self.form.diagnosis_secondary = self.secondaries.join('; ');
         window.__store.updateRecord('${record.id}', self.form);
         self.saving = false; self.saved = true;
@@ -2551,8 +2539,9 @@ export function doctorEMREdit(params) {
           <div class="grid lg:grid-cols-2 gap-4">
             <div class="bg-white border border-slate-100 rounded-3xl p-4">
               <h4 class="font-semibold text-gray-800 mb-3">Diagnosis (ICD-10) *</h4>
-              <div class="relative"><input type="text" x-model="icdSearch" @input="searchICD(icdSearch,1)" @focus="searchICD(icdSearch,1)" @click.away="icdOpen=false" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="Cari ICD-10...">
-                <div x-show="icdOpen" x-cloak class="absolute z-20 w-full mt-1 bg-white border border-gray-200 rounded-xl shadow-lg max-h-56 overflow-y-auto"><template x-for="item in icdResults" :key="item.code"><button type="button" @mousedown.prevent="selectICD(item,1)" class="w-full text-left px-3 py-2 hover:bg-teal-50 transition border-b border-gray-50"><span class="px-1.5 py-0.5 rounded bg-teal-100 text-teal-700 text-xs font-mono font-bold" x-text="item.code"></span> <span class="text-sm text-gray-800" x-text="item.name_id"></span></button></template></div>
+              <div class="relative" @click.away="icdOpen=false"><input type="text" x-model="icdSearch" @input="searchICD(icdSearch,1)" @focus="searchICD(icdSearch,1)" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="Cari ICD-10...">
+                <div x-show="icdOpen" x-cloak class="absolute z-20 w-full mt-1 bg-white border border-gray-200 rounded-xl shadow-lg max-h-56 overflow-y-auto"><template x-for="item in icdResults" :key="item.code"><button type="button" @mousedown.prevent="selectICD(item,1)" class="w-full text-left px-3 py-2 hover:bg-teal-50 transition border-b border-gray-50"><span class="px-1.5 py-0.5 rounded bg-teal-100 text-teal-700 text-xs font-mono font-bold" x-text="item.code"></span> <span class="text-sm text-gray-800" x-text="item.name_id"></span></button></template>
+                ${icdBaruBox(1)}</div>
               </div>
               <div x-show="form.diagnosis" x-cloak class="mt-2 px-3 py-2 rounded-lg bg-teal-50 border border-teal-200 text-sm text-teal-800" x-text="form.diagnosis"></div>
               ${secondaryDxCard()}
