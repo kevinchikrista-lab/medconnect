@@ -138,7 +138,7 @@ function physicalExamCard() {
           <div class="flex items-center gap-2 flex-wrap">
             <span class="text-sm font-medium text-gray-700 flex-1 min-w-[120px]" x-text="sys.label"></span>
             <button type="button" @click="peToggleNormal(sys.key)" class="text-xs px-2.5 py-1 rounded-lg border transition" :class="pe[sys.key].normal ? 'bg-teal-600 text-white border-teal-600' : 'text-gray-500 border-gray-200 hover:border-teal-300'">DBN</button>
-            <button type="button" @click="peSetAbn(sys.key)" class="text-xs px-2.5 py-1 rounded-lg border transition" :class="pe[sys.key].abn ? 'bg-amber-500 text-white border-amber-500' : 'text-gray-500 border-gray-200 hover:border-amber-300'">Ada kelainan</button>
+            <button type="button" @click="peSetAbn(sys.key)" class="text-xs px-2.5 py-1 rounded-lg border transition" :class="pe[sys.key].abn ? 'bg-amber-700 text-white border-amber-700' : 'text-gray-500 border-gray-200 hover:border-amber-300'">Ada kelainan</button>
           </div>
           <div x-show="pe[sys.key].abn" x-cloak class="mt-2">
             <input type="text" x-model="pe[sys.key].detail" class="w-full px-2.5 py-1.5 border border-amber-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-amber-400/40" placeholder="Deskripsi temuan (mis. ronki basah basal bilateral)...">
@@ -165,6 +165,92 @@ function escHtml(s) {
 // this, a patient whose name/NIK contains a quote breaks the whole page's Alpine.
 function qAttr(s) {
   return String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;').replace(/[\r\n]+/g, ' ');
+}
+
+// ---- Riwayat pasien (alergi obat & riwayat penyakit) ----------------------
+// Melekat pada pasien, bukan pada kunjungan. Teks bebas dipisah koma; tombol
+// cepat hanya menambah/menghapus potongan teks itu, jadi keduanya selalu sama.
+const RIWAYAT_CEPAT = ['Darah tinggi', 'Kencing manis', 'Kolesterol', 'Jantung', 'Stroke', 'Asma', 'Maag', 'Ginjal'];
+
+// Potongan x-data. Alerginya dibaca dari store saat dijalankan, tidak ditulis
+// ke dalam atribut, supaya tanda kutip di teksnya tidak merusak halaman.
+function riwayatXData(patientId) {
+  return `
+    riw: { alergi: '', penyakit: '', awalAlergi: '', awalPenyakit: '', edit: false, memuat: true, sibuk: false, galat: '', galatMuat: '' },
+    riwDaftar(teks) { return String(teks || '').split(/[,;]/).map(s => s.trim()).filter((s, i, d) => s && s !== '-' && d.indexOf(s) === i); },
+    get riwBerubah() { return this.riw.alergi.trim() !== this.riw.awalAlergi || this.riw.penyakit.trim() !== this.riw.awalPenyakit; },
+    riwAda(nama) { return this.riwDaftar(this.riw.penyakit).some(s => s.toLowerCase() === nama.toLowerCase()); },
+    riwToggle(nama) {
+      const d = this.riwDaftar(this.riw.penyakit);
+      this.riw.penyakit = (this.riwAda(nama) ? d.filter(s => s.toLowerCase() !== nama.toLowerCase()) : [...d, nama]).join(', ');
+    },
+    async muatRiwayat() {
+      const p = window.__store.getPatient('${patientId}') || {};
+      const a = String(p.allergies || '').trim();
+      this.riw.alergi = this.riw.awalAlergi = a === '-' ? '' : a;
+      const r = await window.__store.loadPatientHistory('${patientId}');
+      if (r.error) this.riw.galatMuat = r.error;
+      else this.riw.penyakit = this.riw.awalPenyakit = r.conditions.trim();
+      this.riw.memuat = false;
+      this.riw.edit = !this.riw.awalAlergi && !this.riw.awalPenyakit;
+    },
+    async simpanRiwayat() {
+      if (this.riw.sibuk || !this.riwBerubah) return true;
+      this.riw.sibuk = true; this.riw.galat = '';
+      const alergi = this.riw.alergi.trim(), penyakit = this.riw.penyakit.trim();
+      let r = { success: true };
+      if (alergi !== this.riw.awalAlergi) {
+        r = await window.__store.savePatientHistory('${patientId}', { allergies: alergi });
+        if (!r.error) this.riw.awalAlergi = alergi;
+      }
+      if (!r.error && penyakit !== this.riw.awalPenyakit) {
+        r = await window.__store.savePatientHistory('${patientId}', { conditions: penyakit });
+        if (!r.error) this.riw.awalPenyakit = penyakit;
+      }
+      this.riw.sibuk = false;
+      if (r.error) { this.riw.galat = r.error; return false; }
+      this.riw.edit = false;
+      return true;
+    },`;
+}
+
+// Ringkasan sekilas: alergi merah, riwayat penyakit kuning.
+function riwayatRingkas() {
+  return `
+    <template x-for="a in riwDaftar(riw.awalAlergi)" :key="'a-' + a"><span class="px-3 py-1.5 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs font-bold" x-text="'Alergi: ' + a"></span></template>
+    <template x-for="s in riwDaftar(riw.awalPenyakit)" :key="'s-' + s"><span class="px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold" x-text="s"></span></template>
+    <span x-show="!riw.memuat && !riw.awalAlergi" x-cloak class="px-3 py-1.5 rounded-lg bg-slate-50 text-slate-500 text-xs font-medium">Alergi: belum dicatat</span>
+    <span x-show="!riw.memuat && !riw.awalPenyakit && !riw.galatMuat" x-cloak class="px-3 py-1.5 rounded-lg bg-slate-50 text-slate-500 text-xs font-medium">Riwayat penyakit: belum dicatat</span>
+    <span x-show="riw.galatMuat" x-cloak class="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-medium" x-text="riw.galatMuat"></span>`;
+}
+
+function riwayatCard() {
+  return `
+  <div data-riwayat class="mt-4 pt-4 border-t border-slate-100">
+    <div class="flex items-start justify-between gap-3">
+      <div class="flex flex-wrap gap-2">${riwayatRingkas()}</div>
+      <button type="button" x-show="!riw.edit && !riw.memuat" x-cloak @click="riw.edit = true" class="px-3 py-1.5 rounded-lg text-xs font-medium text-teal-700 bg-teal-50 border border-teal-200 hover:bg-teal-100 transition flex-shrink-0">Ubah Riwayat</button>
+    </div>
+    <div x-show="riw.edit" x-cloak class="mt-3 grid lg:grid-cols-2 gap-3">
+      <div>
+        <label class="block text-xs text-gray-500 mb-1">Riwayat alergi obat</label>
+        <input type="text" x-model="riw.alergi" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-red-300/50" placeholder="cth: Amoxicillin, Ibuprofen">
+        <p class="text-[11px] text-gray-400 mt-1">Tulis nama obatnya, pisahkan dengan koma. Dipakai untuk peringatan di e-resep.</p>
+      </div>
+      <div>
+        <label class="block text-xs text-gray-500 mb-1">Riwayat penyakit</label>
+        <input type="text" x-model="riw.penyakit" :disabled="!!riw.galatMuat" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50 disabled:bg-gray-50" placeholder="cth: Darah tinggi, operasi usus buntu 2020">
+        <div x-show="!riw.galatMuat" class="flex flex-wrap gap-1.5 mt-1.5">
+          ${RIWAYAT_CEPAT.map(n => `<button type="button" @click="riwToggle('${n}')" class="px-2.5 py-1 rounded-full text-[11px] font-medium border transition" :class="riwAda('${n}') ? 'bg-amber-700 text-white border-amber-700' : 'bg-white text-gray-600 border-gray-200 hover:border-amber-300'">${n}</button>`).join('')}
+        </div>
+      </div>
+      <div class="lg:col-span-2 flex flex-wrap items-center gap-3">
+        <button type="button" @click="simpanRiwayat()" :disabled="riw.sibuk || !riwBerubah" class="px-4 py-2 rounded-lg text-xs font-medium text-white bg-teal-600 hover:bg-teal-700 disabled:opacity-50" x-text="riw.sibuk ? 'Menyimpan...' : 'Simpan Riwayat'"></button>
+        <span class="text-[11px] text-gray-400">Ikut tersimpan saat Anda menekan Simpan Rekam Medis, dan muncul lagi di kunjungan berikutnya.</span>
+      </div>
+    </div>
+    <p x-show="riw.galat" x-cloak class="mt-2 text-xs font-medium text-red-700" x-text="riw.galat"></p>
+  </div>`;
 }
 
 // Secondary diagnoses are stored in the single existing `diagnosis_secondary`
@@ -687,6 +773,7 @@ export function doctorEMR(params) {
     // pencetakannya — lihat js/skd.js. Disetel di sini juga supaya yang
     // terlihat di layar sama dengan yang nanti tercetak.
     syncSuratDate() { if (this.skdType !== 'sehat' && this.skd.from_date) this.skd.letter_date = this.skd.from_date; },
+    ${riwayatXData(patient.id)}
     async loadSKD() { try { this.skdList = await window.__store.getSKDForPatient('${patient.id}'); } catch(e) { this.skdList = []; } this.skdLoading = false; },
     skdStat(s) { return (s.details && s.details.approval && s.details.approval.status) || 'approved'; },
     async cancelSKD(id) {
@@ -698,7 +785,7 @@ export function doctorEMR(params) {
       window.__showToast && window.__showToast('Dibatalkan', 'Surat ' + (nomor || '') + ' telah dibatalkan.');
       await this.loadSKD();
     }
-  }" x-init="loadLab(); loadSKD(); cekKedatangan(); if (!skd.no_rm) window.__store.ensureRmNumber('${patient.id}').then(rm => { skd.no_rm = rm; })" class="min-h-screen bg-wash">
+  }" x-init="loadLab(); loadSKD(); cekKedatangan(); muatRiwayat(); if (!skd.no_rm) window.__store.ensureRmNumber('${patient.id}').then(rm => { skd.no_rm = rm; })" class="min-h-screen bg-wash">
     ${doctorSidebar('emr')}
     <div class="transition-all duration-300" :class="sideOpen ? 'lg:ml-64' : 'ml-0'">
       ${doctorHeader(doc)}
@@ -715,7 +802,7 @@ export function doctorEMR(params) {
             </div>
             <div class="flex flex-wrap gap-3 text-xs">
               <span class="px-3 py-1.5 rounded-lg bg-red-50 text-red-700 font-medium">Gol. Darah: ${escHtml(patient.blood_type || '-')}</span>
-              <span class="px-3 py-1.5 rounded-lg bg-amber-50 text-amber-700 font-medium">Alergi: ${escHtml(patient.allergies || '-')}</span>
+              ${riwayatRingkas()}
               <span class="px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 font-medium">Telp: ${escHtml(patient.phone || '-')}</span>
               ${patient.family_phone || patient.family_name ? `<span class="px-3 py-1.5 rounded-lg bg-violet-50 text-violet-700 font-medium">Keluarga: ${escHtml(patient.family_name || '-')}${patient.family_relation ? ' (' + escHtml(patient.family_relation) + ')' : ''}${patient.family_phone ? ' — ' + escHtml(patient.family_phone) : ''}</span>` : ''}
             </div>
@@ -1585,6 +1672,9 @@ export function doctorEMRNew(params) {
       this.saving = true;
       const self = this;
       setTimeout(async function() {
+        // Riwayat yang diketik tapi belum disimpan ikut disimpan di sini. Kalau
+        // gagal, rekam medisnya tetap disimpan dan dokternya diberi tahu.
+        if (!(await self.simpanRiwayat())) window.__showToast && window.__showToast('Riwayat belum tersimpan', self.riw.galat);
         self.form.visit_type = self.visitType;
         self.form.diagnosis_secondary = self.secondaries.join('; ');
         var result = null;
@@ -1625,6 +1715,7 @@ export function doctorEMRNew(params) {
       }, 400);
     },
     savedRecordId: null,
+    ${riwayatXData(patient.id)}
     oldRecords: window.__oldRecords || [], selectedOldId: '', oldPanelOpen: window.innerWidth > 1024,
     get selectedOld() { return this.oldRecords.find(r => r.id === this.selectedOldId) || null; },
     fmtOldDate(d) { if (!d) return '-'; const dt = new Date(d); return isNaN(dt) ? d : dt.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }); },
@@ -1641,7 +1732,7 @@ export function doctorEMRNew(params) {
         if (this.kedatangan.suhu && !this.form.vital_signs.suhu) this.form.vital_signs.suhu = this.kedatangan.suhu;
       }
     }
-  }" x-init="cekKedatangan()" class="min-h-screen bg-wash">
+  }" x-init="cekKedatangan(); muatRiwayat()" class="min-h-screen bg-wash">
     ${doctorSidebar('emr')}
     <div class="transition-all duration-300" :class="sideOpen ? 'lg:ml-64' : 'ml-0'">
       ${doctorHeader(doc)}
@@ -1664,7 +1755,8 @@ export function doctorEMRNew(params) {
         <div class="grid lg:grid-cols-[1fr_320px] gap-4 items-start">
         <div class="min-w-0">
         <div class="bg-white border border-slate-100 rounded-3xl p-4 mb-4">
-          <div class="flex items-center gap-4"><div class="w-12 h-12 rounded-xl flex items-center justify-center text-lg font-bold text-white" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">${patient.full_name.split(' ').map(n=>n[0]).join('').slice(0,2)}</div><div><h3 class="font-bold text-gray-800">${escHtml(patient.full_name)}</h3><p class="text-sm text-gray-500">${escHtml(patient.gender)}, ${patient.birth_date ? Math.floor((Date.now()-new Date(patient.birth_date))/(365.25*24*60*60*1000))+' thn' : '-'} | Gol. ${escHtml(patient.blood_type || '-')} | Alergi: ${escHtml(patient.allergies || '-')}</p></div></div>
+          <div class="flex items-center gap-4"><div class="w-12 h-12 rounded-xl flex items-center justify-center text-lg font-bold text-white" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">${patient.full_name.split(' ').map(n=>n[0]).join('').slice(0,2)}</div><div><h3 class="font-bold text-gray-800">${escHtml(patient.full_name)}</h3><p class="text-sm text-gray-500">${escHtml(patient.gender)}, ${patient.birth_date ? Math.floor((Date.now()-new Date(patient.birth_date))/(365.25*24*60*60*1000))+' thn' : '-'} | Gol. ${escHtml(patient.blood_type || '-')}</p></div></div>
+          ${riwayatCard()}
         </div>
         <div class="bg-white border border-slate-100 rounded-3xl p-4 mb-4 lg:hidden">
           <button type="button" @click="oldPanelOpen=!oldPanelOpen" class="w-full flex items-center justify-between text-sm font-semibold text-gray-800"><span>📋 Riwayat Rekam Medis (<span x-text="oldRecords.length"></span>)</span><svg class="w-4 h-4 text-gray-400 transition" :class="oldPanelOpen && 'rotate-180'" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg></button>

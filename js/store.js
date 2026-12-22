@@ -1340,6 +1340,58 @@ class Store {
     return { success: true };
   }
 
+  // ---- Riwayat pasien: alergi obat + riwayat penyakit -----------------------
+  // Alergi memakai patients.allergies yang sudah ada (dipakai peringatan obat
+  // di e-resep). Riwayat penyakit di tabel sendiri yang tidak terbaca apotek,
+  // lihat supabase-patient-histories.sql.
+  //
+  // Gagal memuat dilaporkan sebagai error, bukan sebagai riwayat kosong:
+  // 'tidak ada riwayat' yang keliru lebih berbahaya daripada pesan gagal.
+  async loadPatientHistory(patientId) {
+    if (CONFIG.DEMO_MODE) {
+      const h = (this.data.patient_histories || []).find(x => x.patient_id === patientId);
+      return { conditions: (h && h.conditions) || '' };
+    }
+    const r = await supabase.selectStrict('patient_histories', { patient_id: patientId });
+    if (r.error) return { error: r.missingTable
+      ? 'Kolom riwayat penyakit belum aktif di database (jalankan supabase-patient-histories.sql).'
+      : 'Riwayat penyakit gagal dimuat. Muat ulang halaman ini.' };
+    return { conditions: (r.rows[0] && r.rows[0].conditions) || '' };
+  }
+
+  // Hanya bagian yang dikirim yang disimpan. Hasil server ditunggu, supaya
+  // layar tidak menyatakan 'tersimpan' untuk alergi yang tidak sampai.
+  async savePatientHistory(patientId, { allergies, conditions } = {}) {
+    const p = this.getPatient(patientId);
+    if (!p) return { error: 'Pasien tidak ditemukan' };
+    if (allergies !== undefined) {
+      const nilai = String(allergies).trim() || '-';
+      if (!CONFIG.DEMO_MODE) {
+        const r = await supabase.update('patients', patientId, { allergies: nilai });
+        // update() menjawab { success } tanpa baris bila tidak ada yang berubah.
+        if (r.error || !r.id) return { error: 'Alergi belum tersimpan: ' + (r.error || 'ditolak server') };
+      }
+      p.allergies = nilai;
+      this._save();
+    }
+    if (conditions !== undefined) {
+      const isi = { conditions: String(conditions).trim(), updated_at: new Date().toISOString() };
+      if (CONFIG.DEMO_MODE) {
+        const semua = this.data.patient_histories || (this.data.patient_histories = []);
+        const h = semua.find(x => x.patient_id === patientId);
+        if (h) Object.assign(h, isi); else semua.push({ id: generateId(), patient_id: patientId, ...isi });
+        this._save();
+      } else {
+        const ada = await supabase.selectStrict('patient_histories', { patient_id: patientId });
+        const r = ada.error ? ada : ada.rows[0]
+          ? await supabase.update('patient_histories', ada.rows[0].id, isi)
+          : await supabase.insert('patient_histories', { patient_id: patientId, ...isi });
+        if (r.error || !r.id) return { error: 'Riwayat penyakit belum tersimpan: ' + (r.error || 'ditolak server') };
+      }
+    }
+    return { success: true };
+  }
+
   // Edit a doctor's registered identity (name, SIP, etc.) — used by the admin
   // panel so the SIP that prints on letters can be corrected in myprima.id.
   updateDoctorProfile(doctorId, updates) {
