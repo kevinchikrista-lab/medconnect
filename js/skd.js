@@ -1,4 +1,5 @@
 import { store } from './store.js';
+import { teksUsia } from './usia.js';
 import { CATATAN_NARKOBA, CATATAN_RUJUKAN } from './lab-panel.js';
 
 // Surat Keterangan Dokter (SKD) — Sehat, Sakit, & Rujukan.
@@ -113,7 +114,7 @@ export async function createSKD(opts) {
   // Everything needed to re-render the letter later (e.g. after ACC) lives in
   // details, so printing never depends on the patient/doctor records changing.
   const details = {
-    no_rm: rmNumber, tgl_lahir: birth, gender, alamat: address, letter_date: letterDate,
+    no_rm: rmNumber, tgl_lahir: birth, tgl_lahir_perkiraan: !!birth && !!patient.birth_date_estimated && birth === patient.birth_date, gender, alamat: address, letter_date: letterDate,
     doctor_name: doctor.full_name || '', doctor_sip: doctor.sip_number || '',
     keperluan: isSehat ? (opts.keperluan || '') : '',
     kesimpulan: isSehat ? (opts.kesimpulan || 'SEHAT FISIK DAN MENTAL') : '',
@@ -420,7 +421,9 @@ function writeLetter(w, cert) {
       <div class="identitas"><table>
         <tr><td class="k">No. RM</td><td class="s">:</td><td class="v">${esc(d.no_rm || '-')}</td></tr>
         <tr><td class="k">Nama Pasien</td><td class="s">:</td><td class="v">${esc(cert.patient_name).toUpperCase()}</td></tr>
-        <tr><td class="k">Tanggal Lahir</td><td class="s">:</td><td class="v">${fmtDate(d.tgl_lahir)}</td></tr>
+        ${d.tgl_lahir_perkiraan
+          ? `<tr><td class="k">Umur</td><td class="s">:</td><td class="v">&plusmn; ${teksUsia(d.tgl_lahir, new Date(d.letter_date || Date.now()))} (perkiraan)</td></tr>`
+          : `<tr><td class="k">Tanggal Lahir</td><td class="s">:</td><td class="v">${fmtDate(d.tgl_lahir)}</td></tr>`}
         <tr><td class="k">Jenis Kelamin</td><td class="s">:</td><td class="v">${esc(d.gender || '-')}</td></tr>
         <tr><td class="k">Alamat</td><td class="s">:</td><td class="v">${esc(d.alamat || '-')}</td></tr>
       </table></div>

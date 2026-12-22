@@ -1,5 +1,6 @@
 import { store } from '../store.js';
 import { CONFIG } from '../config.js';
+import { kolomTanggalLahir } from '../usia.js';
 
 // Teks apa pun yang berasal dari isian orang harus lewat sini sebelum
 // dicetak ke HTML. Nama obat kini bisa diketik apotek, jadi ini bukan lagi
@@ -47,7 +48,7 @@ function pasienBaruXData(pilihExpr) {
     // itu sudah terlambat. Jadi calon kembarannya ditampilkan sambil diketik,
     // sebelum ada yang tersimpan.
     cekMirip() {
-      this.npMirip = window.__store.findSimilarPatients({ full_name: this.npForm.full_name, phone: this.npForm.phone, nik: this.npForm.nik, birth_date: this.npForm.birth_date, gender: this.npForm.gender });
+      this.npMirip = window.__store.findSimilarPatients({ full_name: this.npForm.full_name, phone: this.npForm.phone, nik: this.npForm.nik, birth_date: this.npForm.birth_date, birth_date_estimated: this.npForm.birth_date_estimated, gender: this.npForm.gender });
       this.npKonfirmasi = false;
     },
     // 'Ternyata sudah ada' — pakai yang lama, jangan buat yang kedua.
@@ -107,7 +108,7 @@ function pasienBaruModal() {
                     <div class="min-w-0">
                       <p class="text-[12.5px] font-semibold text-gray-800 truncate" x-text="m.full_name"></p>
                       <p class="text-[11px] text-slate-500 truncate">
-                        <span x-text="'Lahir: ' + (window.__store.formatTglLahir(m.birth_date) || '-')"></span>
+                        <span x-text="'Lahir: ' + (window.__store.formatTglLahir(m.birth_date, m.birth_date_estimated) || '-')"></span>
                         <span x-text="' · ' + (m.gender || 'JK -')"></span>
                         <span x-text="m.phone ? ' · ' + m.phone : ''"></span>
                         <span x-text="m.rm_number ? ' · RM ' + m.rm_number : ''"></span>
@@ -132,10 +133,7 @@ function pasienBaruModal() {
                 <label class="block text-xs text-gray-600 mb-1">NIK</label>
                 <input type="text" x-model="npForm.nik" @input.debounce.300ms="cekMirip()" placeholder="16 digit (opsional)" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-400/50">
               </div>
-              <div>
-                <label class="block text-xs text-gray-600 mb-1">Tanggal Lahir</label>
-                <input type="date" x-model="npForm.birth_date" @change="cekMirip()" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-400/50">
-              </div>
+              ${kolomTanggalLahir('npForm', { ubah: 'cekMirip()', cincin: 'focus:ring-purple-400/50' })}
               <div>
                 <label class="block text-xs text-gray-600 mb-1">Jenis Kelamin</label>
                 <select x-model="npForm.gender" @change="cekMirip()" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-purple-400/50">

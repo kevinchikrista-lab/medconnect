@@ -641,7 +641,7 @@ export function patientProfile() {
         </div>
         <div class="divide-y divide-gray-50">
           <div class="px-4 py-3 flex justify-between"><span class="text-sm text-gray-500">NIK</span><span class="text-sm text-gray-800 font-medium">${patient?.nik || '-'}<span class="ml-1 text-xs text-gray-400">(tidak bisa diubah)</span></span></div>
-          <div class="px-4 py-3 flex justify-between"><span class="text-sm text-gray-500">Tanggal Lahir</span><span class="text-sm text-gray-800 font-medium">${formatDate(patient?.birth_date)}</span></div>
+          <div class="px-4 py-3 flex justify-between"><span class="text-sm text-gray-500">Tanggal Lahir</span><span class="text-sm text-gray-800 font-medium">${patient?.birth_date_estimated ? store.formatTglLahir(patient.birth_date, true) : formatDate(patient?.birth_date)}</span></div>
           <div class="px-4 py-3 flex justify-between"><span class="text-sm text-gray-500">Jenis Kelamin</span><span class="text-sm text-gray-800 font-medium">${patient?.gender || '-'}</span></div>
           <div class="px-4 py-3 flex justify-between"><span class="text-sm text-gray-500">Golongan Darah</span><span class="text-sm text-gray-800 font-medium">${patient?.blood_type || '-'}</span></div>
           <!-- Editable fields -->
