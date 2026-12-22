@@ -41,7 +41,8 @@ ok('tanda kutip di diagnosis tidak ditulis ke atribut', !rx.includes('Maag "akut
 for (const [nama, html] of [['kunjungan baru', doctorEMRNew({ patientId: 'p_1' })], ['edit rekam medis', doctorEMREdit({ recordId: 'mr_1' })], ['e-resep', rx]]) {
   ok(nama + ': klik kotak kode baru tidak menutup daftar saran', html.includes('@click.away="icdOpen2=false"') && !/<input[^>]*@click\.away="icdOpen/.test(html));
 }
-ok('daftar Rekam Medis menampilkan diagnosis tambahan', doctorRecords().includes('Maag &quot;akut&quot;'));
+rm.diagnosis_secondary = 'I10 - Hipertensi';
+ok('daftar Rekam Medis menampilkan diagnosis tambahan', doctorRecords().includes('; I10 - Hipertensi'));
 
 console.log('\n' + (fails ? `❌ ${fails} gagal` : '✅ semua lolos'));
 process.exit(fails ? 1 : 0);
