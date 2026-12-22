@@ -2048,6 +2048,7 @@ export function doctorPrescriptionNew(params) {
   if (!record || !patient) return '<div class="p-8 text-center text-gray-500">Rekam medis tidak ditemukan</div>';
 
   const age = calculateAge(patient.birth_date);
+  const adaAlergi = !!patient.allergies && patient.allergies.trim() !== '-';
   // Parse the patient's recorded allergies into match terms (skip the "-"
   // placeholder and very short tokens to avoid false positives). Passed via a
   // global so quotes/commas can't break the x-data attribute.
@@ -2160,15 +2161,21 @@ export function doctorPrescriptionNew(params) {
         </div>
         <div x-show="error" x-cloak class="mb-4 px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm font-medium" x-text="error"></div>
         <div class="bg-white border border-slate-100 rounded-3xl p-4 mb-4">
-          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 text-sm">
-            <div><span class="text-gray-500">Dokter:</span><p class="font-medium text-gray-800">${doc?.full_name}</p></div>
-            <div><span class="text-gray-500">SIP:</span><p class="font-medium text-gray-800">${doc?.sip_number}</p></div>
-            <div><span class="text-gray-500">Pasien:</span><p class="font-medium text-gray-800">${patient.full_name}</p></div>
-            <div><span class="text-gray-500">Umur:</span><p class="font-medium text-gray-800">${age !== null ? age + ' tahun' : '-'}</p></div>
-            <div><span class="text-gray-500">No. HP:</span><p class="font-medium text-gray-800">${patient.phone || '-'}</p></div>
-            <div><span class="text-gray-500">Tanggal Kunjungan:</span><p class="font-medium text-gray-800">${formatDate(record.visit_date)}</p></div>
-            <div><span class="text-gray-500">Diagnosis:</span><p class="font-medium text-gray-800">${record.diagnosis}</p></div>
-            <div class="col-span-2 lg:col-span-4"><span class="text-gray-500">Alergi:</span> <span class="font-semibold ${patient.allergies && patient.allergies !== '-' ? 'text-red-600' : 'text-gray-800'}">${patient.allergies || '-'}</span></div>
+          <!-- Pasien paling atas dan paling besar: yang pertama harus terbaca
+               sebelum menulis obat. Nomor SIP bisa sangat panjang tanpa spasi,
+               jadi ditaruh di bawah nama dokter dan boleh turun baris. -->
+          <div class="flex flex-wrap items-start justify-between gap-3" data-info-pasien>
+            <div class="min-w-0">
+              <p class="text-xs text-gray-500">Pasien</p>
+              <p class="text-xl font-bold text-gray-900 break-words">${escHtml(patient.full_name || '-')}</p>
+              <p class="text-sm text-gray-600 mt-0.5">${[age !== null ? age + ' tahun' : 'Umur belum diisi', escHtml(patient.gender), patient.phone ? 'HP ' + escHtml(patient.phone) : 'No. HP belum diisi'].filter(Boolean).join(' &middot; ')}</p>
+            </div>
+            <div class="max-w-full px-3 py-2 rounded-xl text-sm break-words ${adaAlergi ? 'bg-red-50 border border-red-200 text-red-700' : 'bg-gray-50 border border-gray-100 text-gray-600'}">Alergi: <span class="font-semibold">${escHtml(patient.allergies || '-')}</span></div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm mt-4 pt-4 border-t border-gray-100">
+            <div class="min-w-0"><p class="text-xs text-gray-500">Diagnosis</p><p class="font-medium text-gray-800 break-words">${escHtml(record.diagnosis || '-')}</p></div>
+            <div class="min-w-0"><p class="text-xs text-gray-500">Tanggal Kunjungan</p><p class="font-medium text-gray-800">${formatDate(record.visit_date)}</p></div>
+            <div class="min-w-0"><p class="text-xs text-gray-500">Dokter</p><p class="font-medium text-gray-800 break-words">${escHtml(doc?.full_name || '-')}</p><p class="text-xs text-gray-500 mt-0.5 break-words">SIP ${escHtml(doc?.sip_number || '-')}</p></div>
           </div>
         </div>
         <div class="bg-white border border-slate-100 rounded-3xl p-4 mb-4">
