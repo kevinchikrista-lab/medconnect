@@ -1,3 +1,4 @@
+import { teksUsia } from './usia.js';
 import { CONFIG } from './config.js';
 import { supabase } from './supabase.js';
 import { IDAI_META, IDAI_SEED, AMBANG_TELAT_HARI, KOLOM_USIA, tambahUsia, selisihHari as selisihHariIdai, umurLabel, usiaKeBulan, kolomUntukBulan } from './idai.js';
@@ -1113,7 +1114,7 @@ class Store {
         //    patient has one immediately, not only after their EMR is first opened.
         const patientPayload = {
           profile_id: profileId, full_name: userData.full_name, nik: userData.nik || '',
-          birth_date: userData.birth_date || null, gender: userData.gender || '',
+          birth_date: userData.birth_date || null, birth_date_estimated: !!(userData.birth_date && userData.birth_date_estimated), gender: userData.gender || '',
           phone: userData.phone || '', address: userData.address || '',
           blood_type: userData.blood_type || '', allergies: userData.allergies || '-',
           emergency_contact: userData.emergency_contact || '',
@@ -1121,7 +1122,7 @@ class Store {
           family_relation: userData.family_relation || ''
         };
         try { const n = await this.getNextRmNumber(); if (n) patientPayload.rm_number = String(n).padStart(6, '0'); } catch (e) { /* assigned lazily later */ }
-        await supabase.insert('patients', patientPayload);
+        await this.insertPatientRow(patientPayload);
 
         // 4. Reload data dari Supabase
         await this.loadFromSupabase();
@@ -1136,7 +1137,7 @@ class Store {
     const userId = generateId();
     const user = { id: userId, email, password: userData.password, role: 'patient', is_active: true, created_at: new Date().toISOString().split('T')[0] };
     this.data.users.push(user);
-    const patient = { id: generateId(), user_id: userId, full_name: userData.full_name, nik: userData.nik, birth_date: userData.birth_date, gender: userData.gender, phone: userData.phone, address: userData.address, blood_type: userData.blood_type || '', allergies: userData.allergies || '-', emergency_contact: userData.emergency_contact || '' };
+    const patient = { id: generateId(), user_id: userId, full_name: userData.full_name, nik: userData.nik, birth_date: userData.birth_date, birth_date_estimated: !!(userData.birth_date && userData.birth_date_estimated), gender: userData.gender, phone: userData.phone, address: userData.address, blood_type: userData.blood_type || '', allergies: userData.allergies || '-', emergency_contact: userData.emergency_contact || '' };
     this.data.patients.push(patient);
     this._save();
     return { user, profile: patient };
@@ -1229,7 +1230,7 @@ class Store {
     if (userData.role === 'doctor' || userData.role === 'owner') {
       this.data.doctors.push({ id: generateId(), user_id: userId, full_name: userData.full_name, sip_number: userData.sip_number || '', specialization: userData.specialization || '', phone: userData.phone || '', is_available: true, schedule: { mon: '08:00-16:00', tue: '08:00-16:00', wed: '08:00-16:00', thu: '08:00-16:00', fri: '08:00-16:00', sat: null, sun: null } });
     } else if (userData.role === 'patient') {
-      this.data.patients.push({ id: generateId(), user_id: userId, full_name: userData.full_name, nik: userData.nik || '', birth_date: userData.birth_date || '', gender: userData.gender || '', phone: userData.phone || '', address: userData.address || '', blood_type: userData.blood_type || '', allergies: userData.allergies || '-', emergency_contact: userData.emergency_contact || '' });
+      this.data.patients.push({ id: generateId(), user_id: userId, full_name: userData.full_name, nik: userData.nik || '', birth_date: userData.birth_date || '', birth_date_estimated: !!(userData.birth_date && userData.birth_date_estimated), gender: userData.gender || '', phone: userData.phone || '', address: userData.address || '', blood_type: userData.blood_type || '', allergies: userData.allergies || '-', emergency_contact: userData.emergency_contact || '' });
     } else if (userData.role === 'pharmacy') {
       this.data.pharmacies.push({ id: generateId(), user_id: userId, name: userData.name || userData.full_name, address: userData.address || '', phone: userData.phone || '', license_no: userData.license_no || '', operating_hours: userData.operating_hours || '',
         // Izin menyusun resep MATI secara bawaan. Memberi izin harus jadi
@@ -1327,6 +1328,15 @@ class Store {
     if (!p) return { error: 'Pasien tidak ditemukan' };
     const allowed = ['full_name', 'nik', 'birth_date', 'gender', 'phone', 'address', 'blood_type', 'allergies', 'emergency_contact', 'rm_number', 'family_name', 'family_phone', 'family_relation'];
     const patch = {};
+    // Tanda 'tanggal lahir perkiraan'. Formulir yang tidak mengenal tanda ini
+    // (surat keterangan) mengirim tanggalnya saja: tanggal yang sama berarti
+    // tandanya tetap, tanggal baru berarti ada yang mengetik tanggal aslinya.
+    if (updates.birth_date !== undefined) {
+      const lama = !!p.birth_date_estimated;
+      const sama = String(updates.birth_date || '').slice(0, 10) === String(p.birth_date || '').slice(0, 10);
+      const baru = !!updates.birth_date && (updates.birth_date_estimated !== undefined ? !!updates.birth_date_estimated : (sama && lama));
+      if (baru !== lama) { p.birth_date_estimated = baru; patch.birth_date_estimated = baru; }
+    }
     allowed.forEach(k => { if (updates[k] !== undefined) { p[k] = updates[k]; patch[k] = updates[k]; } });
     // Empty date binds as '' which Postgres rejects for the DATE column, so
     // normalize it to null (same fix as sanitizeDates elsewhere).
@@ -1335,7 +1345,12 @@ class Store {
     // Previously this only touched the local cache, so profile edits silently
     // never reached Supabase. Sync the changed fields so they persist.
     if (!CONFIG.DEMO_MODE && Object.keys(patch).length && !String(patientId).startsWith('id_')) {
-      supabase.update('patients', patientId, patch).catch(e => console.warn('Gagal menyimpan profil pasien:', e));
+      supabase.update('patients', patientId, patch).then(r => {
+        if (!(r && r.error && /birth_date_estimated/.test(String(r.error)))) return r;
+        // Kolom tandanya belum dibuat: perubahan lainnya tetap harus tersimpan.
+        const { birth_date_estimated, ...sisa } = patch;
+        return Object.keys(sisa).length ? supabase.update('patients', patientId, sisa) : r;
+      }).catch(e => console.warn('Gagal menyimpan profil pasien:', e));
     }
     return { success: true };
   }
@@ -1893,7 +1908,6 @@ class Store {
     const nama = this.normalizeName(d.full_name);
     const hp = this.normalizePhone(d.phone);
     const nik = String(d.nik || '').replace(/\D/g, '');
-    const tgl = String(d.birth_date || '').slice(0, 10);
     if (!nama && !hp && !nik) return [];
     const kata = nama ? nama.split(' ') : [];
     const hasil = [];
@@ -1911,7 +1925,9 @@ class Store {
       else if (nama.length >= 2 && namaP && this._namaMirip(kata, namaP, nama)) { alasan.push('nama mirip'); skor += namaP.startsWith(nama) ? 2.5 : 2; namaCocok = true; }
       // Tanggal lahir & jenis kelamin hanya menguatkan nama yang sudah cocok —
       // sendirian keduanya dimiliki ribuan orang.
-      if (namaCocok && tgl && String(p.birth_date || '').slice(0, 10) === tgl) { alasan.push('tgl lahir sama'); skor += 3; }
+      const usia = namaCocok ? this._bandingLahir(d, p) : '';
+      if (usia === 'sama') { alasan.push('tgl lahir sama'); skor += 3; }
+      else if (usia === 'dekat') { alasan.push('usia berdekatan'); skor += 1.5; }
       if (namaCocok && d.gender && p.gender && d.gender === p.gender) skor += 1;
       if (alasan.length) hasil.push({ ...p, match_reason: alasan.join(', '), match_score: skor });
     }
@@ -1930,8 +1946,46 @@ class Store {
     return false;
   }
 
-  // Tanggal lahir untuk ditampilkan di daftar saran: '12 Mar 1990 (35 th)'.
-  formatTglLahir(v) {
+  // Membandingkan tanggal lahir dua data pasien:
+  //   ''      — salah satunya kosong, tidak bisa dibandingkan
+  //   'sama'  — dua tanggal PASTI yang sama
+  //   'dekat' — salah satunya perkiraan dan selisihnya paling banyak 5 tahun.
+  //             Usia yang dikira-kira sering meleset beberapa tahun, jadi ini
+  //             hanya kemungkinan, tidak pernah bukti.
+  //   'beda'  — selebihnya
+  _bandingLahir(a, b) {
+    const ta = String(a.birth_date || '').slice(0, 10), tb = String(b.birth_date || '').slice(0, 10);
+    if (!ta || !tb) return '';
+    if (!a.birth_date_estimated && !b.birth_date_estimated) return ta === tb ? 'sama' : 'beda';
+    const tahun = Math.abs(new Date(ta) - new Date(tb)) / (365.25 * 24 * 60 * 60 * 1000);
+    return tahun <= 5 ? 'dekat' : 'beda';
+  }
+
+  // Apakah tanda 'perkiraan' bisa disimpan. Sebelum supabase-usia-perkiraan.sql
+  // dijalankan, kolomnya tidak ikut terbaca di baris pasien mana pun.
+  usiaPerkiraanSiap() {
+    const ps = this.data.patients || [];
+    return CONFIG.DEMO_MODE || !ps.length || ps.some(p => p.birth_date_estimated !== undefined);
+  }
+
+  // Menyimpan baris pasien baru. Kolom tambahan yang belum dibuat di server
+  // membuat PostgREST menolak SELURUH barisnya, jadi diulang tanpa kolom itu:
+  // yang hilang hanya catatan tambahannya, bukan pasiennya.
+  async insertPatientRow(payload) {
+    let isi = { ...payload };
+    let res = await supabase.insert('patients', isi);
+    for (const pola of [/registered_(by|via)/, /birth_date_estimated/, /registered_(by|via)/]) {
+      if (!(res && res.error && pola.test(String(res.error)))) continue;
+      isi = Object.fromEntries(Object.entries(isi).filter(([k]) => !pola.test(k)));
+      res = await supabase.insert('patients', isi);
+    }
+    return res;
+  }
+
+  // Tanggal lahir untuk ditampilkan di daftar saran: '12 Mar 1990 (35 th)',
+  // atau '± 35 tahun (perkiraan)' bila tanggal pastinya tidak diketahui.
+  formatTglLahir(v, perkiraan) {
+    if (perkiraan) { const u = teksUsia(v); return u ? '± ' + u + ' (perkiraan)' : ''; }
     const t = String(v || '').slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) return '';
     const [y, m, dd] = t.split('-').map(Number);
@@ -1954,6 +2008,11 @@ class Store {
   //           salah satunya). Boleh disimpan, tapi petugas harus menekan
   //           Simpan sekali lagi (confirmSameName) setelah melihat daftarnya.
   //
+  //           Termasuk bila salah satu tanggal lahirnya hanya perkiraan dari
+  //           usia dan usianya berdekatan: dua orang senama yang sama-sama
+  //           '30 tahun' mendapat tanggal karangan yang persis sama, jadi
+  //           kesamaan itu tidak boleh dipakai untuk menolak.
+  //
   // Nama sama dengan tanggal lahir BERBEDA tidak dianggap ganda: memang orang
   // lain yang kebetulan senama.
   // =========================================================================
@@ -1962,7 +2021,6 @@ class Store {
     const o = opts || {};
     const nama = this.normalizeName(d.full_name);
     const nik = String(d.nik || '').replace(/\D/g, '');
-    const tgl = String(d.birth_date || '').slice(0, 10);
     const hp = this.normalizePhone(d.phone);
     const warn = [];
     for (const p of (this.data.patients || [])) {
@@ -1971,15 +2029,15 @@ class Store {
         return { block: p, reason: 'NIK ' + nik + ' sudah terdaftar atas nama ' + (p.full_name || '-'), warn: [] };
       }
       if (!nama || this.normalizeName(p.full_name) !== nama) continue;
-      const tglP = String(p.birth_date || '').slice(0, 10);
+      const usia = this._bandingLahir(d, p);
       const genderBentrok = d.gender && p.gender && d.gender !== p.gender;
-      if (tgl && tglP && tgl === tglP && !genderBentrok) {
-        return { block: p, reason: 'Pasien ' + (p.full_name || '-') + ' dengan tanggal lahir ' + this.formatTglLahir(tglP) + ' sudah terdaftar', warn: [] };
+      if (usia === 'sama' && !genderBentrok) {
+        return { block: p, reason: 'Pasien ' + (p.full_name || '-') + ' dengan tanggal lahir ' + this.formatTglLahir(p.birth_date) + ' sudah terdaftar', warn: [] };
       }
       if (hp.length >= 6 && this.normalizePhone(p.phone) === hp && !genderBentrok) {
         return { block: p, reason: 'Pasien ' + (p.full_name || '-') + ' dengan nomor HP yang sama sudah terdaftar', warn: [] };
       }
-      if ((!tgl || !tglP) && !genderBentrok) warn.push(p);
+      if ((usia === '' || usia === 'dekat') && !genderBentrok) warn.push(p);
     }
     return { block: null, reason: '', warn };
   }
@@ -1990,7 +2048,7 @@ class Store {
     const r = this.checkPatientDuplicate(data);
     if (r.block) return { error: r.reason + '. Pakai data pasien yang sudah ada — jangan dibuat dua kali.', existing: r.block, duplicate: true };
     if (r.warn.length && !(data && data.confirmSameName)) {
-      return { error: 'Sudah ada pasien bernama ' + (r.warn[0].full_name || '-') + ' (tanggal lahir belum lengkap, jadi tidak bisa dipastikan orang yang berbeda). Periksa dulu; bila memang orang lain, tekan Simpan sekali lagi.', existing: r.warn[0], needConfirm: true };
+      return { error: 'Sudah ada pasien bernama ' + (r.warn[0].full_name || '-') + ' (tanggal lahir belum lengkap atau hanya perkiraan, jadi tidak bisa dipastikan orang yang berbeda). Periksa dulu; bila memang orang lain, tekan Simpan sekali lagi.', existing: r.warn[0], needConfirm: true };
     }
     return null;
   }
@@ -2064,6 +2122,7 @@ class Store {
       full_name: nama,
       nik: String(d.nik || '').trim(),
       birth_date: d.birth_date || null,
+      birth_date_estimated: !!(d.birth_date && d.birth_date_estimated),
       gender: d.gender || '',
       phone: String(d.phone || '').trim(),
       address: String(d.address || '').trim(),
@@ -2097,14 +2156,8 @@ class Store {
 
     // Jejak "siapa yang mendaftarkan" baru ada setelah
     // supabase-pharmacy-add-patient.sql dijalankan. Kalau kolomnya belum ada,
-    // PostgREST menolak SELURUH barisnya — bukan hanya kolom itu — sehingga
-    // pasiennya gagal terdaftar sama sekali. Karena itu percobaan kedua
-    // dilakukan tanpa jejaknya: yang hilang hanya catatan tambahan, bukan
-    // pasiennya.
-    let res = await supabase.insert('patients', { ...payload, registered_by: o.byUserId || null, registered_via: o.via || '' });
-    if (res && res.error && /registered_(by|via)/.test(String(res.error))) {
-      res = await supabase.insert('patients', payload);
-    }
+    // insertPatientRow mengulang simpannya tanpa jejak itu.
+    const res = await this.insertPatientRow({ ...payload, registered_by: o.byUserId || null, registered_via: o.via || '' });
     if (!res || res.error) return { success: false, error: (res && res.error) || 'Gagal menyimpan data pasien.' };
 
     const baris = { ...res, user_id: res.profile_id };
