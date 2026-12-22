@@ -104,7 +104,7 @@ export async function editSKD(certId, onSaved) {
   ov.querySelector('#e_save').onclick = async () => {
     const btn = ov.querySelector('#e_save'); btn.disabled = true; btn.textContent = 'Menyimpan...';
     const nd = Object.assign({}, d, {
-      no_rm: val('e_rm'), tgl_lahir: val('e_birth'), gender: val('e_gender'), alamat: val('e_addr'),
+      no_rm: val('e_rm'), tgl_lahir: val('e_birth'), tgl_lahir_perkiraan: !!d.tgl_lahir_perkiraan && val('e_birth') === d.tgl_lahir, gender: val('e_gender'), alamat: val('e_addr'),
       letter_date: val('e_ldate'), doctor_name: val('e_doc'), doctor_sip: val('e_sip'),
     });
     if (isSehat) { nd.berat_badan = val('e_bb'); nd.tinggi_badan = val('e_tb'); nd.tekanan_darah = val('e_td'); nd.nadi = val('e_nadi'); nd.golongan_darah = val('e_goldar'); nd.buta_warna = val('e_buta'); nd.keperluan = val('e_kep'); nd.kesimpulan = val('e_kes'); }

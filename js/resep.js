@@ -1,3 +1,4 @@
+import { teksUsia } from './usia.js';
 import { store } from './store.js';
 import { CONFIG } from './config.js';
 
@@ -93,6 +94,7 @@ function buildResepDetails(rx, patient, doctor, items) {
     rx_target: rx.rx_target || 'apotek',
     no_rm: (patient && patient.rm_number) || '',
     tgl_lahir: (patient && patient.birth_date) || '',
+    tgl_lahir_perkiraan: !!(patient && patient.birth_date_estimated),
     gender: (patient && patient.gender) || '',
     alamat: (patient && patient.address) || '',
     // Apotek luar (rx_target 'luar') cuma punya lembar ini -- tidak ada
@@ -374,7 +376,7 @@ function writeResep(w, cert) {
     <div class="ident"><table>
       <tr><td class="k">Nama Pasien</td><td class="s">:</td><td class="v">${esc(cert.patient_name).toUpperCase()}</td></tr>
       <tr><td class="k">No. RM</td><td class="s">:</td><td class="v">${esc(d.no_rm || '-')}</td></tr>
-      <tr><td class="k">Tgl. Lahir / Umur</td><td class="s">:</td><td class="v">${d.tgl_lahir ? fmtDate(d.tgl_lahir) : '-'}${age !== null ? ' (' + age + ' tahun)' : ''}</td></tr>
+      <tr><td class="k">Tgl. Lahir / Umur</td><td class="s">:</td><td class="v">${d.tgl_lahir_perkiraan && d.tgl_lahir ? '&plusmn; ' + teksUsia(d.tgl_lahir) + ' (perkiraan)' : (d.tgl_lahir ? fmtDate(d.tgl_lahir) : '-') + (age !== null ? ' (' + age + ' tahun)' : '')}</td></tr>
       <tr><td class="k">Jenis Kelamin</td><td class="s">:</td><td class="v">${esc(d.gender || '-')}</td></tr>
       <tr><td class="k">Berat Badan</td><td class="s">:</td><td class="v">${d.berat_badan ? esc(d.berat_badan) + ' kg' : '-'}${d.tinggi_badan ? ' &nbsp;|&nbsp; TB: ' + esc(d.tinggi_badan) + ' cm' : ''}</td></tr>
       <tr><td class="k">Alamat</td><td class="s">:</td><td class="v">${esc(d.alamat || '-')}</td></tr>
@@ -459,6 +461,7 @@ export async function printResepById(rxId) {
   const fresh = {
     no_rm: (patient && patient.rm_number) || '',
     tgl_lahir: (patient && patient.birth_date) || '',
+    tgl_lahir_perkiraan: !!(patient && patient.birth_date_estimated),
     gender: (patient && patient.gender) || '',
     alamat: (patient && patient.address) || '',
     phone: (patient && patient.phone) || '',
@@ -481,6 +484,8 @@ export async function printResepById(rxId) {
   // Hanya timpa bila data terkini benar-benar ada, supaya tidak menghapus
   // data lama yang mungkin sudah benar.
   Object.keys(fresh).forEach(k => { if (fresh[k]) merged[k] = fresh[k]; });
+  // Tandanya mengikuti tanggalnya: begitu tanggal asli diisi, tanda lama gugur.
+  if (fresh.tgl_lahir) merged.tgl_lahir_perkiraan = fresh.tgl_lahir_perkiraan;
   writeResep(w, Object.assign({}, cert, {
     details: merged,
     patient_name: (patient && patient.full_name) || cert.patient_name,
