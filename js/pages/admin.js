@@ -2452,10 +2452,18 @@ export function adminKunjunganHariIni() {
   window.__ckDoctors = (store.data.doctors || []).filter(d => d.full_name).map(d => ({ id: d.id, full_name: d.full_name }));
 
   return `
-  <div x-data="{ sideOpen: window.innerWidth > 1024, loading: true, checkins: [], modalOpen: false, editingId: null, pickSearch: '', saving: false, msg: '',
+  <div x-data="{ sideOpen: window.innerWidth > 1024, loading: true, gagal: false, daftar: [], modalOpen: false, editingId: null, pickSearch: '', saving: false, msg: '',
     form: { patient_id: '', patient_name: '', payment_type: 'umum', doctor_id: '', notes: '', td: '', nadi: '', suhu: '' },
     get pickList() { const s = (this.pickSearch || '').toLowerCase(); const all = window.__ckPatients || []; return s ? all.filter(p => (p.full_name + ' ' + p.rm_number).toLowerCase().includes(s)) : all; },
-    async load() { this.loading = true; try { this.checkins = await window.__store.getCheckinsToday(); } catch (e) { this.checkins = []; } this.loading = false; },
+    async load() {
+      this.loading = true;
+      try { this.gagal = !(await window.__store.muatKunjunganHariIni()); } catch (e) { this.gagal = true; }
+      this.daftar = window.__store.kunjunganHariIni().flatMap(k => [k, ...k.lainnya.map(c => ({ ...k, ...c, checkin: c, jam: '', time_slot: '', status: c.medical_record_id ? 'selesai' : k.status }))]);
+      this.loading = false;
+    },
+    jumlah(s) { return this.daftar.filter(k => k.status === s).length; },
+    namaDokter(id) { return ((id && window.__store.getDoctor(id)) || {}).full_name || ''; },
+    jam(t) { const d = new Date(t); return t && !isNaN(d) ? String(d.getHours()).padStart(2, '0') + '.' + String(d.getMinutes()).padStart(2, '0') : ''; },
     openModal() { this.editingId = null; this.form = { patient_id: '', patient_name: '', payment_type: 'umum', doctor_id: '', notes: '', td: '', nadi: '', suhu: '' }; this.pickSearch = ''; this.msg = ''; this.modalOpen = true; },
     openEdit(c) {
       this.editingId = c.id;
@@ -2489,21 +2497,23 @@ export function adminKunjunganHariIni() {
           <h2 class="text-xl font-bold text-gray-800">Kunjungan Hari Ini</h2>
           <button @click="openModal()" class="px-4 py-2 rounded-lg text-sm font-medium text-white whitespace-nowrap" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">+ Tandai Kedatangan</button>
         </div>
-        <p class="text-[12.5px] text-muted leading-relaxed">Tentukan jenis kunjungan (BPJS / Umum) saat pasien datang, sebelum masuk ke dokter. Dokter membaca ini, tidak memilih ulang.</p>
+        <p class="text-[12.5px] text-muted leading-relaxed">Tentukan jenis kunjungan (BPJS / Umum) saat pasien datang, sebelum masuk ke dokter. Dokter membaca ini, tidak memilih ulang. Pasien yang langsung diperiksa dokter atau punya jadwal hari ini ikut tampil di sini.</p>
+        <p x-show="!loading && daftar.length" x-cloak class="mt-2 text-[12.5px] font-semibold text-ink" x-text="daftar.length + ' kunjungan · ' + jumlah('menunggu') + ' menunggu · ' + jumlah('terjadwal') + ' terjadwal · ' + jumlah('selesai') + ' sudah ditangani'"></p>
+        <div x-show="gagal && !loading" x-cloak class="mt-3 p-3 rounded-xl bg-red-50 text-red-700 text-[12.5px] flex items-center justify-between gap-3"><span>Sebagian data gagal dimuat, jadi daftar ini mungkin belum lengkap.</span><button type="button" @click="load()" class="font-semibold underline shrink-0">Coba lagi</button></div>
 
         <div class="mt-4 bg-white rounded-2xl border border-slate-100 divide-y divide-slate-100 overflow-hidden">
           <template x-if="loading"><p class="p-6 text-center text-slate-400 text-sm">Memuat&hellip;</p></template>
-          <template x-if="!loading && checkins.length === 0"><p class="p-6 text-center text-slate-400 text-sm">Belum ada pasien yang didaftarkan kedatangannya hari ini.</p></template>
-          <template x-for="c in checkins" :key="c.id">
-            <div class="p-4 flex items-center gap-3">
-              <span class="px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0" :class="c.payment_type === 'bpjs' ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-700'" x-text="c.payment_type === 'bpjs' ? 'BPJS' : 'UMUM'"></span>
+          <template x-if="!loading && !gagal && daftar.length === 0"><p class="p-6 text-center text-slate-400 text-sm">Belum ada kunjungan hari ini.</p></template>
+          <template x-for="c in (loading ? [] : daftar)" :key="c.patient_id + '-' + (c.checkin ? c.checkin.id : '')">
+            <div class="p-4 flex items-center gap-3 flex-wrap sm:flex-nowrap">
+              <span x-show="c.payment_type" x-cloak class="px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0" :class="c.payment_type === 'bpjs' ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-700'" x-text="c.payment_type === 'bpjs' ? 'BPJS' : 'UMUM'"></span>
               <span class="flex-1 min-w-0">
                 <a :href="'#/admin/patients/' + c.patient_id" class="text-[13.5px] font-semibold text-ink hover:underline" x-text="(window.__store.getPatient(c.patient_id) || {}).full_name || 'Pasien'"></a>
-                <span class="block text-[11px] text-slate-400" x-text="[c.td ? 'TD ' + c.td : '', c.nadi ? 'Nadi ' + c.nadi : '', c.suhu ? 'Suhu ' + c.suhu : '', c.notes || ''].filter(Boolean).join(' · ')" x-show="c.td || c.nadi || c.suhu || c.notes" x-cloak></span>
+                <span class="block text-[11px] text-slate-400" x-text="[c.time_slot ? 'Jadwal ' + c.time_slot : '', c.jam ? 'Diperiksa ' + jam(c.jam) : '', namaDokter(c.doctor_id), c.td ? 'TD ' + c.td : '', c.nadi ? 'Nadi ' + c.nadi : '', c.suhu ? 'Suhu ' + c.suhu : '', c.notes || ''].filter(Boolean).join(' · ')"></span>
               </span>
-              <span class="px-2 py-0.5 rounded-full text-[10.5px] font-bold shrink-0" :class="c.medical_record_id ? 'bg-green-50 text-green-700' : 'bg-amber-50 text-amber-800'" x-text="c.medical_record_id ? 'Sudah ditangani' : 'Menunggu dokter'"></span>
-              <button type="button" @click="openEdit(c)" class="text-[11.5px] font-semibold text-brand-dark hover:underline shrink-0">Edit</button>
-              <button type="button" @click="batal(c.id)" x-show="!c.medical_record_id" x-cloak class="text-[11.5px] font-semibold text-red-600 hover:underline shrink-0">Batalkan</button>
+              <span class="px-2 py-0.5 rounded-full text-[10.5px] font-bold shrink-0" :class="{ selesai: 'bg-green-50 text-green-700', menunggu: 'bg-amber-50 text-amber-800', terjadwal: 'bg-blue-50 text-blue-700' }[c.status]" x-text="{ selesai: 'Sudah ditangani', menunggu: 'Menunggu dokter', terjadwal: 'Terjadwal' }[c.status]"></span>
+              <button type="button" @click="openEdit(c.checkin)" x-show="c.checkin" x-cloak class="text-[11.5px] font-semibold text-brand-dark hover:underline shrink-0">Edit</button>
+              <button type="button" @click="batal(c.checkin.id)" x-show="c.checkin && !c.checkin.medical_record_id" x-cloak class="text-[11.5px] font-semibold text-red-600 hover:underline shrink-0">Batalkan</button>
             </div>
           </template>
         </div>

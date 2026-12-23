@@ -137,25 +137,38 @@ ok('menu sidebar dokter "Kunjungan Hari Ini" ada, menuju #/doctor/kunjungan',
 ok('rute /doctor/kunjungan terdaftar ke doctorKunjunganHariIni', () => /router\.add\('\/doctor\/kunjungan', \(\) => render\(doctorKunjunganHariIni\)\)/.test(appSrc));
 ok('doctorKunjunganHariIni diimpor dari pages/doctor.js', () => /doctorKunjunganHariIni.*\} from '\.\/pages\/doctor\.js'/.test(appSrc));
 ok('mengklik baris pasien langsung membuka Kunjungan Baru pasien itu',
-   () => /mulai\(patientId\) \{ window\.location\.hash = '#\/doctor\/emr\/' \+ patientId \+ '\/new'; \}/.test(doctorSrc));
-ok('daftarnya menyaring: hanya yang belum ditangani DAN (untuk dokter ini ATAU belum ditentukan)',
-   () => /!c\.medical_record_id && \(!c\.doctor_id \|\| c\.doctor_id === /.test(doctorSrc));
-
+   () => doctorSrc.includes("'#/doctor/emr/' + k.patient_id + (k.status === 'selesai' ? '' : '/new')"));
 // Dinamis: kedatangan untuk dokter LAIN tidak boleh nyasar ke sini, tapi yang
-// belum ditentukan dokternya (doctor_id null) harus tetap kelihatan -- siapa
-// saja boleh mengambilnya.
-const semuaHariIni = await store.getCheckinsToday();
-const untukD1 = semuaHariIni.filter(c => !c.medical_record_id && (!c.doctor_id || c.doctor_id === 'd_1'));
-ok('kedatangan tanpa dokter tujuan tetap muncul untuk dokter mana pun (bisa diambil siapa saja)',
-   () => semuaHariIni.some(c => !c.doctor_id) ? untukD1.some(c => !c.doctor_id) : true);
-const checkinDokterLain = await store.createCheckin({ patient_id: 'p_3', payment_type: 'umum', doctor_id: 'd_2' });
-const setelahD1 = (await store.getCheckinsToday()).filter(c => !c.medical_record_id && (!c.doctor_id || c.doctor_id === 'd_1'));
-ok('kedatangan untuk DOKTER LAIN yang eksplisit tidak ikut muncul di daftar dokter ini',
-   () => !setelahD1.some(c => c.id === checkinDokterLain.id));
+// belum ditentukan dokternya harus tetap kelihatan.
+store.data.patient_checkins = []; store.data.medical_records = [];
+await store.createCheckin({ patient_id: 'p_3', payment_type: 'umum', doctor_id: 'd_2' });
+await store.createCheckin({ patient_id: 'p_4', payment_type: 'umum' });
+const d1 = () => store.kunjunganHariIni({ doctorId: 'd_1' });
+ok('kedatangan tanpa dokter tujuan muncul, yang untuk dokter lain tidak',
+   () => d1().some(k => k.patient_id === 'p_4' && k.status === 'menunggu') && !d1().some(k => k.patient_id === 'p_3'));
+await store.createRecord({ patient_id: 'p_1', doctor_id: 'd_1', diagnosis: 'x' });
+await store.createRecord({ patient_id: 'p_2', doctor_id: 'd_2', diagnosis: 'x' });
+ok('kunjungan yang LANGSUNG dibuat dokter (tanpa pendaftaran & jadwal) muncul sebagai selesai',
+   () => d1().some(k => k.patient_id === 'p_1' && k.status === 'selesai'));
+ok('kunjungan milik dokter lain tidak muncul di sini, tapi muncul di halaman admin',
+   () => !d1().some(k => k.patient_id === 'p_2') && store.kunjunganHariIni().length === 4);
+await store.createRecord({ patient_id: 'p_5', doctor_id: 'd_1', diagnosis: 'x', visit_date: '2020-01-01' });
+ok('kunjungan tanggal lain tidak ikut', () => !store.kunjunganHariIni().some(k => k.patient_id === 'p_5'));
+
+// Gagal memuat: dilaporkan, dan yang sudah ada di layar tidak hilang.
+CONFIG.DEMO_MODE = false;
+const semulaFetch = global.fetch, peringatan = console.warn; console.warn = () => {};
+const muatGagal = await store.muatKunjunganHariIni();
+ok('gagal memuat dilaporkan dan data lama tidak terhapus', () => muatGagal === false && store.kunjunganHariIni().length === 4);
+const tgl = store.data.medical_records[0].visit_date;
+global.fetch = async (u) => ({ ok: true, status: 200, json: async () => String(u).includes('/medical_records?') ? [{ id: 'srv', patient_id: 'p_3', doctor_id: 'd_1', visit_date: tgl, created_at: new Date().toISOString() }] : [] });
+const muatBerhasil = await store.muatKunjunganHariIni();
+ok('rekam medis yang dibuat di perangkat lain ikut termuat', () => muatBerhasil === true && d1().some(k => k.patient_id === 'p_3' && k.status === 'selesai'));
+global.fetch = semulaFetch; console.warn = peringatan; CONFIG.DEMO_MODE = true;
 
 console.log('\n=== (5) KUNJUNGAN HARI INI — GABUNGAN KEDATANGAN + APPOINTMENT (dinamis, mergeKunjunganHariIni sungguhan) ===');
 
-const { mergeKunjunganHariIni } = await import('../../js/pages/doctor.js');
+const { mergeKunjunganHariIni } = await import('../../js/store.js');
 
 ok('mergeKunjunganHariIni diekspor sebagai fungsi murni (bisa diuji langsung)',
    () => typeof mergeKunjunganHariIni === 'function');
@@ -218,15 +231,20 @@ ok('yang cuma kedatangan tanpa jadwal tampil SESUDAH semua yang berjadwal',
 ok('di antara yang cuma kedatangan tanpa jadwal, urut sesuai waktu didaftarkan (created_at)',
    () => urutan.findIndex(x => x.patient_id === 'px_urut_checkin1') < urutan.findIndex(x => x.patient_id === 'px_urut_checkin2'));
 
-console.log('\n=== (6) KUNJUNGAN HARI INI — SUMBER DATANYA (statis) ===');
-ok('appointment hari ini diambil lewat store.getAppointmentsByDoctor, disaring bukan yang completed',
-   () => /store\.getAppointmentsByDoctor\(doc\?\.id, todayLocal\(\)\)\s*\n\s*\.filter\(a => a\.status !== 'completed'\)/.test(doctorSrc));
-ok('halaman memakai mergeKunjunganHariIni yang sungguhan (window\\.__mergeKunjunganHariIni), bukan logika gabungan yang ditulis ulang di dalam x-data',
-   () => doctorSrc.includes('this.checkins = window.__mergeKunjunganHariIni(daftarCheckin, appts);'));
-ok('mergeKunjunganHariIni diimpor & disambungkan ke window di app.js',
-   () => appSrc.includes('mergeKunjunganHariIni') && /window\.__mergeKunjunganHariIni = mergeKunjunganHariIni;/.test(appSrc));
-ok('teks pengantar halaman menyebut KEDUA sumber (didaftarkan admin & sudah punya jadwal)',
-   () => doctorSrc.includes('yang didaftarkan admin (BPJS/Umum) maupun yang sudah punya jadwal appointment'));
+console.log('\n=== (6) STATUS & TAMPILAN ===');
+const st = (c, a, r) => mergeKunjunganHariIni(c, a, r)[0].status;
+const pagi = '2026-09-08T01:00:00Z', siang = '2026-09-08T05:00:00Z';
+ok('jadwal: scheduled = terjadwal, waiting = menunggu, sudah ada rekam medis = selesai', () =>
+  st([], [{ patient_id: 'x', time_slot: '09:00', status: 'scheduled' }]) === 'terjadwal'
+  && st([], [{ patient_id: 'x', time_slot: '09:00', status: 'waiting' }]) === 'menunggu'
+  && st([], [{ patient_id: 'x', time_slot: '09:00', status: 'scheduled' }], [{ patient_id: 'x', created_at: pagi }]) === 'selesai');
+ok('jadwal yang dibatalkan tidak tampil', () => mergeKunjunganHariIni([], [{ patient_id: 'x', status: 'cancelled' }], []).length === 0);
+ok('datang lagi SESUDAH diperiksa = menunggu; didaftarkan sebelum diperiksa = selesai', () =>
+  st([{ patient_id: 'x', created_at: siang }], [], [{ patient_id: 'x', created_at: pagi }]) === 'menunggu'
+  && st([{ patient_id: 'x', created_at: pagi }], [], [{ patient_id: 'x', created_at: siang }]) === 'selesai');
+ok('yang selesai tampil di bawah yang masih menunggu', () =>
+  mergeKunjunganHariIni([{ patient_id: 'tunggu', created_at: siang }], [], [{ patient_id: 'beres', created_at: pagi }]).map(k => k.patient_id).join() === 'tunggu,beres');
+ok('dashboard dokter menaut ke Kunjungan Hari Ini', () => /Kunjungan Pasien Hari Ini<\/h3><a href="#\/doctor\/kunjungan"/.test(doctorSrc));
 ok('badge time_slot/nomor antrean ditampilkan berdampingan dengan badge BPJS/UMUM, bukan saling menggantikan',
    () => /x-show="c\.time_slot".*queue_number \|\| c\.time_slot/.test(doctorSrc.replace(/\n/g, ' ')));
 
