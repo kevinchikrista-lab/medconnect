@@ -10,6 +10,7 @@ import { calendarTasksSetup, calendarTasksXData, calendarTasksBlock } from './ta
 import { vaxAnakXData, vaxAnakBody } from './vaksin.js';
 import { saranPasienDropdown } from '../saran-pasien.js';
 import { kolomTanggalLahir } from '../usia.js';
+import { suaraXData, suaraCard } from '../rekam-suara.js';
 import { LAB_PANEL, KELOMPOK, teksRujukan, susunHasil, kalimatNarkoba, CATATAN_NARKOBA } from '../lab-panel.js';
 
 function getDoctor() {
@@ -1821,6 +1822,7 @@ export function doctorEMRNew(params) {
     oldRecords: window.__oldRecords || [], selectedOldId: '', oldPanelOpen: window.innerWidth > 1024,
     get selectedOld() { return this.oldRecords.find(r => r.id === this.selectedOldId) || null; },
     fmtOldDate(d) { if (!d) return '-'; const dt = new Date(d); return isNaN(dt) ? d : dt.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }); },
+    ${suaraXData(patient.id)}
     kedatangan: null,
     // TTV yang sudah diambil di depan (mis. oleh perawat) dituangkan ke
     // formulir supaya dokter tidak mengetik ulang -- tapi HANYA kalau
@@ -1834,7 +1836,7 @@ export function doctorEMRNew(params) {
         if (this.kedatangan.suhu && !this.form.vital_signs.suhu) this.form.vital_signs.suhu = this.kedatangan.suhu;
       }
     }
-  }" x-init="cekKedatangan(); muatRiwayat()" class="min-h-screen bg-wash">
+  }" x-init="cekKedatangan(); muatRiwayat(); pasangSuara()" class="min-h-screen bg-wash">
     ${doctorSidebar('emr')}
     <div class="transition-all duration-300" :class="sideOpen ? 'lg:ml-64' : 'ml-0'">
       ${doctorHeader(doc)}
@@ -1845,7 +1847,7 @@ export function doctorEMRNew(params) {
           </div>
 
           <div class="flex gap-2">
-            <button @click="saveRecord()" :disabled="saving || saved || (visitType!=='vaccination' && (!form.anamnesis || !form.diagnosis)) || ((visitType==='vaccination'||visitType==='both') && !vaxForm.vaccine_name) || (form.location === 'Home Care' && !form.location_detail.trim())" class="px-4 py-2 rounded-lg text-sm font-medium text-white disabled:opacity-50" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)"><span x-show="!saving && !saved">Simpan Rekam Medis</span><span x-show="saving" x-cloak>Menyimpan...</span><span x-show="saved" x-cloak>Tersimpan!</span></button>
+            <button @click="saveRecord()" :disabled="saving || saved || suaraSibuk || (visitType!=='vaccination' && (!form.anamnesis || !form.diagnosis)) || ((visitType==='vaccination'||visitType==='both') && !vaxForm.vaccine_name) || (form.location === 'Home Care' && !form.location_detail.trim())" class="px-4 py-2 rounded-lg text-sm font-medium text-white disabled:opacity-50" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)"><span x-show="!saving && !saved">Simpan Rekam Medis</span><span x-show="saving" x-cloak>Menyimpan...</span><span x-show="saved" x-cloak>Tersimpan!</span></button>
             <a href="#/doctor/emr/${patient.id}" class="px-4 py-2 rounded-lg text-sm font-medium text-gray-600 border border-gray-200">Batal</a>
           </div>
         </div>
@@ -1864,6 +1866,7 @@ export function doctorEMRNew(params) {
           <button type="button" @click="oldPanelOpen=!oldPanelOpen" class="w-full flex items-center justify-between text-sm font-semibold text-gray-800"><span>📋 Riwayat Rekam Medis (<span x-text="oldRecords.length"></span>)</span><svg class="w-4 h-4 text-gray-400 transition" :class="oldPanelOpen && 'rotate-180'" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg></button>
           <div x-show="oldPanelOpen" x-cloak class="mt-3">${oldRecordsPanelInner()}</div>
         </div>
+        ${suaraCard()}
         <div class="bg-white border border-slate-100 rounded-3xl p-4 mb-4">
           <h4 class="font-semibold text-gray-800 mb-3">Tipe Kunjungan & Lokasi</h4>
           <div class="grid sm:grid-cols-3 gap-3">
