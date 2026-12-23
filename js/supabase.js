@@ -120,8 +120,8 @@ export const supabase = {
 
   // Seperti select(), tetapi kegagalan DILAPORKAN, tidak disamarkan jadi daftar
   // kosong. Untuk data yang 'kosong' dan 'gagal dimuat'-nya beda arti.
-  async selectStrict(table, eq) {
-    const params = Object.entries(eq).map(([k, v]) => `${k}=eq.${encodeURIComponent(v)}`).join('&');
+  async selectStrict(table, eq, gte = {}) {
+    const params = [...Object.entries(eq).map(([k, v]) => `${k}=eq.${encodeURIComponent(v)}`), ...Object.entries(gte).map(([k, v]) => `${k}=gte.${encodeURIComponent(v)}`)].join('&');
     try {
       const res = await authedFetch(`${SUPA_URL}/rest/v1/${table}?select=*&${params}`);
       const body = await res.json().catch(() => null);
