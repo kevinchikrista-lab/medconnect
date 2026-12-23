@@ -924,7 +924,7 @@ export function pharmacyPrescriptions() {
             <div class="mb-3">
               <div class="flex items-center justify-between mb-1">
                 <label class="block text-xs text-gray-600">Obat</label>
-                <div class="flex items-center gap-3">
+                <div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
                   ${fotoResepTombol('text-xs text-purple-700 font-semibold')}
                   <button type="button" @click="rxAddItem()" class="text-xs text-purple-700 font-semibold">+ Tambah obat</button>
                 </div>

@@ -2356,7 +2356,7 @@ function rxRiwayatModal() {
 // bolehKosong: di Kunjungan Baru obat terakhir pun boleh dihapus.
 function rxDaftarObat({ bolehKosong = false } = {}) {
   return `
-          <p x-show="items.some(i=>i.drug_name && !i.frequency)" x-cloak class="mb-3 px-3 py-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-sm">Pilih dulu Signa yang masih kosong. Aturan pakainya tidak terbaca di foto.</p>
+          <p x-show="items.some(i=>i.drug_name && !i.frequency)" x-cloak class="mb-3 px-3 py-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-sm">Pilih dulu Signa yang masih kosong. Aturan pakainya tidak terbaca di resep.</p>
           <div x-show="allergyConflicts.length" x-cloak class="mb-3 px-3 py-2.5 rounded-lg bg-red-50 border border-red-300 text-red-700 text-sm font-medium flex items-start gap-2">
             <span class="text-base leading-none">⚠️</span>
             <span>Peringatan alergi: <span class="font-bold" x-text="allergyConflicts.map(c=>'R/'+(c.i+1)+' ('+c.term+')').join(', ')"></span> cocok dengan riwayat alergi pasien. Periksa kembali sebelum mengirim.</span>
