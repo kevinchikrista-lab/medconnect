@@ -118,6 +118,18 @@ export const supabase = {
     } catch { return []; }
   },
 
+  // Seperti select(), tetapi kegagalan DILAPORKAN, tidak disamarkan jadi daftar
+  // kosong. Untuk data yang 'kosong' dan 'gagal dimuat'-nya beda arti.
+  async selectStrict(table, eq) {
+    const params = Object.entries(eq).map(([k, v]) => `${k}=eq.${encodeURIComponent(v)}`).join('&');
+    try {
+      const res = await authedFetch(`${SUPA_URL}/rest/v1/${table}?select=*&${params}`);
+      const body = await res.json().catch(() => null);
+      if (!res.ok || !Array.isArray(body)) return { error: (body && body.message) || `Gagal memuat (${res.status})`, missingTable: res.status === 404 };
+      return { rows: body };
+    } catch (e) { return { error: e.message || 'Network error' }; }
+  },
+
   async insert(table, data) {
     const body = Array.isArray(data) ? data : [data];
     try {
