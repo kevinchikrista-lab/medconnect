@@ -189,6 +189,32 @@ export const supabase = {
     } catch (e) { return { error: e.message || 'Network error' }; }
   },
 
+  // Seperti invoke(), tetapi yang dikirim berkas mentah (mis. rekaman suara) dan
+  // batas waktunya panjang. 404 berarti fungsinya belum dipasang di Supabase.
+  async invokeBerkas(fn, blob, { timeoutMs = 60000 } = {}) {
+    const kirim = token => {
+      const c = new AbortController();
+      const timer = setTimeout(() => c.abort(), timeoutMs);
+      return fetch(`${SUPA_URL}/functions/v1/${fn}`, {
+        method: 'POST', body: blob, signal: c.signal,
+        headers: { 'apikey': SUPA_KEY, 'Authorization': `Bearer ${token || SUPA_KEY}`, 'Content-Type': blob.type },
+      }).finally(() => clearTimeout(timer));
+    };
+    try {
+      let res = await kirim(sessionStorage.getItem('sb_token'));
+      if (res.status === 401) {
+        const baru = await refreshSession();
+        if (baru) res = await kirim(baru);
+      }
+      const json = await res.json().catch(() => ({}));
+      if (res.status === 404) return { error: `Fungsi ${fn} belum dipasang di Supabase.` };
+      if (!res.ok) return { error: json.error || `Gagal memanggil ${fn} (${res.status})` };
+      return json;
+    } catch (e) {
+      return { error: e.name === 'AbortError' ? 'Terlalu lama menunggu jawaban server. Coba lagi.' : 'Koneksi internet terputus. Coba lagi.' };
+    }
+  },
+
   // ---- Storage (private buckets, accessed via signed URLs) ----
   async uploadFile(bucket, path, file) {
     const token = sessionStorage.getItem('sb_token') || SUPA_KEY;
