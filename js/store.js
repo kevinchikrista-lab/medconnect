@@ -37,6 +37,9 @@ function todayLocal() {
 // Geser sebuah tanggal 'YYYY-MM-DD' sekian hari, tetap dalam zona waktu lokal.
 // Dibangun dari komponen (bukan Date.parse) karena `new Date('2026-08-08')`
 // dibaca sebagai UTC — di WIB itu mundur jadi tanggal 7.
+// Catatan yang ditulis otomatis pada jadwal dosis berikutnya.
+const CATATAN_DOSIS = ['Vaksin dosis berikutnya', 'Booster berikutnya'];
+
 function shiftDate(dateStr, days) {
   const [y, m, d] = String(dateStr || todayLocal()).split('-').map(Number);
   const dt = new Date(y, (m || 1) - 1, d || 1);
@@ -2932,22 +2935,34 @@ class Store {
     const jenis = o.kind || '';
     const hasil = [];
 
-    if (jenis !== 'vaksin') {
-      for (const r of (this.data.medical_records || [])) {
-        const tgl = String(r.follow_up_date || '').slice(0, 10);
-        if (!tgl || tgl < dari || tgl > sampai) continue;
-        if (o.doctorId && r.doctor_id !== o.doctorId) continue;
-        const p = this.getPatient(r.patient_id);
-        if (!p) continue;
-        hasil.push({
-          kind: 'kontrol', id: r.id, patient_id: p.id, patient_name: p.full_name || 'Pasien',
-          phone: p.phone || '', family_phone: p.family_phone || '', family_relation: p.family_relation || '',
-          due: tgl, days: this._selisihHari(tgl),
-          doctor_id: r.doctor_id, doctor_name: (this.getDoctor(r.doctor_id) || {}).full_name || '',
-          title: 'Kontrol ulang', detail: r.follow_up_notes || r.diagnosis || '',
-          sent_count: Number(r.wa_reminder_count) || 0, last_sent: r.wa_last_sent_at || '',
-        });
+    for (const r of (this.data.medical_records || [])) {
+      const tgl = String(r.follow_up_date || '').slice(0, 10);
+      if (!tgl || tgl < dari || tgl > sampai) continue;
+      if (o.doctorId && r.doctor_id !== o.doctorId) continue;
+      const vaksin = this.isRmJadwalVaksin(r);
+      if (jenis && jenis !== (vaksin ? 'vaksin' : 'kontrol')) continue;
+      const p = this.getPatient(r.patient_id);
+      if (!p) continue;
+      let menungguAcc = false;
+      if (vaksin) {
+        // Diurus oleh baris vaksinasinya di bawah. Yang tetap lewat sini hanya
+        // yang tidak punya baris itu, atau yang vaksinasinya masih menunggu
+        // ACC dan belum ada dosis lanjutannya.
+        const baris = (this.data.vaccinations || []).filter(v => v.patient_id === p.id
+          && String(v.date_given || '').slice(0, 10) === String(r.visit_date || '').slice(0, 10)
+          && this.normalizeName(v.vaccine_name) === this.normalizeName(this.namaVaksinRm(r)));
+        menungguAcc = baris.some(v => this.vaxApprovalStatus(v) === 'pending' && !this._dosisSudahLanjut(v));
+        if (baris.length && !menungguAcc) continue;
       }
+      hasil.push({
+        kind: vaksin ? 'vaksin' : 'kontrol', log_kind: 'kontrol', pending: menungguAcc, id: r.id, patient_id: p.id, patient_name: p.full_name || 'Pasien',
+        phone: p.phone || '', family_phone: p.family_phone || '', family_relation: p.family_relation || '',
+        due: tgl, days: this._selisihHari(tgl),
+        doctor_id: r.doctor_id, doctor_name: (this.getDoctor(r.doctor_id) || {}).full_name || '',
+        title: vaksin ? (this.namaVaksinRm(r) || 'Vaksinasi') : 'Kontrol ulang',
+        detail: r.follow_up_notes || (vaksin ? 'Dosis berikutnya' : r.diagnosis || ''),
+        sent_count: Number(r.wa_reminder_count) || 0, last_sent: r.wa_last_sent_at || '',
+      });
     }
 
     if (jenis !== 'kontrol') {
@@ -2974,9 +2989,6 @@ class Store {
         const plan = this.childVaxPlan(p.id, { today: hariIni });
         if (plan.error) continue;
         for (const it of plan.items) {
-          // Serinya tetap ditandai walau tanggalnya di luar rentang, supaya
-          // jalur next_dose_date di bawah tidak ikut memunculkannya lagi.
-          ditanganiIdai.add(p.id + '::' + it.key);
           if (!it.berikut) continue;
           // 'boleh' dan 'belum_waktunya' tidak diingatkan: belum ada yang
           // terlewat, dan menagih sesuatu yang belum jatuh tempo membuat
@@ -3000,6 +3012,10 @@ class Store {
           const dosisTerakhir = (this._dosisSeri(p.id, it.key).slice(-1)[0]) || null;
           const dokterId = (dosisTerakhir || {}).administered_by || '';
           if (o.doctorId && dokterId !== o.doctorId) continue;
+          // Hanya seri yang BENAR-BENAR diingatkan di sini yang ditandai. Yang
+          // belum jatuh tempo menurut IDAI tetap boleh memakai tanggal yang
+          // sudah disepakati dengan orang tuanya di jalur next_dose_date.
+          ditanganiIdai.add(p.id + '::' + it.key);
           hasil.push({
             kind: 'vaksin', id: 'plan:' + p.id + ':' + it.key,
             patient_id: p.id, patient_name: p.full_name || 'Pasien',
@@ -3029,14 +3045,8 @@ class Store {
         if (o.doctorId && v.administered_by !== o.doctorId) continue;
         const p = this.getPatient(v.patient_id);
         if (!p) continue;
-        // Dosis yang sudah telanjur diberikan tidak perlu diingatkan lagi:
-        // ada baris vaksinasi lain, vaksin sama, yang diberikan PADA/SESUDAH
-        // tanggal jatuh temponya.
-        const sudahLanjut = (this.data.vaccinations || []).some(x =>
-          x.id !== v.id && x.patient_id === v.patient_id
-          && this.normalizeName(x.vaccine_name) === this.normalizeName(v.vaccine_name)
-          && String(x.date_given || '').slice(0, 10) >= tgl);
-        if (sudahLanjut) continue;
+        // Dosis yang sudah telanjur diberikan tidak perlu diingatkan lagi.
+        if (this._dosisSudahLanjut(v)) continue;
         const berikut = v.vax_mode === 'booster'
           ? 'Booster berikutnya'
           : 'Dosis ke-' + ((Number(v.dose_number) || 1) + 1) + (v.total_doses ? ' dari ' + v.total_doses : '');
@@ -3108,6 +3118,49 @@ class Store {
     return pindah.length === 1 ? String(pindah[0].date).slice(0, 10) : '';
   }
 
+  // Mencatat vaksinasi otomatis membuat rekam medis & janji temu bertipe
+  // kontrol untuk dosis berikutnya. Dua penanda ini yang membedakannya dari
+  // kontrol sungguhan; dipakai Kalender, Pengingat, dan Jadwal 1 Bulan supaya
+  // ketiganya tidak pernah berbeda pendapat.
+  isRmJadwalVaksin(r) {
+    return !!r && r.visit_type === 'vaccination' && ['', ...CATATAN_DOSIS].includes(String(r.follow_up_notes || '').trim());
+  }
+
+  isAptVaksin(a) {
+    return !!a && (a.type === 'vaccination' || (a.type === 'follow_up' && CATATAN_DOSIS.includes(String(a.notes || '').trim())));
+  }
+
+  // Nama vaksin untuk janji temu dosis berikutnya. Janji temunya sendiri tidak
+  // menyimpannya, jadi diambil dari rekam medis yang membuatnya.
+  namaVaksinApt(a) {
+    const nama = (this.data.medical_records || [])
+      .filter(r => r.patient_id === a.patient_id && r.doctor_id === a.doctor_id
+        && String(r.follow_up_date || '').slice(0, 10) === String(a.date || '').slice(0, 10) && this.isRmJadwalVaksin(r))
+      .map(r => this.namaVaksinRm(r)).filter(Boolean);
+    return [...new Set(nama)].join(', ');
+  }
+
+  namaVaksinRm(r) { return String((r || {}).diagnosis || '').replace(/^Vaksinasi\s+/i, '').trim(); }
+
+  // Sudah ada dosis lain dalam seri yang sama SESUDAH dosis ini, jadi jadwal
+  // yang tertulis padanya tidak berlaku lagi.
+  _dosisSudahLanjut(v, barisPasien, kunciSeri) {
+    const tgl10 = t => String(t || '').slice(0, 10);
+    const kunci = kunciSeri || (x => this.vaxSeriesKeys(x.vaccine_name, x.vaccine_brand, x.series_key));
+    const nama = this.normalizeName(v.vaccine_name);
+    const kv = kunci(v);
+    const diberi = tgl10(v.date_given);
+    const berikutnya = tgl10(v.next_dose_date);
+    return (barisPasien || (this.data.vaccinations || []).filter(x => x.patient_id === v.patient_id)).some(x => {
+      if (x.id === v.id || this.vaxApprovalStatus(x) === 'rejected') return false;
+      const kx = kunci(x);
+      if (this.normalizeName(x.vaccine_name) !== nama && !(kv.length && kv.every(k => kx.includes(k)))) return false;
+      const t = tgl10(x.date_given);
+      return t > diberi || (berikutnya && t >= berikutnya)
+        || (t === diberi && (Number(x.dose_number) || 0) > (Number(v.dose_number) || 0));
+    });
+  }
+
   // opts: { doctorId, today } -> { dari, sampai, vaksin: [], kontrol: [] }
   jadwalMendatang(opts) {
     const o = opts || {};
@@ -3136,21 +3189,11 @@ class Store {
     for (const v of semuaVax) {
       const p = this.getPatient(v.patient_id);
       if (!p) continue;
-      const nama = this.normalizeName(v.vaccine_name);
       const kv = kunci.get(v.id);
       const diberi = tgl10(v.date_given);
       const berikutnya = tgl10(v.next_dose_date);
       // Hanya dosis TERAKHIR sebuah seri yang jadwalnya masih berlaku.
-      const sudahLanjut = perPasien.get(v.patient_id).some(x => {
-        if (x.id === v.id) return false;
-        const kx = kunci.get(x.id);
-        const seSeri = this.normalizeName(x.vaccine_name) === nama || (kv.length && kv.every(k => kx.includes(k)));
-        if (!seSeri) return false;
-        const t = tgl10(x.date_given);
-        return t > diberi || (berikutnya && t >= berikutnya)
-          || (t === diberi && (Number(x.dose_number) || 0) > (Number(v.dose_number) || 0));
-      });
-      if (sudahLanjut) continue;
+      if (this._dosisSudahLanjut(v, perPasien.get(v.patient_id), x => kunci.get(x.id))) continue;
 
       const ke = Number(v.dose_number) || 1;
       const booster = v.vax_mode === 'booster';
@@ -3203,22 +3246,20 @@ class Store {
     }
 
     // ---- Follow up pasca konsultasi ----
-    const CATATAN_VAKSIN = ['', 'Vaksin dosis berikutnya', 'Booster berikutnya'];
     for (const r of (this.data.medical_records || [])) {
       const asli = tgl10(r.follow_up_date);
       if (!asli || (o.doctorId && r.doctor_id !== o.doctorId)) continue;
       const p = this.getPatient(r.patient_id);
       if (!p) continue;
       const catatan = String(r.follow_up_notes || '').trim();
-      const dariVaksin = r.visit_type === 'vaccination' && CATATAN_VAKSIN.includes(catatan);
-      if (dariVaksin) {
+      if (this.isRmJadwalVaksin(r)) {
         // Catatan vaksinasinya ada -> sudah diurus di atas. Kalau tidak ada,
         // jadwalnya tetap ditampilkan di daftar vaksin, bukan dihilangkan.
         const ada = (this.data.vaccinations || []).some(v => v.patient_id === p.id && tgl10(v.date_given) === tgl10(r.visit_date));
         if (ada || !dalam(asli)) continue;
         vaksin.push(baris(p, r.doctor_id, asli, {
           key: 'rm:' + r.id, kind: 'vaksin', log_kind: 'kontrol', log_id: r.id,
-          title: String(r.diagnosis || 'Vaksinasi').replace(/^Vaksinasi\s+/i, ''), detail: catatan || 'Dosis berikutnya',
+          title: this.namaVaksinRm(r) || 'Vaksinasi', detail: catatan || 'Dosis berikutnya',
           sent_count: Number(r.wa_reminder_count) || 0,
         }));
         continue;
