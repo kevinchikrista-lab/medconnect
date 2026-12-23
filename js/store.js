@@ -96,6 +96,31 @@ function sanitizeDates(record, keys) {
   return out;
 }
 
+// ---- Pola jadwal vaksin berseri (semi otomatis) ---------------------------
+// "bulan" = jarak tiap dosis dari DOSIS PERTAMA, dalam bulan. Dipakai untuk
+// MENGISI tanggal dosis berikutnya secara otomatis; petugas tetap bisa
+// mengubah tiap tanggal sebelum menyimpan. Untuk menambah vaksin lain, cukup
+// tambahkan satu baris di sini.
+const POLA_VAKSIN = [
+  {
+    nama: 'Hepatitis B',
+    alias: ['hepatitis b', 'hep b', 'hepb', 'hbv', 'engerix', 'euvax', 'hepavax'],
+    bulan: [0, 1, 6],
+  },
+];
+
+// Tambah N bulan ke tanggal 'YYYY-MM-DD' tanpa melompat bulan: 31 Jan + 1
+// bulan = 28/29 Feb, bukan 3 Maret.
+function tambahBulan(tgl, n) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(tgl || ''));
+  if (!m) return '';
+  const y = +m[1], mo = +m[2] - 1 + n, d = +m[3];
+  const awal = new Date(Date.UTC(y, mo, 1));
+  const akhirBulan = new Date(Date.UTC(awal.getUTCFullYear(), awal.getUTCMonth() + 1, 0)).getUTCDate();
+  awal.setUTCDate(Math.min(d, akhirBulan));
+  return awal.toISOString().slice(0, 10);
+}
+
 // Kolom vaccinations yang datang dari supabase-vax-offschedule.sql. Selama
 // migrasi itu belum dijalankan, kolomnya dibuang saat menyimpan supaya baris
 // vaksinasinya tetap sampai ke server — lihat _syncInsert.
@@ -3792,6 +3817,79 @@ class Store {
     return this.updateVaccination(info.lastId, { dose_schedule: bersih, next_dose_date: berikut ? berikut.date : '' });
   }
 
+  // Pola jadwal untuk vaksin ini (lihat POLA_VAKSIN), atau null.
+  vaxPola(vaccineName, vaccineBrand) {
+    const teks = (String(vaccineName || '') + ' ' + String(vaccineBrand || '')).toLowerCase();
+    // "Hepatitis A & B" (Twinrix dsb.) punya jadwal sendiri — jangan disamakan.
+    if (/hepatitis\s*a\b|twinrix/.test(teks)) return null;
+    return POLA_VAKSIN.find(p => p.alias.some(a => teks.includes(a))) || null;
+  }
+
+  vaxPolaDariId(vaxId) {
+    const v = (this.data.vaccinations || []).find(x => x.id === vaxId);
+    return v && v.vax_mode !== 'booster' ? this.vaxPola(v.vaccine_name, v.vaccine_brand) : null;
+  }
+
+  // Tanggal dosis sesudah dosis ini menurut pola vaksinnya.
+  // Patokannya tanggal DOSIS PERTAMA: dari catatan dosis 1 pasien ini kalau
+  // ada, kalau tidak dihitung mundur dari dosis ini. Kalau dosis sebelumnya
+  // terlambat, dosis berikutnya digeser supaya jaraknya tetap sesuai pola.
+  vaxJadwalOtomatis(o) {
+    const pola = this.vaxPola(o.vaccine_name, o.vaccine_brand);
+    if (!pola) return null;
+    const ke = Number(o.dose_number) || 1;
+    const tgl = String(o.date_given || '').slice(0, 10);
+    if (!tgl || ke >= pola.bulan.length) return [];
+    let anchor = ke === 1 ? tgl : '';
+    if (!anchor && o.patient_id) {
+      const nama = this.normalizeName(o.vaccine_name);
+      const d1 = (this.data.vaccinations || []).find(x => x.patient_id === o.patient_id
+        && this.normalizeName(x.vaccine_name) === nama && Number(x.dose_number) === 1 && x.date_given);
+      if (d1) anchor = String(d1.date_given).slice(0, 10);
+    }
+    if (!anchor) anchor = tambahBulan(tgl, -pola.bulan[ke - 1]);
+    const out = [];
+    let sebelum = tgl;
+    for (let n = ke + 1; n <= pola.bulan.length; n++) {
+      let t = tambahBulan(anchor, pola.bulan[n - 1]);
+      const minimal = tambahBulan(sebelum, pola.bulan[n - 1] - pola.bulan[n - 2]);
+      if (t < minimal) t = minimal;
+      out.push({ dose: n, date: t });
+      sebelum = t;
+    }
+    return out;
+  }
+
+  // Satu daftar tanggal dosis selanjutnya untuk form: tanggal yang sudah
+  // diketik (lama) dipertahankan, lalu jadwal seri yang tersimpan, lalu pola
+  // otomatis. timpa=true → pakai pola otomatis (tombol "Isi otomatis").
+  vaxRencana(o) {
+    const ke = Number(o.dose_number) || 1;
+    const total = Number(o.total_doses) || 1;
+    const lama = o.lama || [];
+    const seri = o.seriVaxId ? this.vaxJadwalSeri(o.seriVaxId, total).jadwal : [];
+    const oto = this.vaxJadwalOtomatis(o) || [];
+    const out = [];
+    for (let n = ke + 1; n <= total; n++) {
+      const cari = arr => (arr.find(j => Number(j.dose) === n && j.date) || {}).date || '';
+      const date = o.timpa ? (cari(oto) || cari(lama)) : (cari(lama) || cari(seri) || cari(oto));
+      out.push({ dose: n, date });
+    }
+    return out;
+  }
+
+  // Tombol "Isi otomatis" di form ubah tanggal: hitung ulang tanggal dosis
+  // yang belum diberikan dari pola vaksinnya. `ubah` = nilai yang sedang
+  // diketik di form untuk baris vaxId (tanggal pemberian, total dosis).
+  vaxRencanaSeri(vaxId, ubah) {
+    const info = this.vaxJadwalSeri(vaxId, ubah && ubah.total_doses);
+    const last = (this.data.vaccinations || []).find(x => x.id === info.lastId);
+    if (!last || info.isBooster) return [];
+    const pakai = { ...last, ...(vaxId === info.lastId ? (ubah || {}) : {}) };
+    return this.vaxRencana({ ...pakai, dose_number: info.dosisTerakhir,
+      total_doses: info.dosisTerakhir + info.jadwal.length, lama: info.jadwal, timpa: true });
+  }
+
   // Mengembalikan Promise: pemanggil yang menunggu (await) tahu apakah
   // perubahan BENAR-BENAR sampai ke server. Dulu kegagalan server tidak
   // pernah terlihat -- supabase.update mengembalikan { error } alih-alih
@@ -3897,6 +3995,7 @@ class Store {
       booster_interval_months: Number(data.booster_interval_months) || 12,
       date_given: data.date_given,
       next_dose_date: data.next_dose_date || '',
+      dose_schedule: Array.isArray(data.dose_schedule) ? data.dose_schedule : [],
       batch_number: data.batch_number || '',
       administered_by: doctorId,
       location: data.location || '',
