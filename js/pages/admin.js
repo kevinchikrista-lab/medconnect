@@ -9,6 +9,7 @@ import { tasksSetup, tasksXData, tasksBody, calendarTasksSetup, calendarTasksXDa
 import { umrohSetup, umrohXData, umrohBody } from './umroh.js';
 import { saranPasienDropdown } from '../saran-pasien.js';
 import { kolomTanggalLahir } from '../usia.js';
+import { jadwalXData, jadwalBody } from './jadwal.js';
 import { vaxAnakXData, vaxAnakBody, vaxScheduleXData, vaxScheduleBody } from './vaksin.js';
 
 function formatDate(d) {
@@ -1812,6 +1813,20 @@ export function adminTasks() {
 // Umroh & Haji — laporan jemaah hasil unggahan berkas penjualan dari kasir
 // apotek, beserta travel pengirimnya dan cashback-nya. Isi halamannya ada di
 // js/pages/umroh.js.
+// Siapa saja yang dijadwalkan datang sebulan ke depan — lihat js/pages/jadwal.js.
+export function adminJadwal() {
+  return `
+  <div x-data="{ sideOpen: window.innerWidth > 1024, ${jadwalXData()} }" class="min-h-screen bg-wash">
+    ${adminSidebar('jadwal')}
+    <div class="transition-all duration-300" :class="sideOpen ? 'lg:ml-64' : 'ml-0'">
+      ${adminHeader()}
+      <main class="p-4 lg:p-6 max-w-7xl mx-auto">
+        ${jadwalBody()}
+      </main>
+    </div>
+  </div>`;
+}
+
 export function adminUmroh() {
   umrohSetup();
   return `
@@ -2654,6 +2669,7 @@ function adminSidebar(active) {
     { id: 'users', label: 'Manajemen User', icon: 'group' },
     { id: 'patients', label: 'Rekam Medis Pasien', icon: 'clinical_notes', href: '#/admin/patients' },
     { id: 'kunjungan', label: 'Kunjungan Hari Ini', icon: 'how_to_reg', href: '#/admin/kunjungan' },
+    { id: 'jadwal', label: 'Jadwal 1 Bulan', icon: 'event_upcoming', href: '#/admin/jadwal' },
     { id: 'reminders', label: 'Pengingat Kontrol', icon: 'notifications_active', href: '#/admin/reminders' },
     { id: 'vaksin', label: 'Vaksin Anak', icon: 'vaccines', href: '#/admin/vaksin' },
     { id: 'vaksin-jadwal', label: 'Jadwal Vaksin IDAI', icon: 'event_available', href: '#/admin/vaksin-jadwal' },

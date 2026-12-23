@@ -3057,6 +3057,195 @@ class Store {
     return hasil.sort((a, b) => String(a.due).localeCompare(String(b.due)));
   }
 
+  // =========================================================================
+  // JADWAL SEBULAN KE DEPAN: dosis vaksin berikutnya & follow up konsultasi,
+  // DIPISAH. Beda dengan dueReminders: itu daftar kejar (yang lewat dulu),
+  // ini daftar rencana (siapa saja yang akan datang).
+  //
+  // Dua hal yang sengaja dijaga di sini:
+  // 1. Mencatat vaksinasi otomatis membuat rekam medis yang follow_up_date-nya
+  //    = tanggal dosis berikutnya. Itu jadwal VAKSIN, bukan follow up; kalau
+  //    tidak dipilah, tiap pasien vaksin muncul di kedua daftar.
+  // 2. Tanggal yang sudah disepakati dengan pasien (yang tertulis di catatan
+  //    vaksinasi) didahulukan daripada hitungan IDAI. Hitungan IDAI hanya
+  //    mengisi seri anak yang sudah dimulai tapi dosis berikutnya tidak
+  //    ditulis tanggalnya.
+  // =========================================================================
+
+  // Dari hari ini sampai tanggal yang sama bulan depan.
+  rentangSebulan(today) {
+    const dari = today || todayLocal();
+    return { dari, sampai: tambahUsia(dari, { bulan: 1 }) };
+  }
+
+  // Ambil ulang yang jatuh pada rentang ini langsung dari server: jadwal yang
+  // baru diinput petugas lain ikut terlihat, dan booster dari catatan lama
+  // tidak hilang karena batas jumlah baris saat aplikasi pertama dimuat.
+  async muatJadwalMendatang() {
+    if (CONFIG.DEMO_MODE) return;
+    const { dari, sampai } = this.rentangSebulan();
+    const ambil = async (tabel, kolom) => {
+      const rows = await supabase.select(tabel, { gte: { [kolom]: dari }, lte: { [kolom]: sampai } });
+      if (!Array.isArray(rows) || !rows.length) return;
+      const byId = new Map((this.data[tabel] || []).map(x => [x.id, x]));
+      rows.forEach(r => byId.set(r.id, { ...(byId.get(r.id) || {}), ...r }));
+      this.data[tabel] = [...byId.values()];
+    };
+    await Promise.all([ambil('vaccinations', 'next_dose_date'), ambil('medical_records', 'follow_up_date')]);
+    this._save();
+  }
+
+  // Jadwal yang sudah digeser atas permintaan pasien (approveReschedule) hanya
+  // berubah di appointments; rekam medis & vaksinasinya tetap bertanggal lama.
+  // Dikembalikan hanya kalau calonnya tepat satu — kalau meragukan, tanggal
+  // aslinya yang dipakai.
+  _tanggalGeser(patientId, doctorId, catatan, tglAsli, sesudah) {
+    const cocok = (this.data.appointments || []).filter(a =>
+      a.type === 'follow_up' && a.patient_id === patientId && a.doctor_id === doctorId
+      && (a.notes || '') === catatan && String(a.date || '') > String(sesudah || ''));
+    if (cocok.some(a => String(a.date).slice(0, 10) === tglAsli)) return '';
+    const pindah = cocok.filter(a => a.patient_response === 'confirmed');
+    return pindah.length === 1 ? String(pindah[0].date).slice(0, 10) : '';
+  }
+
+  // opts: { doctorId, today } -> { dari, sampai, vaksin: [], kontrol: [] }
+  jadwalMendatang(opts) {
+    const o = opts || {};
+    const { dari, sampai } = this.rentangSebulan(o.today);
+    const dalam = t => t >= dari && t <= sampai;
+    const tgl10 = t => String(t || '').slice(0, 10);
+    const semuaVax = (this.data.vaccinations || []).filter(v => this.vaxApprovalStatus(v) !== 'rejected');
+    const vaksin = [];
+    const kontrol = new Map();
+
+    const baris = (p, doctorId, due, isi) => ({
+      patient_id: p.id, patient_name: p.full_name || 'Pasien',
+      phone: p.phone || '', family_phone: p.family_phone || '', family_relation: p.family_relation || '',
+      doctor_id: doctorId || '', doctor_name: (this.getDoctor(doctorId) || {}).full_name || '',
+      due, sisa: selisihHariIdai(dari, due) || 0, due_asli: '', pending: false, sumber: '', ...isi,
+    });
+
+    // ---- Dosis vaksin berikutnya ----
+    const kunci = new Map(semuaVax.map(v => [v.id, this.vaxSeriesKeys(v.vaccine_name, v.vaccine_brand, v.series_key)]));
+    const perPasien = new Map();
+    for (const v of semuaVax) {
+      if (!perPasien.has(v.patient_id)) perPasien.set(v.patient_id, []);
+      perPasien.get(v.patient_id).push(v);
+    }
+    const sudahBertanggal = new Set();
+    for (const v of semuaVax) {
+      const p = this.getPatient(v.patient_id);
+      if (!p) continue;
+      const nama = this.normalizeName(v.vaccine_name);
+      const kv = kunci.get(v.id);
+      const diberi = tgl10(v.date_given);
+      const berikutnya = tgl10(v.next_dose_date);
+      // Hanya dosis TERAKHIR sebuah seri yang jadwalnya masih berlaku.
+      const sudahLanjut = perPasien.get(v.patient_id).some(x => {
+        if (x.id === v.id) return false;
+        const kx = kunci.get(x.id);
+        const seSeri = this.normalizeName(x.vaccine_name) === nama || (kv.length && kv.every(k => kx.includes(k)));
+        if (!seSeri) return false;
+        const t = tgl10(x.date_given);
+        return t > diberi || (berikutnya && t >= berikutnya)
+          || (t === diberi && (Number(x.dose_number) || 0) > (Number(v.dose_number) || 0));
+      });
+      if (sudahLanjut) continue;
+
+      const ke = Number(v.dose_number) || 1;
+      const booster = v.vax_mode === 'booster';
+      const rencana = new Map(); // dosis ke-n -> tanggal
+      if (!booster) {
+        let ds = v.dose_schedule;
+        if (typeof ds === 'string') { try { ds = JSON.parse(ds); } catch (e) { ds = []; } }
+        // Seri rapat (mis. hari 0-7-21) bisa punya dua dosis dalam sebulan.
+        for (const j of (Array.isArray(ds) ? ds : [])) {
+          if (j && Number(j.dose) > ke && j.date) rencana.set(Number(j.dose), tgl10(j.date));
+        }
+      }
+      if (berikutnya) rencana.set(ke + 1, berikutnya);
+      if ([...rencana.values()].some(t => t >= dari)) kv.forEach(k => sudahBertanggal.add(v.patient_id + '::' + k));
+
+      if (o.doctorId && v.administered_by !== o.doctorId) continue;
+      const total = Number(v.total_doses) || 0;
+      for (const [n, asli] of rencana) {
+        const geser = n === ke + 1
+          ? this._tanggalGeser(p.id, v.administered_by, booster ? 'Booster berikutnya' : 'Vaksin dosis berikutnya', asli, diberi) : '';
+        const due = geser || asli;
+        if (!dalam(due)) continue;
+        vaksin.push(baris(p, v.administered_by, due, {
+          key: v.id + ':' + n, kind: 'vaksin', log_kind: 'vaksin', log_id: v.id,
+          title: v.vaccine_name || 'Vaksinasi',
+          detail: booster ? 'Booster berikutnya' : 'Dosis ke-' + n + (total >= n ? ' dari ' + total : ''),
+          due_asli: geser ? asli : '', pending: this.vaxApprovalStatus(v) === 'pending',
+          sent_count: Number(v.wa_reminder_count) || 0,
+        }));
+      }
+    }
+
+    for (const p of (this.data.patients || [])) {
+      if (!perPasien.has(p.id) || !this.isAnak(p, dari)) continue;
+      const plan = this.childVaxPlan(p.id, { today: dari });
+      if (plan.error) continue;
+      for (const it of plan.items) {
+        if (!it.berikut || !it.sudah || it.status === 'lewat_batas') continue;
+        if (sudahBertanggal.has(p.id + '::' + it.key)) continue;
+        const due = tgl10(it.berikut.dianjurkan);
+        if (!dalam(due)) continue;
+        const dokterId = (this._dosisSeri(p.id, it.key).slice(-1)[0] || {}).administered_by || '';
+        if (o.doctorId && dokterId !== o.doctorId) continue;
+        vaksin.push(baris(p, dokterId, due, {
+          key: 'plan:' + p.id + ':' + it.key, kind: 'vaksin', log_kind: 'vaksin', log_id: 'plan:' + p.id + ':' + it.key,
+          title: it.nama, detail: it.berikut.label, sumber: 'idai',
+          sent_count: this._planReminderCount(p.id, it.key).sent_count,
+        }));
+      }
+    }
+
+    // ---- Follow up pasca konsultasi ----
+    const CATATAN_VAKSIN = ['', 'Vaksin dosis berikutnya', 'Booster berikutnya'];
+    for (const r of (this.data.medical_records || [])) {
+      const asli = tgl10(r.follow_up_date);
+      if (!asli || (o.doctorId && r.doctor_id !== o.doctorId)) continue;
+      const p = this.getPatient(r.patient_id);
+      if (!p) continue;
+      const catatan = String(r.follow_up_notes || '').trim();
+      const dariVaksin = r.visit_type === 'vaccination' && CATATAN_VAKSIN.includes(catatan);
+      if (dariVaksin) {
+        // Catatan vaksinasinya ada -> sudah diurus di atas. Kalau tidak ada,
+        // jadwalnya tetap ditampilkan di daftar vaksin, bukan dihilangkan.
+        const ada = (this.data.vaccinations || []).some(v => v.patient_id === p.id && tgl10(v.date_given) === tgl10(r.visit_date));
+        if (ada || !dalam(asli)) continue;
+        vaksin.push(baris(p, r.doctor_id, asli, {
+          key: 'rm:' + r.id, kind: 'vaksin', log_kind: 'kontrol', log_id: r.id,
+          title: String(r.diagnosis || 'Vaksinasi').replace(/^Vaksinasi\s+/i, ''), detail: catatan || 'Dosis berikutnya',
+          sent_count: Number(r.wa_reminder_count) || 0,
+        }));
+        continue;
+      }
+      const geser = this._tanggalGeser(p.id, r.doctor_id, r.follow_up_notes || 'Kontrol ulang', asli, tgl10(r.visit_date));
+      const due = geser || asli;
+      if (!dalam(due)) continue;
+      // Pasien, dokter, dan tanggal yang sama = satu kedatangan.
+      const k = p.id + '|' + (r.doctor_id || '') + '|' + due;
+      const detail = catatan || r.diagnosis || '';
+      const lama = kontrol.get(k);
+      if (lama) {
+        if (detail && !lama.detail.split('; ').includes(detail)) lama.detail = [lama.detail, detail].filter(Boolean).join('; ');
+        lama.sent_count = Math.max(lama.sent_count, Number(r.wa_reminder_count) || 0);
+        continue;
+      }
+      kontrol.set(k, baris(p, r.doctor_id, due, {
+        key: r.id, kind: 'kontrol', log_kind: 'kontrol', log_id: r.id,
+        title: 'Follow up', detail, visit_date: tgl10(r.visit_date),
+        due_asli: geser ? asli : '', sent_count: Number(r.wa_reminder_count) || 0,
+      }));
+    }
+
+    const urut = (a, b) => a.due.localeCompare(b.due) || a.patient_name.localeCompare(b.patient_name);
+    return { dari, sampai, vaksin: vaksin.sort(urut), kontrol: [...kontrol.values()].sort(urut) };
+  }
+
   // `daftar` boleh dioper oleh pemanggil yang baru saja memanggil dueReminders
   // dengan opts yang sama — halaman pengingat melakukannya. Tanpa itu seluruh
   // jadwal setiap anak dihitung dua kali untuk satu layar.
