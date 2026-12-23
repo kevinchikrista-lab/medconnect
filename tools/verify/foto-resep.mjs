@@ -82,10 +82,5 @@ ok('koma desimal, jumlah, dan isi kurung tidak ikut dipecah', () =>
 ok('komposisi yang sudah per baris tidak berubah', () => komp('A 1 mg No. V\nB 2 mg No. X') === 'A 1 mg No. V\nB 2 mg No. X');
 b = await baca(200, { ok: true, obat: [{ ...OBAT, is_compound: true, compound_details: 'A 1 mg no V, B 2 mg no X' }] });
 ok('hasil foto langsung memakai susunan itu', () => b.obat[0].compound_details === 'A 1 mg No. V\nB 2 mg No. X');
-foto.simpanDrafResep('r1', { items: [OBAT], notes: '' });
-ok('titipan obat hanya untuk kunjungannya sendiri', () => foto.ambilDrafResep('r1').items.length === 1 && foto.ambilDrafResep('r2') === null);
-foto.hapusDrafResep('r1');
-ok('titipan hilang sesudah dikirim', () => foto.ambilDrafResep('r1') === null);
-
 console.log('\n' + (fails ? `❌ ${fails} gagal` : '✅ semua lolos'));
 process.exit(fails ? 1 : 0);

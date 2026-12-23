@@ -3500,6 +3500,32 @@ class Store {
       .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
   }
 
+  // ---- Resep yang belum selesai ------------------------------------------
+  // Obat dari kunjungan yang resepnya GAGAL sampai ke server. Bukan pilihan
+  // dokter untuk menunda: begitu ada obat, tujuannya harus dipilih. Disimpan
+  // di perangkat ini saja, karena yang gagal justru sambungan ke server.
+  getRxDraft(recordId) {
+    const d = (this.data.prescription_drafts || []).find(x => x.record_id === recordId);
+    return d && d.items.length ? d : null;
+  }
+
+  getRxDraftsByDoctor(doctorId) {
+    return (this.data.prescription_drafts || [])
+      .map(d => ({ draf: this.getRxDraft(d.record_id), record: this.data.medical_records.find(r => r.id === d.record_id) }))
+      .filter(x => x.draf && x.record && x.record.doctor_id === doctorId);
+  }
+
+  saveRxDraft(recordId, { items, notes }) {
+    this.deleteRxDraft(recordId);
+    this.data.prescription_drafts.push({ record_id: recordId, items: JSON.parse(JSON.stringify(items)), notes: notes || '' });
+    this._save();
+  }
+
+  deleteRxDraft(recordId) {
+    this.data.prescription_drafts = (this.data.prescription_drafts || []).filter(d => d.record_id !== recordId);
+    this._save();
+  }
+
   async createPrescription(rx, items) {
     const year = new Date().getFullYear();
     // Self-heal a stranded record_id: if the linked medical record never

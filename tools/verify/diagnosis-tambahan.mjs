@@ -1,4 +1,4 @@
-// Diagnosis lebih dari satu: kartu di Buat E-Resep, penyimpanannya ke rekam
+// Diagnosis lebih dari satu: kartu di Kirim E-Resep, penyimpanannya ke rekam
 // medis (server tiruan, termasuk kegagalan), dan daftar saran ICD-10 yang
 // tidak boleh menutup saat kotak kode barunya diklik.
 function mk(){const m=new Map();return{getItem:k=>(m.has(k)?m.get(k):null),setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k),clear:()=>m.clear()};}
@@ -36,7 +36,7 @@ console.log('\n=== HALAMAN ===');
 CONFIG.DEMO_MODE = true;
 rm.diagnosis_secondary = 'Maag "akut"';
 const rx = doctorPrescriptionNew({ recordId: 'mr_1' });
-ok('kartu ada di Buat E-Resep, sebelum Daftar Obat', rx.includes('data-diagnosis-tambahan') && rx.indexOf('data-diagnosis-tambahan') < rx.indexOf('Daftar Obat</h4>'));
+ok('kartu ada di Kirim E-Resep, sebelum Daftar Obat', rx.includes('data-diagnosis-tambahan') && rx.indexOf('data-diagnosis-tambahan') < rx.indexOf('Daftar Obat</h4>'));
 ok('tanda kutip di diagnosis tidak ditulis ke atribut', !rx.includes('Maag "akut"') && window.__rxDx === 'Maag "akut"');
 for (const [nama, html] of [['kunjungan baru', doctorEMRNew({ patientId: 'p_1' })], ['edit rekam medis', doctorEMREdit({ recordId: 'mr_1' })], ['e-resep', rx]]) {
   ok(nama + ': klik kotak kode baru tidak menutup daftar saran', html.includes('@click.away="icdOpen2=false"') && !/<input[^>]*@click\.away="icdOpen/.test(html));

@@ -1,4 +1,4 @@
-// "Ambil dari Riwayat Pengobatan" di halaman Buat E-Resep: dokter bisa
+// "Ambil dari Riwayat Pengobatan" di halaman Kirim E-Resep: dokter bisa
 // mencentang OBAT (bukan seluruh resep) dari riwayat pengobatan pasien
 // sebelumnya, ditambahkan (bukan menimpa) ke resep yang sedang dibuat.
 // Static only -- x-data-nya sendiri sudah dilewati logic engine harness

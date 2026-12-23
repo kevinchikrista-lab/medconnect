@@ -1,7 +1,7 @@
 import { supabase } from './supabase.js';
 import { CONFIG } from './config.js';
 
-// Foto resep -> isian obat. Dipakai Kunjungan Baru dan Buat E-Resep (dokter) dan Susun Resep
+// Foto resep -> isian obat. Dipakai Kunjungan Baru dan Kirim E-Resep (dokter) dan Susun Resep
 // (apotek). Pembacanya Edge Function "baca-resep"; hasilnya SELALU lewat layar
 // pemeriksaan dulu, tidak pernah langsung masuk ke resep.
 
@@ -92,22 +92,7 @@ export function namaBeda(diFoto, pasien) {
   return a.length > 0 && b.length > 0 && !a.some(k => b.includes(k));
 }
 
-// E-resep dari Kunjungan Baru yang gagal terkirim menunggu di sini, lalu diisikan
-// ke Buat E-Resep kunjungan itu supaya tidak diketik ulang. sessionStorage:
-// tahan muat ulang, hilang saat tab ditutup.
-const kunciDraf = recordId => 'rx_foto_' + recordId;
-export function simpanDrafResep(recordId, draf) {
-  try { sessionStorage.setItem(kunciDraf(recordId), JSON.stringify(draf)); return true; } catch (e) { return false; }
-}
-export function ambilDrafResep(recordId) {
-  try {
-    const d = JSON.parse(sessionStorage.getItem(kunciDraf(recordId)));
-    return d && Array.isArray(d.items) && d.items.length ? d : null;
-  } catch (e) { return null; }
-}
-export function hapusDrafResep(recordId) { sessionStorage.removeItem(kunciDraf(recordId)); }
-
-window.__fotoResep = { siapkan: siapkanFotoResep, baca: bacaFotoResep, jadiItem: jadiItemResep, namaBeda, simpanDraf: simpanDrafResep, hapusDraf: hapusDrafResep };
+window.__fotoResep = { siapkan: siapkanFotoResep, baca: bacaFotoResep, jadiItem: jadiItemResep, namaBeda };
 
 // Potongan x-data. daftar = jalur ke array obat di formulirnya, pasien =
 // ekspresi nama pasien yang dipilih, catatan = jalur ke catatan formulirnya.
