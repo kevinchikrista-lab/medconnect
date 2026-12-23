@@ -1061,17 +1061,25 @@ class Store {
   }
 
   // Auth
-  login(email, password) {
+  login(email, password, authId) {
     // In demo mode, check localStorage. In production, check Supabase profiles.
     // Note: In production with Supabase Auth, password check happens server-side.
     // For now, we match by email only (password stored in Supabase Auth, not in profiles).
+    // Email dicocokkan tanpa memedulikan huruf besar/kecil dan spasi di
+    // ujung: Supabase Auth menyimpan email dalam huruf kecil, sedangkan
+    // profiles.email menyimpan persis seperti yang diketik admin. Keyboard HP
+    // sering membuat huruf pertama jadi kapital, jadi "Chandra@..." lolos di
+    // Supabase Auth tapi dulu tidak ketemu di sini -> "Akun tidak ditemukan".
+    const norm = v => String(v || '').trim().toLowerCase();
     if (!CONFIG.DEMO_MODE) {
-      const user = this.data.users.find(u => u.email === email && u.is_active);
+      // Cocokkan dulu lewat auth_id (paling pasti), baru lewat email.
+      const user = (authId && this.data.users.find(u => u.auth_id === authId && u.is_active))
+        || this.data.users.find(u => norm(u.email) === norm(email) && u.is_active);
       if (!user) return null;
       const profile = this.getProfile(user);
       return { user, profile };
     }
-    const user = this.data.users.find(u => u.email === email && u.password === password && u.is_active);
+    const user = this.data.users.find(u => norm(u.email) === norm(email) && u.password === password && u.is_active);
     if (!user) return null;
     const profile = this.getProfile(user);
     return { user, profile };
@@ -1409,16 +1417,32 @@ class Store {
 
   // Edit a doctor's registered identity (name, SIP, etc.) — used by the admin
   // panel so the SIP that prints on letters can be corrected in myprima.id.
-  updateDoctorProfile(doctorId, updates) {
+  // Ditunggu sampai server menjawab. Dulu dikirim tanpa ditunggu dan
+  // kegagalannya cuma masuk console, jadi admin melihat "berhasil disimpan"
+  // padahal datanya di server tidak berubah dan nama lama muncul lagi.
+  async updateDoctorProfile(doctorId, updates) {
     const d = this.data.doctors.find(x => x.id === doctorId);
     if (!d) return { error: 'Dokter tidak ditemukan' };
     const allowed = ['full_name', 'sip_number', 'specialization', 'phone'];
     const patch = {};
-    allowed.forEach(k => { if (updates[k] !== undefined) { d[k] = updates[k]; patch[k] = updates[k]; } });
-    this._save();
+    allowed.forEach(k => { if (updates[k] !== undefined) patch[k] = typeof updates[k] === 'string' ? updates[k].trim() : updates[k]; });
+    if (patch.full_name !== undefined && !patch.full_name) return { error: 'Nama lengkap wajib diisi' };
     if (!CONFIG.DEMO_MODE && Object.keys(patch).length && !String(doctorId).startsWith('id_')) {
-      supabase.update('doctors', doctorId, patch).catch(e => console.warn('Gagal menyimpan profil dokter:', e));
+      const res = await supabase.update('doctors', doctorId, patch);
+      if (res && res.error) return { error: 'Gagal menyimpan ke server: ' + res.error };
+      // PATCH yang ditolak aturan akses tetap menjawab 200 tapi tanpa baris.
+      if (!res || !res.id) return { error: 'Perubahan tidak tersimpan di server (akun ini mungkin tidak punya izin mengubah data dokter).' };
+      // profiles.full_name/phone ikut disamakan: dipakai pencarian user
+      // serupa dan sebagai cadangan nama. Gagal di sini tidak fatal.
+      const cadangan = {};
+      if (patch.full_name !== undefined) cadangan.full_name = patch.full_name;
+      if (patch.phone !== undefined) cadangan.phone = patch.phone;
+      if (d.user_id && Object.keys(cadangan).length) await supabase.update('profiles', d.user_id, cadangan).catch(() => {});
     }
+    Object.assign(d, patch);
+    const u = (this.data.users || []).find(x => x.id === d.user_id);
+    if (u) { if (patch.full_name !== undefined) u.full_name = patch.full_name; if (patch.phone !== undefined) u.phone = patch.phone; }
+    this._save();
     return { success: true };
   }
 
