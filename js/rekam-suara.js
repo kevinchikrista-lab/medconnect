@@ -11,9 +11,10 @@ const MAKS_BYTE = 38 * 1024 * 1024; // di server batasnya 40 MB
 const TANDA_VITAL = { td: 'TD', nadi: 'Nadi', suhu: 'Suhu', rr: 'RR', spo2: 'SpO2', bb: 'BB', tb: 'TB' };
 
 const kosong = () => ({
-  status: 'siap', // siap | merekam | jeda | memproses | gagal
+  status: 'siap', // siap | izin | merekam | jeda | memproses | gagal
   pasien: '', hash: '', detik: 0, pesan: '', galat: '', bisaUlang: false,
 });
+const SIBUK = ['izin', 'merekam', 'jeda', 'memproses'];
 let sesi = kosong();
 let potongan = [], jenis = '', blob = null, hasilTertunda = null;
 let perekam = null, aliran = null, jam = null, kunciLayar = null;
@@ -42,26 +43,38 @@ function pilihJenis() {
 }
 
 async function mulai(pasien) {
-  if (['merekam', 'jeda', 'memproses'].includes(sesi.status)) return;
+  // Rekaman pasien lain yang belum selesai boleh diganti; dokternya sudah diperingatkan.
+  if (sesi.pasien === pasien && SIBUK.includes(sesi.status)) return;
   if (!navigator.mediaDevices || !window.MediaRecorder) { ubah({ galat: 'Browser ini tidak bisa merekam suara. Pakai Chrome atau Safari versi terbaru.' }); return; }
   buang();
   const ini = ++putaran;
-  Object.assign(sesi, { pasien, hash: location.hash });
+  ubah({ pasien, hash: location.hash, status: 'izin' });
   let a;
   try {
     a = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: true } });
   } catch (e) {
     if (ini !== putaran) return;
-    ubah({ galat: e.name === 'NotAllowedError' ? 'Mikrofon belum diizinkan. Izinkan mikrofon untuk myprima.id di pengaturan browser, lalu coba lagi.'
+    ubah({ status: 'siap', galat: e.name === 'NotAllowedError' ? 'Mikrofon belum diizinkan. Izinkan mikrofon untuk myprima.id di pengaturan browser, lalu coba lagi.'
       : e.name === 'NotFoundError' ? 'Mikrofon tidak ditemukan di perangkat ini.' : 'Mikrofon tidak bisa dipakai. Tutup aplikasi lain yang sedang memakainya, lalu coba lagi.' });
     return;
   }
   // Dokternya sudah pindah halaman selagi browser menanyakan izin.
-  if (ini !== putaran || location.hash !== sesi.hash) { a.getTracks().forEach(t => t.stop()); return; }
+  if (ini !== putaran || location.hash !== sesi.hash) {
+    a.getTracks().forEach(t => t.stop());
+    if (ini === putaran) buang();
+    return;
+  }
   aliran = a;
   const tipe = pilihJenis();
   // Suara orang cukup 32 kbps: 30 menit sekitar 7 MB, ringan lewat data seluler.
-  perekam = new MediaRecorder(a, { ...(tipe ? { mimeType: tipe } : {}), audioBitsPerSecond: 32000 });
+  try {
+    perekam = new MediaRecorder(a, { ...(tipe ? { mimeType: tipe } : {}), audioBitsPerSecond: 32000 });
+    perekam.start(1000);
+  } catch {
+    lepasMikrofon();
+    ubah({ status: 'siap', galat: 'Perekam suara gagal dijalankan. Muat ulang halaman, lalu coba lagi.' });
+    return;
+  }
   jenis = perekam.mimeType || tipe;
   perekam.ondataavailable = e => { if (e.data && e.data.size) potongan.push(e.data); };
   a.getAudioTracks().forEach(t => {
@@ -69,7 +82,6 @@ async function mulai(pasien) {
     t.onunmute = () => ubah({ pesan: '' });
     t.onended = () => berhenti('Mikrofon terputus. Bagian yang sudah terekam masih ada.');
   });
-  perekam.start(1000);
   jam = setInterval(() => {
     if (sesi.status !== 'merekam') return;
     ubah({ detik: sesi.detik + 1 });
@@ -127,7 +139,7 @@ function buang() {
 // pernah ditampilkan atau dituangkan di sini.
 function pasang(pasien, onStatus, onHasil) {
   const punyaIni = s => (s.pasien === pasien ? s : { ...kosong(), adaLain: !!(blob || perekam || hasilTertunda) });
-  pendengar = { status: s => onStatus(punyaIni(s)), hasil: h => { if (sesi.pasien === pasien) onHasil(h); else hasilTertunda = h; } };
+  pendengar = { hash: location.hash, status: s => onStatus(punyaIni(s)), hasil: h => { if (sesi.pasien === pasien) onHasil(h); else hasilTertunda = h; } };
   kabari();
   if (hasilTertunda && sesi.pasien === pasien) { const h = hasilTertunda; hasilTertunda = null; onHasil(h); }
 }
@@ -232,17 +244,19 @@ if (typeof window !== 'undefined') {
   window.__suara = { mulai, jeda, selesai, kirim, buang, pasang, tuang };
   window.addEventListener('hashchange', () => {
     if (!sessionStorage.getItem('medconnect_user')) { pendengar = null; buang(); return; }
-    if (!sesi.hash || location.hash === sesi.hash) return;
+    // Alpine bisa memasang halaman baru SEBELUM baris ini jalan, jadi yang
+    // dilepas hanya pendengar milik halaman yang sudah ditinggalkan. Kalau yang
+    // baru ikut terlepas, mikrofon menyala tanpa ada tandanya di layar.
+    if (pendengar && pendengar.hash !== location.hash) pendengar = null;
     // Mikrofon tidak boleh tetap menyala di halaman lain.
-    if (perekam) berhenti('Rekaman dihentikan karena Anda membuka halaman lain.');
-    pendengar = null;
+    if (perekam && location.hash !== sesi.hash) berhenti('Rekaman dihentikan karena Anda membuka halaman lain.');
   });
   window.addEventListener('beforeunload', e => { if (perekam || blob) { e.preventDefault(); e.returnValue = ''; } });
 }
 
 export function suaraXData(patientId) {
   return `suara: { status: 'siap', detik: 0, pesan: '', galat: '', bisaUlang: false, adaLain: false }, suaraTanya: false, suaraHasil: null,
-    get suaraSibuk() { return ['merekam', 'jeda', 'memproses'].includes(this.suara.status); },
+    get suaraSibuk() { return ['izin', 'merekam', 'jeda', 'memproses'].includes(this.suara.status); },
     get suaraJam() { const d = this.suara.detik; return String(Math.floor(d / 60)).padStart(2, '0') + ':' + String(d % 60).padStart(2, '0'); },
     pasangSuara() { window.__suara.pasang('${patientId}', s => { this.suara = s; }, h => { this.suaraHasil = window.__suara.tuang(this, h); }); },
     mulaiSuara() { this.suaraTanya = false; this.suaraHasil = null; window.__suara.mulai('${patientId}'); },
@@ -258,6 +272,7 @@ export function suaraCard() {
       <div class="min-w-0">
         <h4 class="font-semibold text-gray-800">Isi dari Rekaman Suara</h4>
         <p x-show="suara.status === 'siap' && !suaraTanya" class="text-xs text-gray-500 mt-0.5">Rekam percakapan dengan pasien. Ucapkan juga hasil pemeriksaan dan diagnosisnya.</p>
+        <p x-show="suara.status === 'izin'" x-cloak class="text-sm text-gray-600 mt-0.5" role="status">Menunggu izin mikrofon. Tekan Izinkan (Allow) bila browser bertanya.</p>
         <p x-show="suara.status === 'merekam'" x-cloak class="text-sm text-red-700 font-medium mt-0.5 flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full bg-red-600 animate-pulse"></span>Merekam <span class="tabular-nums" x-text="suaraJam"></span></p>
         <p x-show="suara.status === 'jeda'" x-cloak class="text-sm text-gray-600 font-medium mt-0.5">Dijeda di <span class="tabular-nums" x-text="suaraJam"></span></p>
         <p x-show="suara.status === 'memproses'" x-cloak class="text-sm text-gray-600 mt-0.5" role="status">Meringkas rekaman, bisa sampai 2 menit. Jangan tutup halaman ini.</p>
