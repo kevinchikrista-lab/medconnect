@@ -464,17 +464,23 @@ export function doctorDashboard() {
   const doc = getDoctor();
   const user = JSON.parse(sessionStorage.getItem('medconnect_user'));
   const today = todayLocal();
-  const todayAppts = store.getAppointmentsByDoctor(doc?.id, today);
-  const allRecords = store.getRecordsByDoctor(doc?.id);
-  const todayRecords = allRecords.filter(r => r.visit_date === today);
+  const kunjungan = store.kunjunganHariIni({ doctorId: doc?.id });
   const prescriptions = store.getPrescriptionsByDoctor(doc?.id);
-  const waiting = todayAppts.filter(a => a.status === 'waiting').length;
-  const completed = todayRecords.length;
-  const todayPatientIds = new Set([...todayAppts.map(a => a.patient_id), ...todayRecords.map(r => r.patient_id)]);
+  const waiting = kunjungan.filter(k => k.status === 'menunggu').length;
+  const completed = kunjungan.filter(k => k.status === 'selesai').length;
   const upcoming = store.data.appointments.filter(a => a.doctor_id === doc?.id && a.date > today && a.status === 'scheduled').slice(0, 5);
 
+  // Halaman ini digambar dari cache; datanya disegarkan sesudah tampil, dan
+  // digambar ulang hanya kalau memang ada yang berubah.
+  const sidik = () => JSON.stringify(store.kunjunganHariIni({ doctorId: doc?.id }).map(k => [k, (store.getPatient(k.patient_id) || {}).full_name]));
+  window.__segarkanDashboard = async () => {
+    const semula = sidik();
+    await store.muatKunjunganHariIni();
+    if (sidik() !== semula && window.location.hash.startsWith('#/doctor/dashboard')) window.__rerender();
+  };
+
   return `
-  <div x-data="{ sideOpen: window.innerWidth > 1024 }" class="min-h-screen bg-wash">
+  <div x-data="{ sideOpen: window.innerWidth > 1024 }" x-init="window.__segarkanDashboard()" class="min-h-screen bg-wash">
     ${doctorSidebar('dashboard')}
     <div class="transition-all duration-300" :class="sideOpen ? 'lg:ml-64' : 'ml-0'">
       ${doctorHeader(doc)}
@@ -484,29 +490,30 @@ export function doctorDashboard() {
           <p class="text-gray-500 text-sm">${new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
         </div>
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-          <div class="bg-white rounded-xl p-4 border border-slate-100 shadow-sm hover:shadow-md transition"><div class="flex items-center gap-3"><div class="w-10 h-10 rounded-lg bg-brand flex items-center justify-center"><span class="ms text-[22px] text-white">groups</span></div><div><p class="text-2xl font-bold text-ink">${todayPatientIds.size}</p><p class="text-xs text-faint">Pasien Hari Ini</p></div></div></div>
+          <div class="bg-white rounded-xl p-4 border border-slate-100 shadow-sm hover:shadow-md transition"><div class="flex items-center gap-3"><div class="w-10 h-10 rounded-lg bg-brand flex items-center justify-center"><span class="ms text-[22px] text-white">groups</span></div><div><p class="text-2xl font-bold text-ink">${kunjungan.length}</p><p class="text-xs text-faint">Pasien Hari Ini</p></div></div></div>
           <div class="bg-white rounded-xl p-4 border border-slate-100 shadow-sm hover:shadow-md transition"><div class="flex items-center gap-3"><div class="w-10 h-10 rounded-lg flex items-center justify-center" style="background:#e0a112"><span class="ms text-[22px] text-white">schedule</span></div><div><p class="text-2xl font-bold text-ink">${waiting}</p><p class="text-xs text-faint">Antrean Aktif</p></div></div></div>
           <div class="bg-white rounded-xl p-4 border border-slate-100 shadow-sm hover:shadow-md transition"><div class="flex items-center gap-3"><div class="w-10 h-10 rounded-lg flex items-center justify-center" style="background:#1f9d63"><span class="ms text-[22px] text-white">task_alt</span></div><div><p class="text-2xl font-bold text-ink">${completed}</p><p class="text-xs text-faint">Selesai Hari Ini</p></div></div></div>
           <div class="bg-white rounded-xl p-4 border border-slate-100 shadow-sm hover:shadow-md transition"><div class="flex items-center gap-3"><div class="w-10 h-10 rounded-lg flex items-center justify-center" style="background:#7b52c4"><span class="ms text-[22px] text-white">prescriptions</span></div><div><p class="text-2xl font-bold text-ink">${prescriptions.length}</p><p class="text-xs text-faint">Resep Terkirim</p></div></div></div>
         </div>
         <div class="grid lg:grid-cols-2 gap-6">
           <div class="bg-white border border-slate-100 rounded-3xl">
-            <div class="p-4 border-b border-gray-100 flex justify-between items-center"><h3 class="font-semibold text-gray-800">Antrean Pasien Hari Ini</h3><a href="#/doctor/patients" class="text-xs text-teal-600 hover:text-teal-700">Lihat Semua</a></div>
+            <div class="p-4 border-b border-gray-100 flex justify-between items-center"><h3 class="font-semibold text-gray-800">Kunjungan Pasien Hari Ini</h3><a href="#/doctor/kunjungan" class="text-xs text-teal-600 hover:text-teal-700">Lihat Semua</a></div>
             <div class="divide-y divide-gray-50">
-              ${todayAppts.length === 0 ? '<p class="p-4 text-gray-400 text-sm text-center">Tidak ada antrean hari ini</p>' : todayAppts.map(apt => {
-                const patient = store.getPatient(apt.patient_id);
-                const statusColors = { waiting: 'bg-amber-100 text-amber-700', completed: 'bg-green-100 text-green-700', scheduled: 'bg-blue-100 text-blue-700' };
-                const statusLabels = { waiting: 'Menunggu', completed: 'Selesai', scheduled: 'Terjadwal' };
-                const waToday = waButton(patient?.phone, waHariIniMsg(patient?.full_name, apt.time_slot, apt.queue_number), 'WA', { patientId: apt.patient_id });
-                return `<div class="p-4 hover:bg-gray-50 transition flex items-center justify-between">
-                  <div class="flex items-center gap-3">
-                    <div class="w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold text-white" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">${apt.queue_number || '-'}</div>
-                    <div><p class="font-medium text-gray-800 text-sm">${patient?.full_name || 'N/A'}</p><p class="text-xs text-gray-500">${apt.time_slot} — ${apt.notes || apt.type}</p></div>
-                  </div>
-                  <div class="flex items-center gap-2">
-                    <span class="px-2 py-1 rounded-full text-xs font-medium ${statusColors[apt.status] || 'bg-gray-100 text-gray-600'}">${statusLabels[apt.status] || apt.status}</span>
+              ${kunjungan.length === 0 ? '<p class="p-4 text-gray-400 text-sm text-center">Belum ada kunjungan hari ini</p>' : kunjungan.map(k => {
+                const patient = store.getPatient(k.patient_id);
+                const selesai = k.status === 'selesai';
+                const statusColors = { menunggu: 'bg-amber-100 text-amber-700', selesai: 'bg-green-100 text-green-700', terjadwal: 'bg-blue-100 text-blue-700' };
+                const statusLabels = { menunggu: 'Menunggu', selesai: 'Selesai', terjadwal: 'Terjadwal' };
+                const waToday = k.time_slot && !selesai ? waButton(patient?.phone, waHariIniMsg(patient?.full_name, k.time_slot, k.queue_number), 'WA', { patientId: k.patient_id }) : '';
+                return `<div class="p-4 hover:bg-gray-50 transition flex items-center justify-between gap-2">
+                  <a href="#/doctor/emr/${k.patient_id}" class="flex items-center gap-3 min-w-0">
+                    <div class="w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold text-white shrink-0" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">${k.queue_number || '-'}</div>
+                    <div class="min-w-0"><p class="font-medium text-gray-800 text-sm truncate">${escHtml(patient?.full_name || 'Pasien')}</p><p class="text-xs text-gray-500 truncate">${escHtml([k.time_slot, k.notes].filter(Boolean).join(' — '))}</p></div>
+                  </a>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <span class="px-2 py-1 rounded-full text-xs font-medium ${statusColors[k.status]}">${statusLabels[k.status]}</span>
                     ${waToday}
-                    ${apt.status === 'waiting' ? `<a href="#/doctor/emr/${apt.patient_id}/new" class="px-3 py-1.5 rounded-lg text-xs font-medium text-white" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">Mulai</a>` : ''}
+                    ${selesai ? '' : `<a href="#/doctor/emr/${k.patient_id}/new" class="px-3 py-1.5 rounded-lg text-xs font-medium text-white" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">Mulai</a>`}
                   </div>
                 </div>`;
               }).join('')}
@@ -3564,68 +3571,43 @@ export function doctorCrm() {
 // atau belum ditentukan dokternya), tinggal diklik untuk langsung membuka
 // "Kunjungan Baru" dengan jenis kunjungan & TTV-nya sudah terisi.
 // ===========================================================================
-// Digabung dari DUA sumber -- kedatangan yang didaftarkan admin (BPJS/Umum +
-// TTV, sudah disaring: belum ditangani, untuk dokter ini atau belum
-// ditentukan) DAN jadwal appointment/booking hari ini (yang sama dengan
-// "Antrean Pasien Hari Ini" di dashboard, sudah disaring: bukan yang selesai).
-// Satu pasien bisa muncul di kedua sumber (didaftarkan admin DAN sudah punya
-// jadwal) -- digabung jadi SATU baris, bukan dua baris untuk orang yang sama.
-// Dipisah jadi fungsi murni (bukan ditulis langsung di dalam x-data) supaya
-// bisa diuji sungguhan, bukan cuma dicocokkan lewat regex.
-export function mergeKunjunganHariIni(daftarCheckin, appts) {
-  const map = new Map();
-  (daftarCheckin || []).forEach(c => map.set(c.patient_id, {
-    patient_id: c.patient_id, payment_type: c.payment_type, td: c.td, nadi: c.nadi, suhu: c.suhu,
-    notes: c.notes || '', time_slot: '', queue_number: '', sortKey: '1' + (c.created_at || ''),
-  }));
-  (appts || []).forEach(a => {
-    const ada = map.get(a.patient_id);
-    if (ada) { ada.time_slot = a.time_slot; ada.queue_number = a.queue_number; ada.sortKey = '0' + a.time_slot; if (!ada.notes) ada.notes = a.notes; }
-    else map.set(a.patient_id, { patient_id: a.patient_id, payment_type: '', td: '', nadi: '', suhu: '', notes: a.notes || '', time_slot: a.time_slot, queue_number: a.queue_number, sortKey: '0' + a.time_slot });
-  });
-  // Yang punya jadwal jam tertentu tampil dulu berurutan sesuai jamnya; yang
-  // cuma kedatangan tanpa jadwal menyusul di bawahnya sesuai urutan
-  // didaftarkan.
-  return Array.from(map.values()).sort((x, y) => x.sortKey.localeCompare(y.sortKey));
-}
-
+// Pasien yang sudah selesai diperiksa hari ini tetap tampil di bawahnya
+// (penggabungannya: mergeKunjunganHariIni di js/store.js).
 export function doctorKunjunganHariIni() {
   const doc = getDoctor();
-  window.__kunjunganAppts = store.getAppointmentsByDoctor(doc?.id, todayLocal())
-    .filter(a => a.status !== 'completed')
-    .map(a => ({ patient_id: a.patient_id, time_slot: a.time_slot || '', queue_number: a.queue_number || '', notes: a.notes || '' }));
   return `
-  <div x-data="{ sideOpen: window.innerWidth > 1024, loading: true, checkins: [],
+  <div x-data="{ sideOpen: window.innerWidth > 1024, loading: true, gagal: false, daftar: [],
     async load() {
       this.loading = true;
-      try {
-        const semua = await window.__store.getCheckinsToday();
-        const daftarCheckin = semua.filter(c => !c.medical_record_id && (!c.doctor_id || c.doctor_id === '${doc?.id || ''}'));
-        const appts = window.__kunjunganAppts || [];
-        this.checkins = window.__mergeKunjunganHariIni(daftarCheckin, appts);
-      } catch (e) { this.checkins = []; }
+      try { this.gagal = !(await window.__store.muatKunjunganHariIni()); } catch (e) { this.gagal = true; }
+      this.daftar = window.__store.kunjunganHariIni({ doctorId: '${doc?.id || ''}' });
       this.loading = false;
     },
-    mulai(patientId) { window.location.hash = '#/doctor/emr/' + patientId + '/new'; }
+    jumlah(s) { return this.daftar.filter(k => k.status === s).length; },
+    jam(t) { const d = new Date(t); return t && !isNaN(d) ? String(d.getHours()).padStart(2, '0') + '.' + String(d.getMinutes()).padStart(2, '0') : ''; },
+    buka(k) { window.location.hash = '#/doctor/emr/' + k.patient_id + (k.status === 'selesai' ? '' : '/new'); }
   }" x-init="load()" class="min-h-screen bg-wash">
     ${doctorSidebar('kunjungan')}
     <div class="transition-all duration-300" :class="sideOpen ? 'lg:ml-64' : 'ml-0'">
       ${doctorHeader(doc)}
       <main class="p-4 lg:p-6 max-w-4xl mx-auto">
         <h2 class="text-xl font-bold text-gray-800">Kunjungan Hari Ini</h2>
-        <p class="text-[12.5px] text-muted leading-relaxed">Semua pasien yang perlu Anda temui hari ini — yang didaftarkan admin (BPJS/Umum) maupun yang sudah punya jadwal appointment. Klik untuk langsung memeriksa.</p>
+        <p class="text-[12.5px] text-muted leading-relaxed">Semua pasien Anda hari ini: yang didaftarkan admin, yang punya jadwal, dan yang sudah diperiksa. Klik yang belum diperiksa untuk mulai memeriksa, atau yang sudah selesai untuk membuka rekam medisnya.</p>
+        <p x-show="!loading && daftar.length" x-cloak class="mt-2 text-[12.5px] font-semibold text-ink" x-text="daftar.length + ' pasien · ' + jumlah('menunggu') + ' menunggu · ' + jumlah('terjadwal') + ' terjadwal · ' + jumlah('selesai') + ' selesai'"></p>
+        <div x-show="gagal && !loading" x-cloak class="mt-3 p-3 rounded-xl bg-red-50 text-red-700 text-[12.5px] flex items-center justify-between gap-3"><span>Sebagian data gagal dimuat, jadi daftar ini mungkin belum lengkap.</span><button type="button" @click="load()" class="font-semibold underline shrink-0">Coba lagi</button></div>
 
         <div class="mt-4 bg-white rounded-2xl border border-slate-100 divide-y divide-slate-100 overflow-hidden">
           <template x-if="loading"><p class="p-6 text-center text-slate-400 text-sm">Memuat&hellip;</p></template>
-          <template x-if="!loading && checkins.length === 0"><p class="p-6 text-center text-slate-400 text-sm">Tidak ada pasien menunggu saat ini.</p></template>
-          <template x-for="c in checkins" :key="c.patient_id">
-            <button type="button" @click="mulai(c.patient_id)" class="w-full text-left p-4 flex items-center gap-3 hover:bg-slate-50 transition">
+          <template x-if="!loading && !gagal && daftar.length === 0"><p class="p-6 text-center text-slate-400 text-sm">Belum ada kunjungan hari ini.</p></template>
+          <template x-for="c in (loading ? [] : daftar)" :key="c.patient_id">
+            <button type="button" @click="buka(c)" class="w-full text-left p-4 flex items-center gap-3 hover:bg-slate-50 transition">
               <span x-show="c.time_slot" x-cloak class="w-9 h-9 rounded-full flex items-center justify-center text-[11px] font-bold text-white shrink-0" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)" x-text="c.queue_number || c.time_slot"></span>
               <span x-show="c.payment_type" x-cloak class="px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0" :class="c.payment_type === 'bpjs' ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-700'" x-text="c.payment_type === 'bpjs' ? 'BPJS' : 'UMUM'"></span>
               <span class="flex-1 min-w-0">
                 <span class="block text-[13.5px] font-semibold text-ink" x-text="(window.__store.getPatient(c.patient_id) || {}).full_name || 'Pasien'"></span>
-                <span class="block text-[11px] text-slate-400" x-text="[c.time_slot ? 'Jadwal ' + c.time_slot : '', c.td ? 'TD ' + c.td : '', c.nadi ? 'Nadi ' + c.nadi : '', c.suhu ? 'Suhu ' + c.suhu : '', c.notes || ''].filter(Boolean).join(' · ')" x-show="c.time_slot || c.td || c.nadi || c.suhu || c.notes" x-cloak></span>
+                <span class="block text-[11px] text-slate-400" x-text="[c.time_slot ? 'Jadwal ' + c.time_slot : '', c.jam ? 'Diperiksa ' + jam(c.jam) : '', c.td ? 'TD ' + c.td : '', c.nadi ? 'Nadi ' + c.nadi : '', c.suhu ? 'Suhu ' + c.suhu : '', c.notes || ''].filter(Boolean).join(' · ')"></span>
               </span>
+              <span class="px-2 py-0.5 rounded-full text-[10.5px] font-bold shrink-0" :class="{ selesai: 'bg-green-50 text-green-700', menunggu: 'bg-amber-50 text-amber-800', terjadwal: 'bg-blue-50 text-blue-700' }[c.status]" x-text="{ selesai: 'Selesai', menunggu: 'Menunggu', terjadwal: 'Terjadwal' }[c.status]"></span>
               <span class="ms text-[20px] text-slate-300">chevron_right</span>
             </button>
           </template>

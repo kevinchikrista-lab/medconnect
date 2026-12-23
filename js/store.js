@@ -99,6 +99,61 @@ function sanitizeDates(record, keys) {
   return out;
 }
 
+// ---- Kunjungan Hari Ini --------------------------------------------------
+// Digabung dari TIGA sumber: kedatangan yang didaftarkan admin, jadwal
+// appointment, dan rekam medis hari ini. Rekam medis wajib ikut: dokter sering
+// langsung membuat Kunjungan Baru tanpa pendaftaran maupun jadwal, dan tanpa
+// sumber itu daftarnya kosong padahal pasiennya sudah banyak.
+//
+// Satu pasien = satu baris, dengan status:
+//   menunggu  -- sudah datang, belum diperiksa
+//   terjadwal -- punya jadwal hari ini, belum tercatat datang
+//   selesai   -- sudah punya rekam medis hari ini
+// Kedatangan kedua untuk pasien yang sama menjadi baris tersendiri di
+// `lainnya`, supaya admin tetap bisa menyunting atau membatalkannya.
+export function mergeKunjunganHariIni(checkins, appts, records) {
+  const map = new Map();
+  const baris = (id) => {
+    if (!map.has(id)) map.set(id, { patient_id: id, doctor_id: '', payment_type: '', td: '', nadi: '', suhu: '', notes: '', time_slot: '', queue_number: '', jam: '', status: '', checkin: null, lainnya: [], urut: '' });
+    return map.get(id);
+  };
+  const lama = (a, b) => (a.created_at || '').localeCompare(b.created_at || '');
+  (records || []).slice().sort(lama).forEach(r => {
+    const k = baris(r.patient_id);
+    k.status = 'selesai'; k.jam = r.created_at || ''; k.doctor_id = r.doctor_id || ''; k.payment_type = r.payment_type || k.payment_type;
+  });
+  // Yang belum ditangani diurutkan terakhir, jadi dialah yang mewakili baris.
+  (checkins || []).slice().sort((a, b) => (a.medical_record_id ? 0 : 1) - (b.medical_record_id ? 0 : 1) || lama(a, b)).forEach(c => {
+    const k = baris(c.patient_id);
+    if (k.checkin) k.lainnya.push(k.checkin);
+    k.checkin = c;
+    // Kedatangan yang didaftarkan SEBELUM rekam medisnya dibuat dianggap sudah
+    // ditangani walau penandanya gagal tersimpan; yang sesudahnya berarti
+    // pasiennya datang lagi.
+    const ditangani = c.medical_record_id || (k.jam && Date.parse(c.created_at) <= Date.parse(k.jam));
+    k.status = ditangani ? 'selesai' : 'menunggu';
+    k.payment_type = c.payment_type || k.payment_type;
+    if (!ditangani || !k.doctor_id) k.doctor_id = c.doctor_id || '';
+    k.td = c.td || ''; k.nadi = c.nadi || ''; k.suhu = c.suhu || ''; k.notes = c.notes || '';
+    k.urut = '1' + (c.created_at || '');
+  });
+  (appts || []).filter(a => !['cancelled', 'canceled'].includes(a.status))
+    .slice().sort((a, b) => (b.time_slot || '').localeCompare(a.time_slot || '')).forEach(a => {
+      const k = baris(a.patient_id);
+      k.time_slot = a.time_slot || ''; k.queue_number = a.queue_number || '';
+      k.notes = k.notes || a.notes || ''; k.doctor_id = k.doctor_id || a.doctor_id || '';
+      k.urut = '0' + k.time_slot;
+      if (!k.status || k.status === 'terjadwal') k.status = a.status === 'completed' ? 'selesai' : a.status === 'waiting' ? 'menunggu' : 'terjadwal';
+    });
+  // Yang belum diperiksa di atas (berjadwal dulu sesuai jamnya, lalu sesuai
+  // urutan datang); yang selesai di bawah, terbaru dulu.
+  return Array.from(map.values()).sort((x, y) => {
+    const sx = x.status === 'selesai', sy = y.status === 'selesai';
+    if (sx !== sy) return sx ? 1 : -1;
+    return sx ? y.jam.localeCompare(x.jam) : x.urut.localeCompare(y.urut);
+  });
+}
+
 // ---- Pola jadwal vaksin berseri (semi otomatis) ---------------------------
 // "bulan" = jarak tiap dosis dari DOSIS PERTAMA, dalam bulan. Dipakai untuk
 // MENGISI tanggal dosis berikutnya secara otomatis; petugas tetap bisa
@@ -1823,17 +1878,50 @@ class Store {
   }
 
   async getCheckinsToday() {
-    if (!CONFIG.DEMO_MODE) {
-      try {
-        const rows = await supabase.select('patient_checkins', { eq: { visit_date: todayLocal() }, order: 'created_at.desc' });
-        if (rows && !rows.error) {
-          const lain = (this.data.patient_checkins || []).filter(c => c.visit_date !== todayLocal());
-          this.data.patient_checkins = [...rows, ...lain];
-          this._save();
-        }
-      } catch (e) { console.warn('Gagal memuat kedatangan hari ini:', e); }
-    }
+    await this._muatHariIni('patient_checkins', 'visit_date');
     return (this.data.patient_checkins || []).filter(c => c.visit_date === todayLocal());
+  }
+
+  // Ambil ulang baris bertanggal HARI INI dari server ke cache lokal. Kalau
+  // gagal, cache lama dibiarkan dan kegagalannya dikembalikan -- 'gagal
+  // dimuat' tidak boleh terlihat sama dengan 'tidak ada pasien'.
+  async _muatHariIni(tabel, kolom) {
+    if (CONFIG.DEMO_MODE) return null;
+    const hariIni = todayLocal();
+    const r = await supabase.selectStrict(tabel, { [kolom]: hariIni });
+    if (r.error) { console.warn(`Gagal memuat ${tabel} hari ini:`, r.error); return r.error; }
+    // Baris 'id_...' belum sampai ke server, jadi tidak boleh ikut terhapus.
+    const lain = (this.data[tabel] || []).filter(x => x[kolom] !== hariIni || String(x.id).startsWith('id_'));
+    this.data[tabel] = [...r.rows, ...lain];
+    this._save();
+    return null;
+  }
+
+  // Segarkan ketiga sumber "Kunjungan Hari Ini". Mengembalikan true kalau
+  // semuanya berhasil dimuat.
+  async muatKunjunganHariIni() {
+    const galat = await Promise.all([
+      this._muatHariIni('patient_checkins', 'visit_date'),
+      this._muatHariIni('medical_records', 'visit_date'),
+      this._muatHariIni('appointments', 'date'),
+    ]);
+    // Aplikasi yang baru dibuka belum tentu selesai memuat data pasien; tanpa
+    // menunggunya, barisnya tampil tanpa nama.
+    if (this.muatAwal && this.kunjunganHariIni().some(k => !this.getPatient(k.patient_id))) await this.muatAwal;
+    return galat.every(g => !g);
+  }
+
+  // Semua pasien yang berkunjung hari ini, dari cache lokal. Dengan doctorId:
+  // hanya pasien dokter itu, ditambah kedatangan yang belum ditentukan
+  // dokternya dan belum ditangani.
+  kunjunganHariIni({ doctorId } = {}) {
+    const hariIni = todayLocal();
+    const milik = x => !doctorId || x.doctor_id === doctorId;
+    return mergeKunjunganHariIni(
+      (this.data.patient_checkins || []).filter(c => c.visit_date === hariIni && (milik(c) || (!c.doctor_id && !c.medical_record_id))),
+      (this.data.appointments || []).filter(a => a.date === hariIni && milik(a)),
+      (this.data.medical_records || []).filter(r => r.visit_date === hariIni && milik(r)),
+    );
   }
 
   // Dipakai createRecord: kedatangan pasien ini HARI INI yang belum
