@@ -1069,6 +1069,7 @@ class Store {
       this.loadVaxPlanReminders().catch(() => {});
       this.loadCustomIcd().catch(() => {});
       this.loadPatientAddresses().catch(() => {});
+      this.loadRxDrafts().catch(() => {});
       try {
         const me = JSON.parse(sessionStorage.getItem('medconnect_user') || 'null');
         // Penerima berbagi juga perlu memuatnya — RLS di server yang menyaring
@@ -3457,6 +3458,66 @@ class Store {
     return (this.data.prescriptions || [])
       .filter(rx => rx.drafted_by_pharmacy === pharmacyId)
       .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  }
+
+  // ---- Draf e-resep: obat yang ditulis tetapi belum dikirim --------------
+  // Bukan resep: apotek dan pasien tidak boleh melihatnya, jadi disimpan di
+  // tabel sendiri (supabase-resep-draf.sql). Yang belum sampai ke server
+  // bertanda `lokal` dan hanya ada di perangkat ini.
+  getRxDraft(recordId) {
+    const d = (this.data.prescription_drafts || []).find(x => x.record_id === recordId);
+    if (!d || !Array.isArray(d.items) || !d.items.length) return null;
+    // Resep yang dikirim sesudah draf ini ditulis menggantikannya, sekalipun
+    // penghapusan drafnya tidak sampai ke server.
+    const sudahDikirim = this.getPrescriptionsByRecord(recordId)
+      .some(rx => rx.status !== 'cancelled' && new Date(rx.created_at) > new Date(d.updated_at));
+    return sudahDikirim ? null : d;
+  }
+
+  getRxDraftsByDoctor(doctorId) {
+    return (this.data.prescription_drafts || [])
+      .map(d => ({ draf: this.getRxDraft(d.record_id), record: this.data.medical_records.find(r => r.id === d.record_id) }))
+      .filter(x => x.draf && x.record && x.record.doctor_id === doctorId);
+  }
+
+  // Menjawab true bila daftarnya berubah, supaya layar tahu perlu digambar ulang.
+  async loadRxDrafts() {
+    if (CONFIG.DEMO_MODE) return false;
+    const r = await supabase.selectStrict('prescription_drafts', {});
+    if (r.error) return false;
+    const lama = this.data.prescription_drafts || [];
+    const susulan = lama.filter(d => d.lokal && !r.rows.some(b => b.record_id === d.record_id && new Date(b.updated_at) > new Date(d.updated_at)));
+    this.data.prescription_drafts = r.rows.filter(b => !susulan.some(d => d.record_id === b.record_id)).concat(susulan);
+    this._save();
+    for (const d of susulan) if (this.getRxDraft(d.record_id)) await this.saveRxDraft(d.record_id, d);
+    const sidik = daftar => daftar.map(d => d.record_id + d.updated_at + !!d.lokal).sort().join();
+    return sidik(lama) !== sidik(this.data.prescription_drafts);
+  }
+
+  async saveRxDraft(recordId, { items, notes }) {
+    if (!items || !items.length) { await this.deleteRxDraft(recordId); return { success: true }; }
+    const isi = { items: JSON.parse(JSON.stringify(items)), notes: notes || '', updated_at: new Date().toISOString() };
+    const draf = { id: generateId(), record_id: recordId, ...isi, lokal: !CONFIG.DEMO_MODE };
+    this.data.prescription_drafts = (this.data.prescription_drafts || []).filter(d => d.record_id !== recordId).concat(draf);
+    this._save();
+    if (CONFIG.DEMO_MODE) return { success: true };
+    if (String(recordId).startsWith('id_')) return { success: true, lokal: true };
+    const ada = await supabase.selectStrict('prescription_drafts', { record_id: recordId });
+    const r = ada.error ? ada : ada.rows[0]
+      ? await supabase.update('prescription_drafts', ada.rows[0].id, isi)
+      : await supabase.insert('prescription_drafts', { record_id: recordId, ...isi });
+    if (r.error || !r.id) return { success: true, lokal: true };
+    Object.assign(draf, { id: r.id, updated_at: r.updated_at || isi.updated_at, lokal: false });
+    this._save();
+    return { success: true };
+  }
+
+  async deleteRxDraft(recordId) {
+    const ada = (this.data.prescription_drafts || []).some(d => d.record_id === recordId);
+    if (!ada) return;
+    this.data.prescription_drafts = this.data.prescription_drafts.filter(d => d.record_id !== recordId);
+    this._save();
+    if (!CONFIG.DEMO_MODE && !String(recordId).startsWith('id_')) await supabase.deleteWhere('prescription_drafts', { record_id: recordId });
   }
 
   async createPrescription(rx, items) {
