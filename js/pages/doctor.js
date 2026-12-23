@@ -7,6 +7,7 @@ import { chatListPage, chatThreadPage } from './chat.js';
 import { waButton, waHref, waKontrolMsg, waVaksinMsg, waSentBadge, apptResponseBadge, waSapaMsg, waHariIniMsg, waMsgB64 } from '../wa.js';
 import { crmSetup, crmXData, crmBody } from './crm.js';
 import { calendarTasksSetup, calendarTasksXData, calendarTasksBlock } from './tasks.js';
+import { jadwalXData, jadwalBody } from './jadwal.js';
 import { vaxAnakXData, vaxAnakBody } from './vaksin.js';
 import { saranPasienDropdown } from '../saran-pasien.js';
 import { kolomTanggalLahir } from '../usia.js';
@@ -3081,6 +3082,21 @@ export function doctorSKDApproval() {
 // Kartu vaksin anak dari sisi dokter. Isinya sama persis dengan yang dilihat
 // admin — dirakit dari potongan yang sama di js/pages/vaksin.js, supaya
 // keduanya tidak pelan-pelan menjadi dua perilaku yang berbeda.
+// Jadwal sebulan ke depan milik dokter ini — lihat js/pages/jadwal.js.
+export function doctorJadwal() {
+  const doc = getDoctor();
+  return `
+  <div x-data="{ sideOpen: window.innerWidth > 1024, ${jadwalXData((doc && doc.id) || '')} }" class="min-h-screen bg-wash">
+    ${doctorSidebar('jadwal')}
+    <div class="transition-all duration-300" :class="sideOpen ? 'lg:ml-[236px]' : 'ml-0'">
+      ${doctorHeader(doc)}
+      <main class="p-4 lg:p-6 max-w-7xl mx-auto pb-24 lg:pb-6">
+        ${jadwalBody('doctor')}
+      </main>
+    </div>
+  </div>`;
+}
+
 export function doctorVaksin() {
   const doc = getDoctor();
   return `
@@ -3525,6 +3541,7 @@ function doctorSidebar(active) {
     { id: 'chat', label: 'Pesan', icon: 'forum', href: '#/doctor/chat', badge: unreadChat },
     { id: 'homecare', label: 'BMHP & Jasa', icon: 'home_health', href: '#/doctor/homecare/history' },
     { id: 'calendar', label: 'Kalender', icon: 'calendar_month', href: '#/doctor/calendar' },
+    { id: 'jadwal', label: 'Jadwal 1 Bulan', icon: 'event_upcoming', href: '#/doctor/jadwal' },
     // Pemegang panel (Super Admin & pemilik klinik) mendapat panel penuh di
     // sini juga, supaya bisa membuat & mendelegasikan tugas tanpa harus pindah
     // dulu ke tampilan SuperAdmin. Dokter lain hanya melihat tugasnya sendiri.
