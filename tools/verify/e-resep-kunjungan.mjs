@@ -12,7 +12,7 @@ const { store } = await import('../../js/store.js');
 window.__store = store;
 sessionStorage.setItem('medconnect_user', JSON.stringify({ id: 'u_doc1', role: 'doctor' }));
 await import('../../js/rekam-suara.js');
-const { doctorEMRNew, doctorPrescriptionNew } = await import('../../js/pages/doctor.js');
+const { doctorEMRNew, doctorEMREdit, doctorPrescriptionNew, doctorPrescriptionEdit } = await import('../../js/pages/doctor.js');
 const { ambilDrafResep } = await import('../../js/foto-resep.js');
 
 let fails = 0;
@@ -54,6 +54,31 @@ ok('Kirim Lagi: tertaut ke rekam medis yang sama, tanpa rekam medis kedua', juml
 
 Object.assign(rx, { record_id: null, doctor_id: store.getDoctorByUserId('u_doc1').id });
 ok('melunasi resep yang sudah ada: isian resep kedua tidak ditawarkan', !buka({ debtKind: 'rx', debtId: rx.id }).html.includes('data-e-resep'));
+
+// Edit Rekam Medis
+const sunting = id => { const html = doctorEMREdit({ recordId: id }); return { html, f: xdata(html)(window, t => { tanya.push(t); return jawab; }) }; };
+const simpanEdit = async (f, tujuan) => { f.saveEdit(tujuan); for (let i = 0; i < 40 && !f.saved; i++) await new Promise(r => setTimeout(r, 50)); };
+const { id: rmId } = await store.createRecord({ patient_id: 'p_1', doctor_id: rx.doctor_id, anamnesis: 'Pilek', diagnosis: 'J00 - Nasofaringitis', location: 'Klinik Utama Prima' });
+let e = sunting(rmId);
+ok('Edit Rekam Medis punya isian e-resep dan Foto Resep', e.html.includes('data-e-resep') && e.html.includes('Foto Resep') && e.f.rxBuka);
+b = jumlahRx();
+await simpanEdit(e.f);
+ok('disimpan tanpa obat: tidak ada resep', jumlahRx() === b);
+e = sunting(rmId); e.f.items = [obat('Cetirizine')];
+await simpanEdit(e.f);
+ok('disimpan dengan obat: satu resep, tertaut ke kunjungan itu', jumlahRx() === b + 1 && e.f.rxTerkirim.record_id === rmId);
+e = sunting(rmId);
+ok('kunjungan yang sudah beresep: isiannya tertutup, resepnya terlihat', !e.f.rxBuka && e.html.includes('data-resep-ada') && e.html.includes('Cetirizine') && e.html.includes('Ubah Resep'));
+e.f.items = [obat('Sisa')]; e.f.form.anamnesis = 'Pilek 2 hari';
+await simpanEdit(e.f);
+ok('disimpan ulang: resep tidak terkirim lagi, rekam medisnya berubah', jumlahRx() === b + 1 && store.data.medical_records.find(r => r.id === rmId).anamnesis === 'Pilek 2 hari');
+const rxE = store.getPrescriptionsByRecord(rmId)[0];
+rxE.status = 'completed';
+ok('resep yang sudah selesai tidak bisa diubah', !sunting(rmId).html.includes('>Ubah Resep</button>'));
+rxE.status = 'cancelled';
+ok('resep yang dibatalkan: isian resep baru terbuka', sunting(rmId).f.rxBuka);
+rxE.status = 'sent';
+ok('Edit E-Resep punya Foto Resep', doctorPrescriptionEdit({ rxId: rxE.id }).includes('Foto Resep'));
 
 console.log('\n' + (fails ? `❌ ${fails} gagal` : '✅ semua lolos'));
 process.exit(fails ? 1 : 0);
