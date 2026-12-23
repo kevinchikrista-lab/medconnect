@@ -1,7 +1,7 @@
 // Isi rekam medis dari rekaman suara.
 // (1) ringkasan dituangkan ke formulir tanpa menimpa isian dokter;
 // (2) Edge Function ringkas-suara yang sungguhan, dengan Supabase & Gemini tiruan;
-// (3) halaman yang benar-benar dirender.
+// (3) pindah pasien dan izin mikrofon; (4) halaman yang benar-benar dirender.
 import { readFileSync } from 'fs';
 import { stripTypeScriptTypes } from 'module';
 function mk(){const m=new Map();return{getItem:k=>(m.has(k)?m.get(k):null),setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k),clear:()=>m.clear()};}
@@ -16,6 +16,8 @@ const { store } = await import('../../js/store.js');
 window.__store = store;
 sessionStorage.setItem('medconnect_user', JSON.stringify({ id: 'u_doc1', role: 'doctor' }));
 const { ICD10 } = await import('../../js/icd10.js');
+let pindahHalaman;
+window.addEventListener = (n, f) => { if (n === 'hashchange') pindahHalaman = f; };
 await import('../../js/rekam-suara.js');
 window.__icd10 = ICD10;
 
@@ -100,7 +102,39 @@ console.error = console_error;
 const kunciFungsi = ts.match(/SISTEM_FISIK = \[([^\]]+)\]/)[1].match(/\w+/g).filter(k => k !== 'lain_lain');
 ok('daftar pemeriksaan fisik sama dengan config.js', kunciFungsi.join() === CONFIG.PHYSICAL_EXAM_SYSTEMS.map(s => s.key).join());
 
-console.log('\n=== (3) HALAMAN ===');
+console.log('\n=== (3) PINDAH PASIEN ===');
+// Alpine memasang halaman baru sebelum pendengar hashchange modul ini jalan.
+let trek = 0;
+Object.defineProperty(global, 'navigator', { configurable: true, value: { mediaDevices: { getUserMedia: async () => {
+  trek++; const t = { stop() { trek--; } };
+  return { getTracks: () => [t], getAudioTracks: () => [t] };
+} } } });
+global.MediaRecorder = window.MediaRecorder = class {
+  static isTypeSupported() { return true; }
+  constructor() { this.state = 'inactive'; this.mimeType = 'audio/webm'; }
+  start() { this.state = 'recording'; } stop() { this.state = 'inactive'; setTimeout(() => this.onstop && this.onstop()); }
+};
+global.location = window.location;
+const layar = {}, buka = p => { location.hash = '#/doctor/emr/' + p + '/new'; window.__suara.pasang(p, s => { layar[p] = s; }, () => {}); pindahHalaman(); };
+const jeda = () => new Promise(s => setTimeout(s, 20));
+buka('p_1'); await window.__suara.mulai('p_1');
+ok('pasien pertama merekam', layar.p_1.status === 'merekam' && trek === 1);
+buka('p_2'); await jeda();
+ok('mikrofon mati begitu pindah pasien', trek === 0);
+ok('rekaman pasien pertama tidak tampil di pasien kedua', layar.p_2.status === 'siap' && layar.p_2.adaLain);
+await window.__suara.mulai('p_2');
+ok('pasien kedua juga merekam DAN tampil di layarnya', layar.p_2.status === 'merekam' && trek === 1);
+location.hash = '#/doctor'; pindahHalaman(); await jeda();
+ok('mikrofon mati di halaman tanpa kartu rekam', trek === 0);
+window.__suara.buang();
+let jawabIzin;
+navigator.mediaDevices.getUserMedia = () => new Promise((_, tolak) => { jawabIzin = tolak; });
+buka('p_3'); const tunggu = window.__suara.mulai('p_3');
+ok('menunggu izin mikrofon terlihat di layar', layar.p_3.status === 'izin');
+jawabIzin(Object.assign(new Error(), { name: 'NotAllowedError' })); await tunggu;
+ok('izin ditolak: ada pesannya dan bisa dicoba lagi', layar.p_3.status === 'siap' && /belum diizinkan/.test(layar.p_3.galat));
+
+console.log('\n=== (4) HALAMAN ===');
 const { doctorEMRNew } = await import('../../js/pages/doctor.js');
 const html = doctorEMRNew({ patientId: 'p_2' });
 ok('kartu rekam ada dan terpasang saat halaman dibuka', html.includes('data-rekam-suara') && /x-init="[^"]*pasangSuara\(\)/.test(html));
