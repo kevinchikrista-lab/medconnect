@@ -2,7 +2,7 @@ import { store } from '../store.js';
 import { CONFIG } from '../config.js';
 import { supabase } from '../supabase.js';
 import { homeCareNewPage, homeCareHistoryPage } from './homecare.js';
-import { waHref, waKontrolMsg, waButton, waSapaMsg, waMsgB64 } from '../wa.js';
+import { waHref, waKontrolMsg, waVaksinMsg, waButton, waSapaMsg, waMsgB64 } from '../wa.js';
 import { crmSetup, crmXData, crmBody } from './crm.js';
 import { stockXData, stockBody } from './stock.js';
 import { tasksSetup, tasksXData, tasksBody, calendarTasksSetup, calendarTasksXData, calendarTasksBlock } from './tasks.js';
@@ -948,6 +948,46 @@ export function adminConsultationDetail(params) {
   </div>`;
 }
 
+// Kartu Kalender Klinik. Dipakai dua kali: untuk janji temu/kontrol biasa dan
+// untuk dosis vaksin berikutnya, yang tampil di bagiannya sendiri.
+function kartuJanji(daftar) {
+  return `<template x-for="apt in ${daftar}" :key="apt.id">
+                <div class="p-3 rounded-lg bg-gray-50 border border-gray-100">
+                  <div class="flex items-center gap-3">
+                    <span class="text-lg" x-text="typeIcons[apt.type] || '📋'"></span>
+                    <div class="flex-1">
+                      <p class="text-sm font-medium text-gray-800"><span x-text="apt.time_slot"></span> — <span x-text="apt.patient_name"></span></p>
+                      <p class="text-xs text-gray-500" x-text="apt.doctor_name + (apt.notes ? ' · ' + apt.notes : '')"></p>
+                    </div>
+                    <span class="px-2 py-0.5 rounded-full text-xs font-medium" :class="statusColors[apt.status] || 'bg-gray-100 text-gray-600'" x-text="statusLabels[apt.status] || apt.status"></span>
+                  </div>
+                  <div class="mt-1.5">
+                    <span x-show="apt.patient_response==='confirmed'" x-cloak class="text-[11px] font-medium text-green-600">🟢 Hadir dikonfirmasi pasien</span>
+                    <span x-show="apt.patient_response==='reschedule'" x-cloak class="text-[11px] font-medium text-amber-600" x-text="'🟡 Pasien minta ganti hari'+(apt.proposed_date ? ': '+new Date(apt.proposed_date).toLocaleDateString('id-ID',{day:'numeric',month:'short'})+(apt.proposed_time ? ' '+apt.proposed_time : '') : '')"></span>
+                    <span x-show="!apt.patient_response" class="text-[11px] text-gray-400">⚪ Belum dikonfirmasi</span>
+                    <button x-show="apt.patient_response==='reschedule' && apt.proposed_date" x-cloak @click="if(confirm('Geser jadwal '+apt.patient_name+' ke '+new Date(apt.proposed_date).toLocaleDateString('id-ID')+(apt.proposed_time?' '+apt.proposed_time:'')+'?')){ window.__store.approveReschedule(apt.id); window.__showToast&&window.__showToast('Jadwal digeser', apt.patient_name+' → '+new Date(apt.proposed_date).toLocaleDateString('id-ID')); apt.date=apt.proposed_date; apt.time_slot=apt.proposed_time||apt.time_slot; apt.patient_response='confirmed'; apt.proposed_date=null; apt.proposed_time=null }" class="ml-2 px-2 py-0.5 rounded text-[11px] font-semibold text-white bg-amber-500 hover:bg-amber-600 transition">✔ Setujui & geser</button>
+                  </div>
+                  <div class="mt-2 flex items-center gap-2 flex-wrap" x-show="apt.wa"><a :href="apt.wa" target="_blank" rel="noopener" @click="window.__logWaReminder('appointments', apt.id); apt.wa_reminder_count=(apt.wa_reminder_count||0)+1" class="inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold text-white bg-[#25D366] hover:brightness-95 transition"><svg viewBox="0 0 24 24" fill="currentColor" class="w-3.5 h-3.5"><path d="M12 2a9.9 9.9 0 00-8.5 15L2.2 21.7l4.8-1.3A9.9 9.9 0 1012 2zm0 18.1a8.2 8.2 0 01-4.2-1.1l-.3-.2-2.9.8.8-2.8-.2-.3A8.2 8.2 0 1112 20.1zm4.6-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1-.2.2-.6.8-.8 1-.1.1-.3.2-.5.1-.7-.3-1.4-.6-2-1.4-.5-.6-.8-1.2-.9-1.4-.1-.2 0-.4.1-.5l.4-.4c.1-.1.1-.3.2-.4 0-.1 0-.3 0-.4l-.8-1.9c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.4 0-.7.3-.2.2-.9.9-.9 2.1s.9 2.5 1 2.6c.1.2 1.8 2.7 4.3 3.8.6.3 1.1.4 1.5.5.6.2 1.1.2 1.6.1.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.1-1.2 0-.1-.2-.2-.4-.3z"/></svg>Ingatkan via WA</a><button x-show="!apt.wa && apt.patient_id" @click.stop="window.__waAddPhone(apt.patient_id, apt.wa_msg, 'appointments', apt.id)" class="inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold text-white bg-[#25D366]/70 hover:bg-[#25D366] transition"><svg viewBox="0 0 24 24" fill="currentColor" class="w-3.5 h-3.5"><path d="M12 2a9.9 9.9 0 00-8.5 15L2.2 21.7l4.8-1.3A9.9 9.9 0 1012 2z"/></svg>Isi No. HP &amp; WA</button><span x-show="apt.wa_reminder_count" x-cloak class="text-[11px] text-gray-400" x-text="'📤 '+apt.wa_reminder_count+'x'"></span></div>
+                </div>
+              </template>`;
+}
+
+function kartuFollowUp(daftar, vaksin) {
+  return `<template x-for="f in ${daftar}" :key="f.id">
+                <div class="p-3 rounded-lg ${vaksin ? 'bg-fuchsia-50/50 border border-fuchsia-100' : 'bg-orange-50/50 border border-orange-100'}">
+                  <div class="flex items-center gap-3">
+                    <span class="text-lg">${vaksin ? '💉' : '🔄'}</span>
+                    <div class="flex-1">
+                      <p class="text-sm font-medium text-gray-800" x-text="f.patient_name"></p>
+                      <p class="text-xs text-gray-500" x-text="f.doctor_name + ' · ' + (f.follow_up_notes || f.diagnosis || 'Kontrol ulang')"></p>
+                    </div>
+                    <span class="px-2 py-0.5 rounded-full text-xs font-medium ${vaksin ? 'bg-fuchsia-100 text-fuchsia-700' : 'bg-orange-100 text-orange-700'}">${vaksin ? 'Vaksin' : 'Follow Up'}</span>
+                  </div>
+                  <div class="mt-2 flex items-center gap-2 flex-wrap" x-show="f.wa"><a :href="f.wa" target="_blank" rel="noopener" @click="window.__logWaReminder('medical_records', f.id); f.wa_reminder_count=(f.wa_reminder_count||0)+1" class="inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold text-white bg-[#25D366] hover:brightness-95 transition"><svg viewBox="0 0 24 24" fill="currentColor" class="w-3.5 h-3.5"><path d="M12 2a9.9 9.9 0 00-8.5 15L2.2 21.7l4.8-1.3A9.9 9.9 0 1012 2zm0 18.1a8.2 8.2 0 01-4.2-1.1l-.3-.2-2.9.8.8-2.8-.2-.3A8.2 8.2 0 1112 20.1zm4.6-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1-.2.2-.6.8-.8 1-.1.1-.3.2-.5.1-.7-.3-1.4-.6-2-1.4-.5-.6-.8-1.2-.9-1.4-.1-.2 0-.4.1-.5l.4-.4c.1-.1.1-.3.2-.4 0-.1 0-.3 0-.4l-.8-1.9c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.4 0-.7.3-.2.2-.9.9-.9 2.1s.9 2.5 1 2.6c.1.2 1.8 2.7 4.3 3.8.6.3 1.1.4 1.5.5.6.2 1.1.2 1.6.1.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.1-1.2 0-.1-.2-.2-.4-.3z"/></svg>Ingatkan via WA</a><button x-show="!f.wa && f.patient_id" @click.stop="window.__waAddPhone(f.patient_id, f.wa_msg, 'medical_records', f.id)" class="inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold text-white bg-[#25D366]/70 hover:bg-[#25D366] transition"><svg viewBox="0 0 24 24" fill="currentColor" class="w-3.5 h-3.5"><path d="M12 2a9.9 9.9 0 00-8.5 15L2.2 21.7l4.8-1.3A9.9 9.9 0 1012 2z"/></svg>Isi No. HP &amp; WA</button><span x-show="f.wa_reminder_count" x-cloak class="text-[11px] text-gray-400" x-text="'📤 '+f.wa_reminder_count+'x'"></span></div>
+                </div>
+              </template>`;
+}
+
 export function adminCalendar(params) {
   const today = new Date();
   const todayStr = todayLocal();
@@ -976,24 +1016,35 @@ export function adminCalendar(params) {
     const doc = store.getDoctor(a.doctor_id);
     const name = p?.full_name || a.patient_name || 'N/A';
     const confirmUrl = window.location.origin + '/#/konfirmasi/' + a.id;
-    const _m = waKontrolMsg(name, formatDate(a.date) + (a.time_slot ? ' jam ' + a.time_slot : ''), a.notes, confirmUrl);
-    return { ...a, patient_name: name, doctor_name: doc?.full_name || '-', wa: waHref(p?.phone, _m), wa_msg: waMsgB64(_m) };
+    const kapan = formatDate(a.date) + (a.time_slot ? ' jam ' + a.time_slot : '');
+    const vaksin = store.isAptVaksin(a);
+    const namaVaksin = vaksin ? store.namaVaksinApt(a) : '';
+    const _m = vaksin ? waVaksinMsg(name, kapan, namaVaksin, confirmUrl) : waKontrolMsg(name, kapan, a.notes, confirmUrl);
+    return { ...a, vaksin, type: vaksin ? 'vaccination' : a.type, notes: [namaVaksin, a.notes].filter(Boolean).join(' — '), patient_name: name, doctor_name: doc?.full_name || '-', wa: waHref(p?.phone, _m), wa_msg: waMsgB64(_m) };
   });
   window.__adminCalendarAppts = apptsData;
 
-  const recordsData = store.getAllRecords().filter(r => r.follow_up_date).map(r => {
+  const recordsData = store.getAllRecords().filter(r => r.follow_up_date).filter(r => {
+    // Dosis vaksin yang sudah punya janji temu cukup tampil sekali, lewat
+    // janji temunya (di sana ada konfirmasi & geser jadwal pasien).
+    if (!store.isRmJadwalVaksin(r)) return true;
+    const tgl = String(r.follow_up_date).slice(0, 10);
+    return !apptsData.some(a => a.vaksin && a.patient_id === r.patient_id && a.doctor_id === r.doctor_id && a.date === tgl)
+      && !store._tanggalGeser(r.patient_id, r.doctor_id, r.follow_up_notes || 'Kontrol ulang', tgl, r.visit_date);
+  }).map(r => {
     const p = store.getPatient(r.patient_id);
     const doc = store.getDoctor(r.doctor_id);
     const name = p?.full_name || 'N/A';
-    const _m = waKontrolMsg(name, formatDate(r.follow_up_date), r.follow_up_notes);
-    return { id: r.id, patient_id: r.patient_id, patient_name: name, doctor_name: doc?.full_name || '-', follow_up_date: r.follow_up_date, follow_up_notes: r.follow_up_notes, diagnosis: r.diagnosis, wa_reminder_count: r.wa_reminder_count || 0, wa: waHref(p?.phone, _m), wa_msg: waMsgB64(_m) };
+    const vaksin = store.isRmJadwalVaksin(r);
+    const _m = vaksin ? waVaksinMsg(name, formatDate(r.follow_up_date), store.namaVaksinRm(r)) : waKontrolMsg(name, formatDate(r.follow_up_date), r.follow_up_notes);
+    return { id: r.id, vaksin, doctor_id: r.doctor_id, patient_id: r.patient_id, patient_name: name, doctor_name: doc?.full_name || '-', follow_up_date: r.follow_up_date, follow_up_notes: vaksin ? [store.namaVaksinRm(r), r.follow_up_notes].filter(Boolean).join(' — ') : r.follow_up_notes, diagnosis: r.diagnosis, wa_reminder_count: r.wa_reminder_count || 0, wa: waHref(p?.phone, _m), wa_msg: waMsgB64(_m) };
   });
   window.__adminCalendarFollowUps = recordsData;
 
   const visitsData = store.getAllRecords().map(r => {
     const p = store.getPatient(r.patient_id);
     const doc = store.getDoctor(r.doctor_id);
-    return { id: r.id, patient_id: r.patient_id, patient_name: p?.full_name || 'N/A', doctor_name: doc?.full_name || '-', visit_date: r.visit_date, diagnosis: r.diagnosis, visit_type: r.visit_type };
+    return { id: r.id, doctor_id: r.doctor_id, patient_id: r.patient_id, patient_name: p?.full_name || 'N/A', doctor_name: doc?.full_name || '-', visit_date: r.visit_date, diagnosis: r.diagnosis, visit_type: r.visit_type };
   });
   window.__adminCalendarVisits = visitsData;
 
@@ -1015,8 +1066,13 @@ export function adminCalendar(params) {
     get filteredAppts() { return this.doctorFilter ? this.allAppts.filter(a => a.doctor_id === this.doctorFilter) : this.allAppts; },
     get filteredFollowUps() { return this.doctorFilter ? this.allFollowUps.filter(f => f.doctor_id === this.doctorFilter) : this.allFollowUps; },
     get filteredVisits() { return this.doctorFilter ? this.allVisits.filter(v => v.doctor_id === this.doctorFilter) : this.allVisits; },
-    get selectedAppts() { return this.filteredAppts.filter(a => a.date === this.selectedDate).sort((a,b) => (a.time_slot||'').localeCompare(b.time_slot||'')); },
-    get selectedFollowUps() { return this.filteredFollowUps.filter(f => f.follow_up_date === this.selectedDate); },
+    get apptsLain() { return this.filteredAppts.filter(a => !a.vaksin); },
+    get followUpsLain() { return this.filteredFollowUps.filter(f => !f.vaksin); },
+    vaksinCount(tgl) { return this.filteredAppts.filter(a => a.vaksin && a.date === tgl).length + this.filteredFollowUps.filter(f => f.vaksin && f.follow_up_date === tgl).length; },
+    get selectedVaxAppts() { return this.filteredAppts.filter(a => a.vaksin && a.date === this.selectedDate); },
+    get selectedVaxFollowUps() { return this.filteredFollowUps.filter(f => f.vaksin && f.follow_up_date === this.selectedDate); },
+    get selectedAppts() { return this.apptsLain.filter(a => a.date === this.selectedDate).sort((a,b) => (a.time_slot||'').localeCompare(b.time_slot||'')); },
+    get selectedFollowUps() { return this.followUpsLain.filter(f => f.follow_up_date === this.selectedDate); },
     get selectedVisits() { return this.filteredVisits.filter(v => v.visit_date === this.selectedDate); },
     get selectedDateFormatted() { const d = new Date(this.selectedDate); return d.toLocaleDateString('id-ID', {weekday:'long', day:'numeric', month:'long', year:'numeric'}); },
     typeIcons: { visit:'🏥', vaccination:'💉', follow_up:'🔄', telemedicine:'📹' },
@@ -1052,11 +1108,12 @@ export function adminCalendar(params) {
                 const isToday = isCurrentMonth && d === today.getDate();
                 return `<button @click="selectedDate='${dateStr}'" :class="selectedDate==='${dateStr}' && !${isToday} ? 'bg-teal-100 text-teal-800 ring-2 ring-teal-400' : ''" class="relative py-2.5 rounded-lg transition hover:bg-teal-50 cursor-pointer ${isToday ? 'bg-teal-600 text-white hover:bg-teal-700 font-bold' : ''}">
                   <span>${d}</span>
-                  <template x-if="filteredAppts.filter(a => a.date === '${dateStr}').length > 0 || filteredFollowUps.filter(f => f.follow_up_date === '${dateStr}').length > 0 || filteredVisits.filter(v => v.visit_date === '${dateStr}').length > 0 || taskCountOn('${dateStr}') > 0">
+                  <template x-if="filteredAppts.filter(a => a.date === '${dateStr}').length > 0 || filteredFollowUps.filter(f => f.follow_up_date === '${dateStr}').length > 0 || filteredVisits.filter(v => v.visit_date === '${dateStr}').length > 0 || vaksinCount('${dateStr}') > 0 || taskCountOn('${dateStr}') > 0">
                     <span class="absolute bottom-0.5 left-1/2 -translate-x-1/2 flex gap-0.5">
                       <template x-for="i in Math.min(filteredVisits.filter(v => v.visit_date === '${dateStr}').length, 2)"><span class="w-1.5 h-1.5 rounded-full ${isToday ? 'bg-white' : 'bg-green-500'}"></span></template>
-                      <template x-for="i in Math.min(filteredAppts.filter(a => a.date === '${dateStr}').length, 2)"><span class="w-1.5 h-1.5 rounded-full ${isToday ? 'bg-white' : 'bg-teal-500'}"></span></template>
-                      <template x-for="i in Math.min(filteredFollowUps.filter(f => f.follow_up_date === '${dateStr}').length, 2)"><span class="w-1.5 h-1.5 rounded-full ${isToday ? 'bg-white' : 'bg-orange-500'}"></span></template>
+                      <template x-for="i in Math.min(apptsLain.filter(a => a.date === '${dateStr}').length, 2)"><span class="w-1.5 h-1.5 rounded-full ${isToday ? 'bg-white' : 'bg-teal-500'}"></span></template>
+                      <template x-for="i in Math.min(followUpsLain.filter(f => f.follow_up_date === '${dateStr}').length, 2)"><span class="w-1.5 h-1.5 rounded-full ${isToday ? 'bg-white' : 'bg-orange-500'}"></span></template>
+                      <template x-for="i in Math.min(vaksinCount('${dateStr}'), 2)"><span class="w-1.5 h-1.5 rounded-full ${isToday ? 'bg-white' : 'bg-fuchsia-500'}"></span></template>
                       <template x-if="taskCountOn('${dateStr}') > 0"><span class="w-1.5 h-1.5 rounded-full ${isToday ? 'bg-white' : 'bg-indigo-500'}"></span></template>
                     </span>
                   </template>
@@ -1067,6 +1124,7 @@ export function adminCalendar(params) {
               <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-green-500"></span>Riwayat Pelayanan</span>
               <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-teal-500"></span>Janji Temu</span>
               <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-orange-500"></span>Follow Up Pasien</span>
+              <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-fuchsia-500"></span>Vaksin Berikutnya</span>
               <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-indigo-500"></span>Tugas Saya</span>
             </div>
           </div>
@@ -1074,7 +1132,7 @@ export function adminCalendar(params) {
             <h3 class="font-semibold text-gray-800 mb-1">Jadwal</h3>
             <p class="text-xs text-gray-500 mb-4" x-text="selectedDateFormatted"></p>
             <div class="space-y-2">
-              <template x-if="selectedAppts.length === 0 && selectedFollowUps.length === 0 && selectedVisits.length === 0 && selectedTasks.length === 0"><p class="text-gray-400 text-sm text-center py-8">Tidak ada jadwal atau tugas di tanggal ini</p></template>
+              <template x-if="selectedAppts.length === 0 && selectedFollowUps.length === 0 && selectedVaxAppts.length === 0 && selectedVaxFollowUps.length === 0 && selectedVisits.length === 0 && selectedTasks.length === 0"><p class="text-gray-400 text-sm text-center py-8">Tidak ada jadwal atau tugas di tanggal ini</p></template>
               <template x-if="selectedVisits.length > 0"><p class="text-xs font-semibold text-green-600 uppercase">Riwayat Pelayanan</p></template>
               <template x-for="v in selectedVisits" :key="v.id">
                 <div class="p-3 rounded-lg bg-green-50/50 border border-green-100">
@@ -1089,40 +1147,13 @@ export function adminCalendar(params) {
                 </div>
               </template>
               <template x-if="selectedAppts.length > 0"><p class="text-xs font-semibold text-teal-600 uppercase pt-2" x-show="selectedVisits.length > 0">Janji Temu</p></template>
-              <template x-for="apt in selectedAppts" :key="apt.id">
-                <div class="p-3 rounded-lg bg-gray-50 border border-gray-100">
-                  <div class="flex items-center gap-3">
-                    <span class="text-lg" x-text="typeIcons[apt.type] || '📋'"></span>
-                    <div class="flex-1">
-                      <p class="text-sm font-medium text-gray-800"><span x-text="apt.time_slot"></span> — <span x-text="apt.patient_name"></span></p>
-                      <p class="text-xs text-gray-500" x-text="apt.doctor_name + (apt.notes ? ' · ' + apt.notes : '')"></p>
-                    </div>
-                    <span class="px-2 py-0.5 rounded-full text-xs font-medium" :class="statusColors[apt.status] || 'bg-gray-100 text-gray-600'" x-text="statusLabels[apt.status] || apt.status"></span>
-                  </div>
-                  <div class="mt-1.5">
-                    <span x-show="apt.patient_response==='confirmed'" x-cloak class="text-[11px] font-medium text-green-600">🟢 Hadir dikonfirmasi pasien</span>
-                    <span x-show="apt.patient_response==='reschedule'" x-cloak class="text-[11px] font-medium text-amber-600" x-text="'🟡 Pasien minta ganti hari'+(apt.proposed_date ? ': '+new Date(apt.proposed_date).toLocaleDateString('id-ID',{day:'numeric',month:'short'})+(apt.proposed_time ? ' '+apt.proposed_time : '') : '')"></span>
-                    <span x-show="!apt.patient_response" class="text-[11px] text-gray-400">⚪ Belum dikonfirmasi</span>
-                    <button x-show="apt.patient_response==='reschedule' && apt.proposed_date" x-cloak @click="if(confirm('Geser jadwal '+apt.patient_name+' ke '+new Date(apt.proposed_date).toLocaleDateString('id-ID')+(apt.proposed_time?' '+apt.proposed_time:'')+'?')){ window.__store.approveReschedule(apt.id); window.__showToast&&window.__showToast('Jadwal digeser', apt.patient_name+' → '+new Date(apt.proposed_date).toLocaleDateString('id-ID')); apt.date=apt.proposed_date; apt.time_slot=apt.proposed_time||apt.time_slot; apt.patient_response='confirmed'; apt.proposed_date=null; apt.proposed_time=null }" class="ml-2 px-2 py-0.5 rounded text-[11px] font-semibold text-white bg-amber-500 hover:bg-amber-600 transition">✔ Setujui & geser</button>
-                  </div>
-                  <div class="mt-2 flex items-center gap-2 flex-wrap" x-show="apt.wa"><a :href="apt.wa" target="_blank" rel="noopener" @click="window.__logWaReminder('appointments', apt.id); apt.wa_reminder_count=(apt.wa_reminder_count||0)+1" class="inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold text-white bg-[#25D366] hover:brightness-95 transition"><svg viewBox="0 0 24 24" fill="currentColor" class="w-3.5 h-3.5"><path d="M12 2a9.9 9.9 0 00-8.5 15L2.2 21.7l4.8-1.3A9.9 9.9 0 1012 2zm0 18.1a8.2 8.2 0 01-4.2-1.1l-.3-.2-2.9.8.8-2.8-.2-.3A8.2 8.2 0 1112 20.1zm4.6-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1-.2.2-.6.8-.8 1-.1.1-.3.2-.5.1-.7-.3-1.4-.6-2-1.4-.5-.6-.8-1.2-.9-1.4-.1-.2 0-.4.1-.5l.4-.4c.1-.1.1-.3.2-.4 0-.1 0-.3 0-.4l-.8-1.9c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.4 0-.7.3-.2.2-.9.9-.9 2.1s.9 2.5 1 2.6c.1.2 1.8 2.7 4.3 3.8.6.3 1.1.4 1.5.5.6.2 1.1.2 1.6.1.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.1-1.2 0-.1-.2-.2-.4-.3z"/></svg>Ingatkan via WA</a><button x-show="!apt.wa && apt.patient_id" @click.stop="window.__waAddPhone(apt.patient_id, apt.wa_msg, 'appointments', apt.id)" class="inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold text-white bg-[#25D366]/70 hover:bg-[#25D366] transition"><svg viewBox="0 0 24 24" fill="currentColor" class="w-3.5 h-3.5"><path d="M12 2a9.9 9.9 0 00-8.5 15L2.2 21.7l4.8-1.3A9.9 9.9 0 1012 2z"/></svg>Isi No. HP &amp; WA</button><span x-show="apt.wa_reminder_count" x-cloak class="text-[11px] text-gray-400" x-text="'📤 '+apt.wa_reminder_count+'x'"></span></div>
-                </div>
-              </template>
+              ${kartuJanji('selectedAppts')}
               <template x-if="selectedFollowUps.length > 0"><p class="text-xs font-semibold text-orange-600 uppercase pt-2" x-show="selectedAppts.length > 0 || selectedVisits.length > 0">Follow Up Pasien</p></template>
-              <template x-for="f in selectedFollowUps" :key="f.id">
-                <div class="p-3 rounded-lg bg-orange-50/50 border border-orange-100">
-                  <div class="flex items-center gap-3">
-                    <span class="text-lg">🔄</span>
-                    <div class="flex-1">
-                      <p class="text-sm font-medium text-gray-800" x-text="f.patient_name"></p>
-                      <p class="text-xs text-gray-500" x-text="f.doctor_name + ' · ' + (f.follow_up_notes || f.diagnosis || 'Kontrol ulang')"></p>
-                    </div>
-                    <span class="px-2 py-0.5 rounded-full text-xs font-medium bg-orange-100 text-orange-700">Follow Up</span>
-                  </div>
-                  <div class="mt-2 flex items-center gap-2 flex-wrap" x-show="f.wa"><a :href="f.wa" target="_blank" rel="noopener" @click="window.__logWaReminder('medical_records', f.id); f.wa_reminder_count=(f.wa_reminder_count||0)+1" class="inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold text-white bg-[#25D366] hover:brightness-95 transition"><svg viewBox="0 0 24 24" fill="currentColor" class="w-3.5 h-3.5"><path d="M12 2a9.9 9.9 0 00-8.5 15L2.2 21.7l4.8-1.3A9.9 9.9 0 1012 2zm0 18.1a8.2 8.2 0 01-4.2-1.1l-.3-.2-2.9.8.8-2.8-.2-.3A8.2 8.2 0 1112 20.1zm4.6-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1-.2.2-.6.8-.8 1-.1.1-.3.2-.5.1-.7-.3-1.4-.6-2-1.4-.5-.6-.8-1.2-.9-1.4-.1-.2 0-.4.1-.5l.4-.4c.1-.1.1-.3.2-.4 0-.1 0-.3 0-.4l-.8-1.9c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.4 0-.7.3-.2.2-.9.9-.9 2.1s.9 2.5 1 2.6c.1.2 1.8 2.7 4.3 3.8.6.3 1.1.4 1.5.5.6.2 1.1.2 1.6.1.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.1-1.2 0-.1-.2-.2-.4-.3z"/></svg>Ingatkan via WA</a><button x-show="!f.wa && f.patient_id" @click.stop="window.__waAddPhone(f.patient_id, f.wa_msg, 'medical_records', f.id)" class="inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold text-white bg-[#25D366]/70 hover:bg-[#25D366] transition"><svg viewBox="0 0 24 24" fill="currentColor" class="w-3.5 h-3.5"><path d="M12 2a9.9 9.9 0 00-8.5 15L2.2 21.7l4.8-1.3A9.9 9.9 0 1012 2z"/></svg>Isi No. HP &amp; WA</button><span x-show="f.wa_reminder_count" x-cloak class="text-[11px] text-gray-400" x-text="'📤 '+f.wa_reminder_count+'x'"></span></div>
-                </div>
-              </template>
-              ${calendarTasksBlock('selectedAppts.length > 0 || selectedVisits.length > 0 || selectedFollowUps.length > 0')}
+              ${kartuFollowUp('selectedFollowUps', false)}
+              <template x-if="selectedVaxAppts.length + selectedVaxFollowUps.length > 0"><p class="text-xs font-semibold text-fuchsia-700 uppercase pt-2">Vaksin Berikutnya</p></template>
+              ${kartuJanji('selectedVaxAppts')}
+              ${kartuFollowUp('selectedVaxFollowUps', true)}
+              ${calendarTasksBlock('selectedAppts.length > 0 || selectedVisits.length > 0 || selectedFollowUps.length > 0 || selectedVaxAppts.length > 0 || selectedVaxFollowUps.length > 0')}
             </div>
           </div>
         </div>
@@ -1890,7 +1921,7 @@ export function adminReminders() {
     statusTeks(x) {
       if (x.due < this.hariIni) return 'Terlewat ' + x.days + ' hari';
       if (x.due === this.hariIni) return 'Jatuh tempo hari ini';
-      return 'Dalam ' + Math.abs(x.days) + ' hari';
+      return 'Dalam ' + Math.round((new Date(x.due) - new Date(this.hariIni)) / 86400000) + ' hari';
     },
     statusWarna(x) {
       if (x.due < this.hariIni) return 'bg-red-100 text-red-700';
@@ -1909,7 +1940,7 @@ export function adminReminders() {
       return nomor ? window.__waHref(nomor, this.pesan(x, keKeluarga)) : '';
     },
     async tandai(x) {
-      await window.__store.markReminderSent(x.kind, x.id);
+      await window.__store.markReminderSent(x.log_kind || x.kind, x.id);
       this.muat();
     }
   }" x-init="muat()" class="min-h-screen bg-wash">
@@ -1990,6 +2021,7 @@ export function adminReminders() {
                          dihubungi tapi tetap tidak datang keadaannya berbeda
                          dari yang belum pernah dihubungi sama sekali. -->
                     <span x-show="x.sent_count" x-cloak class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-500" x-text="'sudah di-WA ' + x.sent_count + 'x'"></span>
+                    <span x-show="x.pending" x-cloak class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-orange-50 text-orange-700">vaksinasi menunggu ACC</span>
                     <!-- Dari mana tanggalnya berasal. Yang berlabel IDAI
                          dihitung ulang tiap kali halaman dibuka, jadi ia ikut
                          bergeser saat ada dosis yang tertunda; yang tanpa
