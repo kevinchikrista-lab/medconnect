@@ -1,5 +1,5 @@
 // Bump this on every deploy that changes app code so the old cache is dropped.
-const CACHE_NAME = 'medconnect-v4';
+const CACHE_NAME = 'medconnect-v5';
 const STATIC_ASSETS = [
   './',
   'index.html',
@@ -9,6 +9,7 @@ const STATIC_ASSETS = [
   'js/router.js',
   'js/app.js',
   'js/foto-resep.js',
+  'js/pembaruan.js',
   'js/pages/auth.js',
   'js/pages/admin.js',
   'js/pages/doctor.js',
@@ -46,6 +47,15 @@ function isCodeRequest(request) {
     || url.endsWith('.html');
 }
 
+// Browser juga menyimpan skrip di memori tab dan memakainya lagi saat halaman
+// dimuat ulang, tanpa bertanya ke sini. Header ini mencegahnya.
+function tanpaSimpan(response) {
+  if (!response || !response.ok || response.redirected) return response;
+  const headers = new Headers(response.headers);
+  headers.set('Cache-Control', 'no-cache');
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
 self.addEventListener('fetch', event => {
   const { request } = event;
   if (request.method !== 'GET') return;
@@ -64,13 +74,16 @@ self.addEventListener('fetch', event => {
   // fall back to cache only when offline. This prevents stale-code breakage
   // after an update — the #1 cause of "features suddenly break" post-deploy.
   if (isCodeRequest(request)) {
+    // Server mengizinkan browser menyimpan berkas 10 menit. 'no-cache' memaksa
+    // browser bertanya dulu, supaya pembaruan langsung terlihat saat dibuka.
+    const milikSendiri = new URL(request.url).origin === self.location.origin;
     event.respondWith(
-      fetch(request).then(response => {
+      fetch(request, milikSendiri ? { cache: 'no-cache' } : undefined).then(response => {
         if (response && response.ok) {
           const clone = response.clone();
           caches.open(CACHE_NAME).then(cache => cache.put(request, clone));
         }
-        return response;
+        return milikSendiri ? tanpaSimpan(response) : response;
       }).catch(() => caches.match(request))
     );
     return;

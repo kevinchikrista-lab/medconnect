@@ -2746,12 +2746,17 @@ function resepKunjunganBaris(rx, doc) {
   const status = acc === 'pending' ? 'Menunggu ACC' : acc === 'rejected' ? 'Tidak disetujui'
     : rx.rx_target === 'luar' && rx.status === 'sent' ? 'Resep Luar' : (CONFIG.PRESCRIPTION_STATUS_LABELS[rx.status] || rx.status);
   const bisaDiubah = acc === 'approved' && doc && rx.doctor_id === doc.id && ['sent', 'rejected', 'preparing', 'ready'].includes(rx.status);
+  const alasan = bisaDiubah ? '' : acc === 'pending' ? 'Resep ini sedang menunggu ACC, jadi belum bisa diubah.'
+    : acc === 'rejected' || rx.status === 'cancelled' ? ''
+    : doc && rx.doctor_id !== doc.id ? 'Resep ini ditulis dokter lain, jadi hanya dokter itu yang bisa mengubahnya.'
+    : 'Resep ini sudah diproses, jadi tidak bisa diubah lagi.';
   return `
               <div class="border border-gray-200 bg-gray-50 rounded-xl p-3">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <p class="text-sm font-semibold text-gray-800">${escHtml(rx.rx_number || '(tanpa nomor)')} <span class="font-normal text-gray-500">&middot; ${escHtml(status)}</span></p>
-                  ${bisaDiubah ? `<button type="button" @click="saveEdit('/doctor/prescriptions/edit/${rx.id}')" :disabled="saving || saved || rxBuka || kurang.length > 0" class="px-3 py-2 rounded-lg text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 transition disabled:opacity-50">Ubah Resep</button>` : ''}
+                  ${bisaDiubah ? `<button type="button" @click="saveEdit('/doctor/prescriptions/edit/${rx.id}')" :disabled="saving || saved || rxBuka || kurang.length > 0" class="px-3 py-2 rounded-lg text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 transition disabled:opacity-50">Ubah atau Foto Resep</button>` : ''}
                 </div>
+                ${alasan ? `<p class="text-xs text-gray-600 mt-1">${alasan}</p>` : ''}
                 ${store.getPrescriptionItems(rx.id).map(i => `<p class="text-xs text-gray-600 mt-1 whitespace-pre-line break-words">&bull; ${escHtml([i.drug_name, i.dosage].filter(Boolean).join(' '))}${i.is_compound && i.compound_details ? '\n' + escHtml(i.compound_details) + '\n' : ' '}${escHtml([i.frequency, i.time, [i.quantity, i.unit].filter(Boolean).join(' ')].filter(Boolean).join(', '))}</p>`).join('')}
               </div>`;
 }
@@ -2890,10 +2895,10 @@ export function doctorEMREdit(params) {
           </div>
           ${resepAda.length ? `
           <div class="bg-white border border-slate-100 rounded-3xl p-4" data-resep-ada>
-            <h4 class="font-semibold text-gray-800 mb-3">E-Resep Kunjungan Ini</h4>
+            <h4 class="font-semibold text-gray-800 mb-3">E-Resep (Terapi Farmakologis)</h4>
             <div class="space-y-2">${resepAda.map(rx => resepKunjunganBaris(rx, doc)).join('')}</div>
-            ${adaResepBerlaku ? `<button type="button" x-show="!rxBuka" @click="rxBuka = true" class="w-full mt-3 py-2 border-2 border-dashed border-gray-300 rounded-lg text-sm text-gray-500 hover:border-teal-400 hover:text-teal-600 transition">+ Buat Resep Tambahan</button>
-            <p x-show="rxBuka" x-cloak class="mt-3 text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">Isian di bawah menjadi resep baru yang terpisah. Untuk mengganti obat di resep yang sudah ada, pakai Ubah Resep. <button type="button" @click="rxBuka = false" class="font-semibold underline">Tidak jadi</button></p>` : ''}
+            ${adaResepBerlaku ? `<button type="button" x-show="!rxBuka" @click="rxBuka = true" class="w-full mt-3 py-2 border-2 border-dashed border-gray-300 rounded-lg text-sm text-gray-500 hover:border-teal-400 hover:text-teal-600 transition">+ Tulis atau Foto Resep Tambahan</button>
+            <p x-show="rxBuka" x-cloak class="mt-3 text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">Isian di bawah menjadi resep baru yang terpisah. Untuk mengganti obat di resep yang sudah ada, pakai Ubah atau Foto Resep. <button type="button" @click="rxBuka = false" class="font-semibold underline">Tidak jadi</button></p>` : ''}
           </div>` : ''}
           <p x-show="adaDraf" x-cloak class="px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-sm">Resep di bawah belum selesai. Pilih tujuannya dengan Kirim E-Resep.</p>
           <template x-if="rxBuka">
