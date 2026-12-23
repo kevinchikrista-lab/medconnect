@@ -2498,7 +2498,7 @@ export function adminKunjunganHariIni() {
           <button @click="openModal()" class="px-4 py-2 rounded-lg text-sm font-medium text-white whitespace-nowrap" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">+ Tandai Kedatangan</button>
         </div>
         <p class="text-[12.5px] text-muted leading-relaxed">Tentukan jenis kunjungan (BPJS / Umum) saat pasien datang, sebelum masuk ke dokter. Dokter membaca ini, tidak memilih ulang. Pasien yang langsung diperiksa dokter atau punya jadwal hari ini ikut tampil di sini.</p>
-        <p x-show="!loading && daftar.length" x-cloak class="mt-2 text-[12.5px] font-semibold text-ink" x-text="daftar.length + ' kunjungan · ' + jumlah('menunggu') + ' menunggu · ' + jumlah('terjadwal') + ' terjadwal · ' + jumlah('selesai') + ' sudah ditangani'"></p>
+        <p x-show="!loading && daftar.length" x-cloak class="mt-2 text-[12.5px] font-semibold text-ink" x-text="daftar.length + ' kunjungan · ' + jumlah('menunggu') + ' menunggu · ' + jumlah('terjadwal') + ' terjadwal · ' + (jumlah('resep') ? jumlah('resep') + ' resep terkirim, rekam medis menyusul · ' : '') + jumlah('selesai') + ' sudah ditangani'"></p>
         <div x-show="gagal && !loading" x-cloak class="mt-3 p-3 rounded-xl bg-red-50 text-red-700 text-[12.5px] flex items-center justify-between gap-3"><span>Sebagian data gagal dimuat, jadi daftar ini mungkin belum lengkap.</span><button type="button" @click="load()" class="font-semibold underline shrink-0">Coba lagi</button></div>
 
         <div class="mt-4 bg-white rounded-2xl border border-slate-100 divide-y divide-slate-100 overflow-hidden">
@@ -2509,9 +2509,9 @@ export function adminKunjunganHariIni() {
               <span x-show="c.payment_type" x-cloak class="px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0" :class="c.payment_type === 'bpjs' ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-700'" x-text="c.payment_type === 'bpjs' ? 'BPJS' : 'UMUM'"></span>
               <span class="flex-1 min-w-0">
                 <a :href="'#/admin/patients/' + c.patient_id" class="text-[13.5px] font-semibold text-ink hover:underline" x-text="(window.__store.getPatient(c.patient_id) || {}).full_name || 'Pasien'"></a>
-                <span class="block text-[11px] text-slate-400" x-text="[c.time_slot ? 'Jadwal ' + c.time_slot : '', c.jam ? 'Diperiksa ' + jam(c.jam) : '', namaDokter(c.doctor_id), c.td ? 'TD ' + c.td : '', c.nadi ? 'Nadi ' + c.nadi : '', c.suhu ? 'Suhu ' + c.suhu : '', c.notes || ''].filter(Boolean).join(' · ')"></span>
+                <span class="block text-[11px] text-slate-400" x-text="[c.time_slot ? 'Jadwal ' + c.time_slot : '', c.jam ? 'Diperiksa ' + jam(c.jam) : '', c.rx_id ? 'Resep dikirim ' + jam(c.jam_resep) : '', namaDokter(c.doctor_id), c.td ? 'TD ' + c.td : '', c.nadi ? 'Nadi ' + c.nadi : '', c.suhu ? 'Suhu ' + c.suhu : '', c.notes || ''].filter(Boolean).join(' · ')"></span>
               </span>
-              <span class="px-2 py-0.5 rounded-full text-[10.5px] font-bold shrink-0" :class="{ selesai: 'bg-green-50 text-green-700', menunggu: 'bg-amber-50 text-amber-800', terjadwal: 'bg-blue-50 text-blue-700' }[c.status]" x-text="{ selesai: 'Sudah ditangani', menunggu: 'Menunggu dokter', terjadwal: 'Terjadwal' }[c.status]"></span>
+              <span class="px-2 py-0.5 rounded-full text-[10.5px] font-bold shrink-0" :class="{ selesai: 'bg-green-50 text-green-700', menunggu: 'bg-amber-50 text-amber-800', terjadwal: 'bg-blue-50 text-blue-700', resep: 'bg-purple-50 text-purple-700' }[c.status]" x-text="{ selesai: 'Sudah ditangani', menunggu: 'Menunggu dokter', terjadwal: 'Terjadwal', resep: 'RM menyusul' }[c.status]"></span>
               <button type="button" @click="openEdit(c.checkin)" x-show="c.checkin" x-cloak class="text-[11.5px] font-semibold text-brand-dark hover:underline shrink-0">Edit</button>
               <button type="button" @click="batal(c.checkin.id)" x-show="c.checkin && !c.checkin.medical_record_id" x-cloak class="text-[11.5px] font-semibold text-red-600 hover:underline shrink-0">Batalkan</button>
             </div>

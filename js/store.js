@@ -34,6 +34,14 @@ function todayLocal() {
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
 
+// Tanggal setempat dari sebuah waktu server (UTC), alasan yang sama.
+function tanggalLokal(waktu) {
+  const t = String(waktu || '');
+  const d = new Date(t);
+  if (t.length <= 10 || isNaN(d)) return t.slice(0, 10);
+  return d.toLocaleDateString('en-CA');
+}
+
 // Geser sebuah tanggal 'YYYY-MM-DD' sekian hari, tetap dalam zona waktu lokal.
 // Dibangun dari komponen (bukan Date.parse) karena `new Date('2026-08-08')`
 // dibaca sebagai UTC — di WIB itu mundur jadi tanggal 7.
@@ -108,13 +116,14 @@ function sanitizeDates(record, keys) {
 // Satu pasien = satu baris, dengan status:
 //   menunggu  -- sudah datang, belum diperiksa
 //   terjadwal -- punya jadwal hari ini, belum tercatat datang
+//   resep     -- resepnya sudah dikirim (Resep Cepat), rekam medisnya belum diisi
 //   selesai   -- sudah punya rekam medis hari ini
 // Kedatangan kedua untuk pasien yang sama menjadi baris tersendiri di
 // `lainnya`, supaya admin tetap bisa menyunting atau membatalkannya.
-export function mergeKunjunganHariIni(checkins, appts, records) {
+export function mergeKunjunganHariIni(checkins, appts, records, resepTanpaRm) {
   const map = new Map();
   const baris = (id) => {
-    if (!map.has(id)) map.set(id, { patient_id: id, doctor_id: '', payment_type: '', td: '', nadi: '', suhu: '', notes: '', time_slot: '', queue_number: '', jam: '', status: '', checkin: null, lainnya: [], urut: '' });
+    if (!map.has(id)) map.set(id, { patient_id: id, doctor_id: '', payment_type: '', td: '', nadi: '', suhu: '', notes: '', time_slot: '', queue_number: '', jam: '', jam_resep: '', rx_id: '', status: '', checkin: null, lainnya: [], urut: '' });
     return map.get(id);
   };
   const lama = (a, b) => (a.created_at || '').localeCompare(b.created_at || '');
@@ -145,8 +154,20 @@ export function mergeKunjunganHariIni(checkins, appts, records) {
       k.urut = '0' + k.time_slot;
       if (!k.status || k.status === 'terjadwal') k.status = a.status === 'completed' ? 'selesai' : a.status === 'waiting' ? 'menunggu' : 'terjadwal';
     });
+  // Terbaru dulu: kalau resepnya lebih dari satu, yang pertama kali terbaca
+  // mewakili barisnya.
+  (resepTanpaRm || []).slice().sort((a, b) => lama(b, a)).forEach(rx => {
+    const k = baris(rx.patient_id);
+    if (k.rx_id || k.jam || (k.checkin && k.checkin.medical_record_id)) return;
+    // Didaftarkan lagi SESUDAH resepnya ditulis berarti pasiennya datang lagi.
+    if (k.checkin && Date.parse(k.checkin.created_at) > Date.parse(rx.created_at)) return;
+    k.status = 'resep'; k.rx_id = rx.id; k.jam_resep = rx.created_at || '';
+    k.doctor_id = rx.doctor_id || k.doctor_id;
+    k.urut = '2' + k.jam_resep;
+  });
   // Yang belum diperiksa di atas (berjadwal dulu sesuai jamnya, lalu sesuai
-  // urutan datang); yang selesai di bawah, terbaru dulu.
+  // urutan datang), lalu yang tinggal rekam medisnya; yang selesai di bawah,
+  // terbaru dulu.
   return Array.from(map.values()).sort((x, y) => {
     const sx = x.status === 'selesai', sy = y.status === 'selesai';
     if (sx !== sy) return sx ? 1 : -1;
@@ -1734,7 +1755,7 @@ class Store {
     // dikosongkan, bukan ditebak sebagai Umum.
     let kedatangan = null;
     if (!newRecord.payment_type) {
-      kedatangan = this.getCheckinForPatientToday(newRecord.patient_id);
+      kedatangan = this.getCheckinForPatientToday(newRecord.patient_id, newRecord.visit_date);
       if (kedatangan) newRecord.payment_type = kedatangan.payment_type;
     }
     this.data.medical_records.push(newRecord);
@@ -1897,13 +1918,27 @@ class Store {
     return null;
   }
 
-  // Segarkan ketiga sumber "Kunjungan Hari Ini". Mengembalikan true kalau
+  // Resep tidak punya kolom tanggal, jadi disaring dari jam 00.00 waktu
+  // setempat.
+  async _muatResepHariIni() {
+    if (CONFIG.DEMO_MODE) return null;
+    const awal = new Date(todayLocal() + 'T00:00:00').toISOString();
+    const r = await supabase.selectStrict('prescriptions', {}, { created_at: awal });
+    if (r.error) { console.warn('Gagal memuat resep hari ini:', r.error); return r.error; }
+    const ada = new Set(r.rows.map(x => x.id));
+    this.data.prescriptions = [...r.rows, ...(this.data.prescriptions || []).filter(x => !ada.has(x.id))];
+    this._save();
+    return null;
+  }
+
+  // Segarkan semua sumber "Kunjungan Hari Ini". Mengembalikan true kalau
   // semuanya berhasil dimuat.
   async muatKunjunganHariIni() {
     const galat = await Promise.all([
       this._muatHariIni('patient_checkins', 'visit_date'),
       this._muatHariIni('medical_records', 'visit_date'),
       this._muatHariIni('appointments', 'date'),
+      this._muatResepHariIni(),
     ]);
     // Aplikasi yang baru dibuka belum tentu selesai memuat data pasien; tanpa
     // menunggunya, barisnya tampil tanpa nama.
@@ -1921,6 +1956,7 @@ class Store {
       (this.data.patient_checkins || []).filter(c => c.visit_date === hariIni && (milik(c) || (!c.doctor_id && !c.medical_record_id))),
       (this.data.appointments || []).filter(a => a.date === hariIni && milik(a)),
       (this.data.medical_records || []).filter(r => r.visit_date === hariIni && milik(r)),
+      (this.data.prescriptions || []).filter(rx => milik(rx) && this._resepTanpaRm(rx) && tanggalLokal(rx.created_at) === hariIni),
     );
   }
 
@@ -1929,9 +1965,11 @@ class Store {
   // lebih dari satu (jarang -- pasien datang dua kali sehari), yang paling
   // baru didaftarkan yang dipakai. Cuma membaca cache lokal -- dipanggil
   // SESUDAH fetchCheckinForPatientToday (di bawah) supaya cache-nya segar.
-  getCheckinForPatientToday(patientId) {
+  // tanggal: untuk rekam medis yang diisi belakangan, supaya yang ditandai
+  // kedatangan hari itu, bukan kedatangan pasien yang sama hari ini.
+  getCheckinForPatientToday(patientId, tanggal = todayLocal()) {
     return (this.data.patient_checkins || [])
-      .filter(c => c.patient_id === patientId && c.visit_date === todayLocal() && !c.medical_record_id)
+      .filter(c => c.patient_id === patientId && c.visit_date === tanggal && !c.medical_record_id)
       .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''))[0] || null;
   }
 
@@ -1941,11 +1979,11 @@ class Store {
   // dibuat admin. Ini mengambil langsung dari Supabase untuk SATU pasien
   // saja, supaya halaman rekam medis tidak perlu memuat kedatangan seluruh
   // pasien hari itu cuma untuk menampilkan satu badge.
-  async fetchCheckinForPatientToday(patientId) {
+  async fetchCheckinForPatientToday(patientId, tanggal = todayLocal()) {
     if (!CONFIG.DEMO_MODE) {
       try {
         const rows = await supabase.select('patient_checkins', {
-          eq: { patient_id: patientId, visit_date: todayLocal() }, order: 'created_at.desc',
+          eq: { patient_id: patientId, visit_date: tanggal }, order: 'created_at.desc',
         });
         if (rows && !rows.error && rows.length) {
           if (!this.data.patient_checkins) this.data.patient_checkins = [];
@@ -1956,7 +1994,7 @@ class Store {
         }
       } catch (e) { console.warn('Gagal memuat kedatangan pasien:', e); }
     }
-    return this.getCheckinForPatientToday(patientId);
+    return this.getCheckinForPatientToday(patientId, tanggal);
   }
 
   async cancelCheckin(id) {
@@ -2806,22 +2844,24 @@ class Store {
     return 'Sakit';
   }
 
+  // Resep sah yang belum punya rekam medis.
+  _resepTanpaRm(rx) {
+    return !rx.record_id && rx.status !== 'cancelled' && this.rxApprovalStatus(rx) === 'approved';
+  }
+
   // Resep & surat SAH milik dokter ini yang belum punya rekam medis.
   rmDebtsForDoctor(doctorId) {
     if (!doctorId) return [];
     const hutang = [];
 
     for (const rx of (this.data.prescriptions || [])) {
-      if (rx.doctor_id !== doctorId) continue;
-      if (this.rxApprovalStatus(rx) !== 'approved') continue;
-      if (rx.status === 'cancelled') continue;
-      if (rx.record_id) continue;
+      if (rx.doctor_id !== doctorId || !this._resepTanpaRm(rx)) continue;
       const obat = this.getPrescriptionItems(rx.id);
       hutang.push({
         kind: 'rx', id: rx.id,
         patient_id: rx.patient_id,
         patient_name: (this.getPatient(rx.patient_id) || {}).full_name || 'Pasien',
-        date: String(rx.created_at || '').slice(0, 10),
+        date: tanggalLokal(rx.created_at),
         label: 'Resep ' + (rx.rx_number || ''),
         detail: obat.map(i => i.drug_name || '').filter(Boolean).join(', ') || '(tanpa obat tercatat)',
         from_pharmacy: !!rx.drafted_by_pharmacy,
@@ -2851,6 +2891,19 @@ class Store {
     return hutang.sort((a, b) => String(a.date).localeCompare(String(b.date)));
   }
 
+  // Yang dilunasi oleh SATU rekam medis baru untuk pasien ini. Resep pasien
+  // yang sama di hari yang sama berasal dari kunjungan yang sama. Tanpa
+  // kind/id (Kunjungan Baru dibuka seperti biasa): resep hari ini, supaya
+  // resep yang ditulis lebih dulu tidak tertinggal tanpa rekam medis.
+  rmDebtsForVisit(doctorId, patientId, kind, id) {
+    const milik = this.rmDebtsForDoctor(doctorId).filter(h => h.patient_id === patientId);
+    const pilih = kind ? milik.find(h => h.kind === kind && h.id === id) : null;
+    if (kind && !pilih) return [];
+    if (pilih && pilih.kind !== 'rx') return [pilih];
+    const tanggal = pilih ? pilih.date : todayLocal();
+    return milik.filter(h => h.kind === 'rx' && h.date === tanggal);
+  }
+
   rmDebtCount(doctorId) { return this.rmDebtsForDoctor(doctorId).length; }
 
   // Tautkan sebuah resep / surat ke rekam medis. Menolak menimpa tautan yang
@@ -2866,11 +2919,16 @@ class Store {
       if (!rx) return { error: 'Resep tidak ditemukan.' };
       if (rx.record_id) return { error: 'Resep ini sudah tertaut ke rekam medis lain.' };
       if (rx.patient_id !== rec.patient_id) return { error: 'Rekam medis itu milik pasien yang berbeda.' };
+      // Hasil server ditunggu: tautan yang gagal harus terlihat gagal, bukan
+      // hilang lagi begitu datanya dimuat ulang.
+      if (!CONFIG.DEMO_MODE) {
+        const galat = 'Resep ' + (rx.rx_number || '') + ' belum tersambung ke rekam medis ini. Sambungkan lewat menu Kewajiban RM.';
+        if (String(id).startsWith('id_') || String(recordId).startsWith('id_')) return { error: galat };
+        const r = await supabase.update('prescriptions', id, { record_id: recordId });
+        if (r && r.error) return { error: galat };
+      }
       rx.record_id = recordId;
       this._save();
-      if (!CONFIG.DEMO_MODE && !String(id).startsWith('id_') && !String(recordId).startsWith('id_')) {
-        supabase.update('prescriptions', id, { record_id: recordId }).catch(() => {});
-      }
       return { success: true };
     }
 
@@ -3592,6 +3650,7 @@ class Store {
   // Obat dari kunjungan yang resepnya GAGAL sampai ke server. Bukan pilihan
   // dokter untuk menunda: begitu ada obat, tujuannya harus dipilih. Disimpan
   // di perangkat ini saja, karena yang gagal justru sambungan ke server.
+  // Resep Cepat belum punya rekam medis; kuncinya 'pasien:' + id pasien.
   getRxDraft(recordId) {
     const d = (this.data.prescription_drafts || []).find(x => x.record_id === recordId);
     return d && d.items.length ? d : null;
@@ -3599,13 +3658,13 @@ class Store {
 
   getRxDraftsByDoctor(doctorId) {
     return (this.data.prescription_drafts || [])
-      .map(d => ({ draf: this.getRxDraft(d.record_id), record: this.data.medical_records.find(r => r.id === d.record_id) }))
+      .map(d => ({ draf: this.getRxDraft(d.record_id), record: d.patient_id ? { patient_id: d.patient_id, doctor_id: d.doctor_id, visit_date: d.tanggal } : this.data.medical_records.find(r => r.id === d.record_id) }))
       .filter(x => x.draf && x.record && x.record.doctor_id === doctorId);
   }
 
-  saveRxDraft(recordId, { items, notes }) {
+  saveRxDraft(recordId, { items, notes, patient_id, doctor_id }) {
     this.deleteRxDraft(recordId);
-    this.data.prescription_drafts.push({ record_id: recordId, items: JSON.parse(JSON.stringify(items)), notes: notes || '' });
+    this.data.prescription_drafts.push({ record_id: recordId, items: JSON.parse(JSON.stringify(items)), notes: notes || '', ...(patient_id ? { patient_id, doctor_id, tanggal: todayLocal() } : {}) });
     this._save();
   }
 
