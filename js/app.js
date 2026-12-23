@@ -5,7 +5,7 @@ import { loginPage, registerPage, forgotPasswordPage, resetPasswordPage } from '
 import { tasksPage } from './pages/tasks.js';
 import { notesPage } from './pages/notes.js';
 import { adminVaksin, adminVaxSchedule, adminDashboard, adminUsers, adminUsersData, adminServices, adminArticles, adminBookings, adminCalendar, adminConsultations, adminConsultationDetail, adminHomeCareNew, adminHomeCareHistory, adminHomeCareEdit, adminRecap, adminReminders, adminJadwal, adminPatients, adminPatientDetail, adminBugs, adminCrm, adminStock, adminLocations, adminTasks, adminUmroh, adminSatusehat, adminKunjunganHariIni } from './pages/admin.js';
-import { doctorVaksin, doctorDashboard, doctorPatients, doctorRecords, doctorEMR, doctorEMRNew, doctorEMREdit, doctorPrescriptions, doctorPrescriptionNew, doctorPrescriptionEdit, doctorCalendar, doctorHomeCareNew, doctorHomeCareHistory, doctorHomeCareEdit, doctorChatList, doctorChatThread, doctorChatStart, doctorSKDApproval, doctorRmDebt, doctorCrm, doctorKunjunganHariIni, mergeKunjunganHariIni } from './pages/doctor.js';
+import { doctorVaksin, doctorJadwal, doctorDashboard, doctorPatients, doctorRecords, doctorEMR, doctorEMRNew, doctorEMREdit, doctorPrescriptions, doctorPrescriptionNew, doctorPrescriptionEdit, doctorCalendar, doctorHomeCareNew, doctorHomeCareHistory, doctorHomeCareEdit, doctorChatList, doctorChatThread, doctorChatStart, doctorSKDApproval, doctorRmDebt, doctorCrm, doctorKunjunganHariIni, mergeKunjunganHariIni } from './pages/doctor.js';
 import { patientDashboard, patientHistory, patientPrescriptions, patientServices, patientBooking, patientProfile, patientChatList, patientChatThread, patientChatStart } from './pages/patient.js';
 import { pharmacyDashboard, pharmacyPrescriptions, pharmacyCertificates, pharmacyInventory } from './pages/pharmacy.js';
 import { notificationsPage } from './pages/notifications.js';
@@ -332,6 +332,7 @@ router.add('/doctor/records', () => render(doctorRecords));
 router.add('/doctor/skd-approval', () => render(doctorSKDApproval));
 router.add('/doctor/rm-debt', () => render(doctorRmDebt));
 router.add('/doctor/vaksin', () => render(doctorVaksin));
+router.add('/doctor/jadwal', () => render(doctorJadwal));
 router.add('/doctor/crm', () => render(doctorCrm));
 router.add('/doctor/emr/:patientId', (p) => render(doctorEMR, p));
 router.add('/doctor/emr/:patientId/new', (p) => render(doctorEMRNew, p));

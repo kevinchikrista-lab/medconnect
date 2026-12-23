@@ -80,5 +80,9 @@ ok('urut tanggal', () => [j.vaksin, j.kontrol].every(l => l.every((x, i) => !i |
 await store.markReminderSent('vaksin', 'v1');
 ok('tanda sudah di-WA tercatat', () => store.jadwalMendatang({ today }).vaksin.find(x => x.log_id === 'v1').sent_count === 1);
 
+const { jadwalXData, jadwalBody } = await import('../../js/pages/jadwal.js');
+ok('dokter terkunci pada jadwalnya sendiri, tanpa pilihan dokter lain', () => jadwalXData('d_2').includes("dokter: 'd_2'") && !jadwalBody('doctor').includes('Semua dokter') && jadwalBody().includes('Semua dokter'));
+ok('akun tanpa data dokter mendapat daftar kosong, bukan seluruh klinik', () => { const id = jadwalXData('').match(/dokter: '([^']*)'/)[1]; const x = store.jadwalMendatang({ today, doctorId: id }); return id && !x.vaksin.length && !x.kontrol.length; });
+
 console.log(fails ? `\n${fails} GAGAL` : '\nSEMUA LOLOS');
 process.exit(fails ? 1 : 0);

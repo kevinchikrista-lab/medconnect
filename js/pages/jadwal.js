@@ -6,8 +6,13 @@
 // atribut x-data tidak terputus.
 // =============================================================================
 
-export function jadwalXData() {
-  return `dokter: '', bagian: 'vaksin', memuat: true,
+// Tanpa argumen = konsol admin: semua dokter, bisa disaring. Dengan dokterId =
+// ruang dokter: terkunci pada jadwalnya sendiri, sama seperti Kalender dan panel
+// Rekam Medis dokter. Akun tanpa data dokter mendapat daftar kosong, BUKAN
+// daftar seluruh klinik.
+export function jadwalXData(dokterId) {
+  const admin = dokterId === undefined;
+  return `dokter: '${admin ? '' : (dokterId || '-')}', tautanPasien: '${admin ? '#/admin/patients/' : '#/doctor/emr/'}', bagian: 'vaksin', memuat: true,
     dari: '', sampai: '', vaksin: [], kontrol: [], terlewat: 0,
     dokters: window.__store.getDoctors().map(d => ({ id: d.id, name: d.full_name || 'Dokter' })),
     async init() {
@@ -72,7 +77,7 @@ function daftarJadwal(nama, o) {
           <div class="space-y-2">
             <template x-for="x in h.isi" :key="x.key">
               <div class="border border-slate-100 rounded-2xl p-3">
-                <a :href="'#/admin/patients/' + x.patient_id" class="font-semibold text-gray-800 hover:text-teal-700" x-text="x.patient_name"></a>
+                <a :href="tautanPasien + x.patient_id" class="font-semibold text-gray-800 hover:text-teal-700" x-text="x.patient_name"></a>
                 <p class="text-[13px] text-gray-600" x-text="x.kind === 'vaksin' ? x.title + ' — ' + x.detail : (x.detail || 'Kontrol ulang')"></p>
                 <p class="text-[11px] text-gray-400" x-text="[x.doctor_name, x.visit_date ? 'konsultasi ' + tgl(x.visit_date) : ''].filter(Boolean).join(' · ')"></p>
                 <p x-show="x.due_asli" x-cloak class="text-[11px] text-amber-700" x-text="'Digeser atas permintaan pasien, semula ' + tgl(x.due_asli)"></p>
@@ -93,7 +98,8 @@ function daftarJadwal(nama, o) {
   </section>`;
 }
 
-export function jadwalBody() {
+export function jadwalBody(peran) {
+  const admin = peran !== 'doctor';
   const tab = (nama, label) => `<button type="button" @click="bagian='${nama}'" :class="bagian === '${nama}' ? 'bg-teal-600 text-white' : 'bg-white text-gray-600 border border-gray-200'" class="flex-1 px-3 py-2 rounded-xl text-[13px] font-semibold transition" x-text="'${label} (' + jumlah(${nama}) + ')'"></button>`;
   return `
   <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3 mb-4">
@@ -101,12 +107,12 @@ export function jadwalBody() {
       <h2 class="text-xl font-bold text-gray-800">Jadwal 1 Bulan ke Depan</h2>
       <p class="text-sm text-gray-500" x-text="tgl(dari) + ' sampai ' + tgl(sampai)"></p>
     </div>
-    <select x-model="dokter" @change="hitung()" aria-label="Saring dokter" class="px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white">
+    ${admin ? `<select x-model="dokter" @change="hitung()" aria-label="Saring dokter" class="px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white">
       <option value="">Semua dokter</option>
       <template x-for="d in dokters" :key="d.id"><option :value="d.id" x-text="d.name"></option></template>
-    </select>
+    </select>` : ''}
   </div>
-  <a x-show="terlewat" x-cloak href="#/admin/reminders" class="flex items-center gap-2 mb-4 px-3.5 py-2.5 rounded-xl bg-red-50 border border-red-100 text-[13px] text-red-700 font-semibold"><span class="ms text-[18px]">warning</span><span class="flex-1" x-text="terlewat + ' jadwal sudah terlewat dan perlu dihubungi'"></span><span class="underline shrink-0">Lihat</span></a>
+  ${admin ? `<a x-show="terlewat" x-cloak href="#/admin/reminders" class="flex items-center gap-2 mb-4 px-3.5 py-2.5 rounded-xl bg-red-50 border border-red-100 text-[13px] text-red-700 font-semibold"><span class="ms text-[18px]">warning</span><span class="flex-1" x-text="terlewat + ' jadwal sudah terlewat dan perlu dihubungi'"></span><span class="underline shrink-0">Lihat</span></a>` : ''}
   <div class="flex gap-2 mb-3 lg:hidden">${tab('vaksin', 'Vaksin')}${tab('kontrol', 'Follow up')}</div>
   <div class="grid lg:grid-cols-2 gap-5 items-start">
     ${daftarJadwal('vaksin', { judul: 'Vaksin dosis berikutnya', ket: 'Dosis lanjutan dan booster', ikon: 'vaccines', warna: 'bg-purple-100 text-purple-700', kosong: 'Tidak ada jadwal vaksin sebulan ke depan.' })}
