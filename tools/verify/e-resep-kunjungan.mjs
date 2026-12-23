@@ -1,0 +1,59 @@
+// E-resep di bawah Kunjungan Baru: sekali simpan, boleh kosong, dan yang gagal
+// terkirim tidak hilang. x-data halamannya dijalankan sungguhan.
+function mk(){const m=new Map();return{getItem:k=>(m.has(k)?m.get(k):null),setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k),clear:()=>m.clear()};}
+global.localStorage=mk(); global.sessionStorage=mk();
+global.fetch=async()=>({ok:false,status:0,json:async()=>({})});
+global.window={innerWidth:1400,localStorage,sessionStorage,location:{origin:'https://myprima.id',hash:'',href:'x',pathname:'/'},addEventListener(){},removeEventListener(){},dispatchEvent(){},matchMedia:()=>({matches:false,addListener(){},addEventListener(){}}),setTimeout,scrollTo(){},__showToast(){},__rerender(){}};
+global.document={getElementById:()=>null,querySelector:()=>null,querySelectorAll:()=>[],createElement:()=>({style:{},appendChild(){},setAttribute(){}}),body:{appendChild(){}},addEventListener(){},images:[],head:{appendChild(){}}};
+
+const { CONFIG } = await import('../../js/config.js');
+CONFIG.DEMO_MODE = true;
+const { store } = await import('../../js/store.js');
+window.__store = store;
+sessionStorage.setItem('medconnect_user', JSON.stringify({ id: 'u_doc1', role: 'doctor' }));
+await import('../../js/rekam-suara.js');
+const { doctorEMRNew, doctorPrescriptionNew } = await import('../../js/pages/doctor.js');
+const { ambilDrafResep } = await import('../../js/foto-resep.js');
+
+let fails = 0;
+const ok = (n, c) => { if (!c) fails++; console.log(`  ${c ? '✅' : '❌'} ${n}`); };
+const xdata = html => new Function('window', 'confirm', 'return (' + html.match(/x-data="([\s\S]*?)" (?:x-init|class)=/)[1].replace(/&quot;/g, '"') + ')');
+const tanya = []; let jawab = true;
+const buka = (params = {}) => { const html = doctorEMRNew({ patientId: 'p_1', ...params }); const f = xdata(html)(window, t => { tanya.push(t); return jawab; }); f.form.anamnesis = 'Batuk'; f.form.diagnosis = 'J06.9 - ISPA'; f.riw.alergi = f.riw.awalAlergi = 'Penisilin'; return { f, html }; };
+const simpan = async f => { f.saveRecord(); for (let i = 0; i < 40 && !f.saved; i++) await new Promise(r => setTimeout(r, 50)); };
+const obat = (nama, isi = {}) => ({ ...window.__obatKosong(), drug_name: nama, ...isi });
+const jumlahRm = () => store.data.medical_records.length, jumlahRx = () => store.data.prescriptions.length;
+
+let { f, html } = buka();
+ok('isian e-resep ada di Kunjungan Baru, di bawah Jadwal Kontrol', html.indexOf('data-e-resep') > html.indexOf('Jadwal Kontrol Ulang'));
+f.items = [window.__obatKosong()];
+let a = jumlahRm(), b = jumlahRx();
+await simpan(f);
+ok('tanpa obat: hanya rekam medis yang tersimpan', jumlahRm() === a + 1 && jumlahRx() === b && !f.rxGalat);
+
+({ f } = buka());
+f.items = [obat('', { dosage: '5 mg' })];
+ok('obat tanpa nama menahan penyimpanan', f.kurang.includes('nama obat'));
+f.items = [obat('Penisilin V')]; jawab = false; a = jumlahRm();
+f.saveRecord();
+ok('peringatan alergi ditolak: tidak ada yang tersimpan', tanya.length === 1 && !f.saving && jumlahRm() === a);
+f.items = [obat('Cetirizine')]; b = jumlahRx();
+f.visitType = 'vaccination';
+ok('vaksinasi saja: obat tidak ikut dikirim', f.rxIsi.length === 0);
+f.visitType = 'consultation';
+const asli = store.createPrescription;
+store.createPrescription = async () => ({ success: false, error: 'server sibuk' });
+await simpan(f);
+ok('resep gagal: rekam medis tetap ada, obat dititipkan', jumlahRm() === a + 1 && f.rxGalat === 'server sibuk' && ambilDrafResep(f.rmBaru.id).items[0].drug_name === 'Cetirizine');
+const lanjut = xdata(doctorPrescriptionNew({ recordId: f.rmBaru.id }))(window, () => true);
+ok('Buat E-Resep membuka obat titipan itu', lanjut.items[0].drug_name === 'Cetirizine');
+store.createPrescription = asli;
+await f.kirimResepKunjungan();
+const rx = store.data.prescriptions[store.data.prescriptions.length - 1];
+ok('Kirim Lagi: tertaut ke rekam medis yang sama, tanpa rekam medis kedua', jumlahRx() === b + 1 && jumlahRm() === a + 1 && rx.record_id === f.rmBaru.id && !ambilDrafResep(f.rmBaru.id));
+
+Object.assign(rx, { record_id: null, doctor_id: store.getDoctorByUserId('u_doc1').id });
+ok('melunasi resep yang sudah ada: isian resep kedua tidak ditawarkan', !buka({ debtKind: 'rx', debtId: rx.id }).html.includes('data-e-resep'));
+
+console.log('\n' + (fails ? `❌ ${fails} gagal` : '✅ semua lolos'));
+process.exit(fails ? 1 : 0);

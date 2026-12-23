@@ -131,7 +131,8 @@ ok('kolom alamat Home Care punya pilihan dari alamat pasien yang sudah dikenal (
 ok('kolom alamat terisi otomatis begitu Lokasi diganti ke Home Care (bukan dibiarkan kosong)',
    () => (doctorSrc.match(/onLokasiBerubah\(\) \{\s*\n\s*if \(this\.form\.location === 'Home Care' && !this\.form\.location_detail\) this\.form\.location_detail = this\.homeCareAddrChoices\[0\] \|\| '';/g) || []).length === 2);
 ok('tombol simpan (baru & edit) dikunci selama kunjungan Home Care belum diisi alamatnya',
-   () => (doctorSrc.match(/form\.location === 'Home Care' && !form\.location_detail\.trim\(\)/g) || []).length === 2);
+   () => /form\.location === 'Home Care' && !form\.location_detail\.trim\(\)/.test(doctorSrc)
+     && /this\.form\.location === 'Home Care' && !this\.form\.location_detail\.trim\(\)\) k\.push/.test(doctorSrc) && /kurang\.length > 0"/.test(doctorSrc));
 ok('form Kunjungan Baru & Edit SAMA-SAMA punya kolom alamat Home Care (bukan cuma salah satu)',
    () => (doctorSrc.match(/Alamat Home Care \(rumah yang dikunjungi\)/g) || []).length === 2);
 
