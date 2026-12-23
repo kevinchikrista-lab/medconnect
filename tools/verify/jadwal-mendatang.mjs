@@ -84,5 +84,44 @@ const { jadwalXData, jadwalBody } = await import('../../js/pages/jadwal.js');
 ok('dokter terkunci pada jadwalnya sendiri, tanpa pilihan dokter lain', () => jadwalXData('d_2').includes("dokter: 'd_2'") && !jadwalBody('doctor').includes('Semua dokter') && jadwalBody().includes('Semua dokter'));
 ok('akun tanpa data dokter mendapat daftar kosong, bukan seluruh klinik', () => { const id = jadwalXData('').match(/dokter: '([^']*)'/)[1]; const x = store.jadwalMendatang({ today, doctorId: id }); return id && !x.vaksin.length && !x.kontrol.length; });
 
+// ---- Kalender & Pengingat Kontrol memakai pemilahan yang sama ----
+const hari = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString('en-CA'); };
+const auto = (id, p, n, o) => rm(id, p, { visit_type: 'vaccination', visit_date: hari(-30), diagnosis: 'Vaksinasi Hepatitis B', follow_up_date: hari(n), follow_up_notes: 'Vaksin dosis berikutnya', ...o });
+D.vaccinations = [
+  vax('p1', 'a', { date_given: hari(-30), next_dose_date: hari(3) }),
+  vax('p2', 'b', { date_given: hari(-30), next_dose_date: hari(3), approval_status: 'pending' }),
+  vax('p3', 'c', { date_given: hari(-30), next_dose_date: hari(3), approval_status: 'rejected' }),
+  vax('p4', 'd', { date_given: hari(-30), next_dose_date: hari(3) }),
+  vax('p5', 'd', { dose_number: 2, date_given: hari(-1) }),
+  vax('p6', 'anakP', { vaccine_name: 'DTP', date_given: hari(-30), next_dose_date: hari(5) }),
+];
+D.patients.push(pasien('anakP', hari(-90)));
+D.medical_records = [auto('q1', 'a', 3), auto('q2', 'b', 3), auto('q3', 'c', 3), auto('q4', 'd', 3), auto('q5', 'e', -4),
+  auto('q6', 'anakP', 5, { diagnosis: 'Vaksinasi DTP' }), rm('q7', 'f', { follow_up_date: hari(2), follow_up_notes: 'Cek tensi' })];
+D.appointments = [
+  { id: 'k1', patient_id: 'a', doctor_id: 'd_1', type: 'follow_up', date: hari(3), time_slot: '09:00', notes: 'Vaksin dosis berikutnya' },
+  { id: 'k2', patient_id: 'f', doctor_id: 'd_1', type: 'follow_up', date: hari(2), time_slot: '09:00', notes: 'Cek tensi' },
+];
+const P = store.dueReminders();
+const PP = id => P.filter(x => x.patient_id === id && x.title !== 'Kontrol ulang');
+ok('pengingat: hanya kontrol sungguhan yang berlabel kontrol', () => P.filter(x => x.kind === 'kontrol').map(x => x.id).join() === 'q7');
+ok('pengingat: dosis vaksin tampil sekali saja', () => PP('a').length === 1 && PP('a')[0].kind === 'vaksin');
+ok('pengingat: vaksinasi menunggu ACC tidak hilang, dan ditandai', () => PP('b').length === 1 && PP('b')[0].kind === 'vaksin' && PP('b')[0].pending);
+ok('pengingat: ditolak atau sudah dilanjutkan tidak ditagih', () => !PP('c').length && !PP('d').length);
+ok('pengingat: tanpa catatan vaksinasi tetap tampil sebagai vaksin', () => PP('e').length === 1 && PP('e')[0].kind === 'vaksin');
+ok('pengingat: dosis anak yang akan datang tidak hilang', () => PP('anakP').some(x => x.due === hari(5)));
+ok('pengingat: saringan jenis', () => store.dueReminders({ kind: 'kontrol' }).length === 1 && store.dueReminders({ kind: 'vaksin' }).every(x => x.kind === 'vaksin') && store.dueReminders({ kind: 'vaksin' }).length === P.length - 1);
+await store.markReminderSent(PP('e')[0].log_kind, PP('e')[0].id);
+ok('pengingat: tanda WA tercatat di rekam medisnya', () => D.medical_records.find(r => r.id === 'q5').wa_reminder_count === 1);
+sessionStorage.setItem('medconnect_user', JSON.stringify({ id: D.doctors.find(d => d.id === 'd_1').user_id, role: 'doctor' }));
+const { adminCalendar } = await import('../../js/pages/admin.js');
+const { doctorCalendar } = await import('../../js/pages/doctor.js');
+const ha = adminCalendar({}), hd = doctorCalendar({});
+ok('kalender: janji temu dosis ditandai vaksin beserta namanya', () => { const a = window.__adminCalendarAppts.find(x => x.id === 'k1'); return a.vaksin && a.type === 'vaccination' && a.notes.startsWith('Hepatitis B') && decodeURIComponent(a.wa).includes('*vaksinasi Hepatitis B*') && decodeURIComponent(a.wa).includes('/#/konfirmasi/k1'); });
+ok('kalender: kontrol sungguhan tetap kontrol', () => !window.__adminCalendarAppts.find(x => x.id === 'k2').vaksin && window.__adminCalendarFollowUps.find(x => x.id === 'q7').vaksin === false);
+ok('kalender: dosis yang punya janji temu tidak digandakan', () => !window.__adminCalendarFollowUps.some(x => x.id === 'q1') && window.__adminCalendarFollowUps.find(x => x.id === 'q5').vaksin);
+ok('kalender: saringan dokter bisa bekerja pada follow up', () => window.__adminCalendarFollowUps.every(x => x.doctor_id) && window.__adminCalendarVisits.every(x => x.doctor_id));
+ok('kalender admin & dokter punya bagian Vaksin Berikutnya', () => ha.includes('Vaksin Berikutnya') && hd.includes('Vaksin Berikutnya'));
+
 console.log(fails ? `\n${fails} GAGAL` : '\nSEMUA LOLOS');
 process.exit(fails ? 1 : 0);

@@ -3217,6 +3217,34 @@ export function doctorRmDebt() {
   </div>`;
 }
 
+// Kartu janji temu di Kalender dokter; dipakai untuk kontrol dan untuk vaksin.
+function kartuJanji(daftar) {
+  return `<template x-for="apt in ${daftar}" :key="apt.id">
+                <div class="p-3 rounded-lg bg-gray-50 border border-gray-100 hover:border-teal-200 transition">
+                  <div class="flex items-center gap-3">
+                    <span class="text-lg" x-text="typeIcons[apt.type] || '📋'"></span>
+                    <div class="flex-1">
+                      <p class="text-sm font-medium text-gray-800"><span x-text="apt.time_slot"></span> — <span x-text="apt.patient_name"></span></p>
+                      <p class="text-xs text-gray-500" x-text="apt.notes || apt.type"></p>
+                    </div>
+                    <span class="px-2 py-0.5 rounded-full text-xs font-medium" :class="statusColors[apt.status] || 'bg-gray-100 text-gray-600'" x-text="statusLabels[apt.status] || apt.status"></span>
+                  </div>
+                  <div class="flex gap-2 mt-2 flex-wrap items-center">
+                    <a x-show="apt.status === 'waiting' || apt.status === 'scheduled'" :href="'#/doctor/emr/'+apt.patient_id+'/new'" class="px-2 py-1 rounded text-xs font-medium text-white bg-teal-600 hover:bg-teal-700 transition">Mulai Konsultasi</a>
+                    <a x-show="apt.wa" :href="apt.wa" target="_blank" rel="noopener" @click="window.__logWaReminder('appointments', apt.id); apt.wa_reminder_count=(apt.wa_reminder_count||0)+1" class="inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold text-white bg-[#25D366] hover:brightness-95 transition"><svg viewBox="0 0 24 24" fill="currentColor" class="w-3.5 h-3.5"><path d="M12 2a9.9 9.9 0 00-8.5 15L2.2 21.7l4.8-1.3A9.9 9.9 0 1012 2zm0 18.1a8.2 8.2 0 01-4.2-1.1l-.3-.2-2.9.8.8-2.8-.2-.3A8.2 8.2 0 1112 20.1zm4.6-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1-.2.2-.6.8-.8 1-.1.1-.3.2-.5.1-.7-.3-1.4-.6-2-1.4-.5-.6-.8-1.2-.9-1.4-.1-.2 0-.4.1-.5l.4-.4c.1-.1.1-.3.2-.4 0-.1 0-.3 0-.4l-.8-1.9c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.4 0-.7.3-.2.2-.9.9-.9 2.1s.9 2.5 1 2.6c.1.2 1.8 2.7 4.3 3.8.6.3 1.1.4 1.5.5.6.2 1.1.2 1.6.1.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.1-1.2 0-.1-.2-.2-.4-.3z"/></svg>Ingatkan via WA</a>
+                    <button x-show="!apt.wa && apt.patient_id" @click.stop="window.__waAddPhone(apt.patient_id, apt.wa_msg, 'appointments', apt.id)" class="inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold text-white bg-[#25D366]/70 hover:bg-[#25D366] transition"><svg viewBox="0 0 24 24" fill="currentColor" class="w-3.5 h-3.5"><path d="M12 2a9.9 9.9 0 00-8.5 15L2.2 21.7l4.8-1.3A9.9 9.9 0 1012 2z"/></svg>Isi No. HP &amp; WA</button>
+                    <span x-show="apt.wa_reminder_count" x-cloak class="text-[11px] text-gray-400" x-text="'📤 Sudah di-WA '+apt.wa_reminder_count+'x'"></span>
+                  </div>
+                  <div class="mt-1.5">
+                    <span x-show="apt.patient_response==='confirmed'" x-cloak class="text-[11px] font-medium text-green-600">🟢 Hadir dikonfirmasi pasien</span>
+                    <span x-show="apt.patient_response==='reschedule'" x-cloak class="text-[11px] font-medium text-amber-600" x-text="'🟡 Pasien minta ganti hari'+(apt.proposed_date ? ': '+new Date(apt.proposed_date).toLocaleDateString('id-ID',{day:'numeric',month:'short'})+(apt.proposed_time ? ' '+apt.proposed_time : '') : '')"></span>
+                    <span x-show="!apt.patient_response" class="text-[11px] text-gray-400">⚪ Belum dikonfirmasi</span>
+                    <button x-show="apt.patient_response==='reschedule' && apt.proposed_date" x-cloak @click="if(confirm('Geser jadwal '+apt.patient_name+' ke '+new Date(apt.proposed_date).toLocaleDateString('id-ID')+(apt.proposed_time?' '+apt.proposed_time:'')+'?')){ window.__store.approveReschedule(apt.id); window.__showToast&&window.__showToast('Jadwal digeser', apt.patient_name+' → '+new Date(apt.proposed_date).toLocaleDateString('id-ID')); apt.date=apt.proposed_date; apt.time_slot=apt.proposed_time||apt.time_slot; apt.patient_response='confirmed'; apt.proposed_date=null; apt.proposed_time=null }" class="ml-2 px-2 py-0.5 rounded text-[11px] font-semibold text-white bg-amber-500 hover:bg-amber-600 transition">✔ Setujui & geser</button>
+                  </div>
+                </div>
+              </template>`;
+}
+
 export function doctorCalendar(params) {
   const doc = getDoctor();
   const today = new Date();
@@ -3246,8 +3274,10 @@ export function doctorCalendar(params) {
     const name = p?.full_name || a.patient_name || 'N/A';
     const dateLabel = formatDate(a.date) + (a.time_slot ? ' jam ' + a.time_slot : '');
     const confirmUrl = window.location.origin + '/#/konfirmasi/' + a.id;
-    const _m = waKontrolMsg(name, dateLabel, a.notes, confirmUrl);
-    return { ...a, patient_name: name, patient_id: a.patient_id, wa: waHref(p?.phone, _m), wa_msg: waMsgB64(_m) };
+    const vaksin = store.isAptVaksin(a);
+    const namaVaksin = vaksin ? store.namaVaksinApt(a) : '';
+    const _m = vaksin ? waVaksinMsg(name, dateLabel, namaVaksin, confirmUrl) : waKontrolMsg(name, dateLabel, a.notes, confirmUrl);
+    return { ...a, vaksin, type: vaksin ? 'vaccination' : a.type, notes: [namaVaksin, a.notes].filter(Boolean).join(' — '), patient_name: name, patient_id: a.patient_id, wa: waHref(p?.phone, _m), wa_msg: waMsgB64(_m) };
   });
   window.__calendarAppts = apptsData;
 
@@ -3269,6 +3299,8 @@ export function doctorCalendar(params) {
     allRecords: window.__calendarRecords || [],
     ${calendarTasksXData()},
     get selectedAppts() { return this.allAppts.filter(a => a.date === this.selectedDate).sort((a,b) => (a.time_slot||'').localeCompare(b.time_slot||'')); },
+    get selectedLain() { return this.selectedAppts.filter(a => !a.vaksin); },
+    get selectedVaksin() { return this.selectedAppts.filter(a => a.vaksin); },
     get selectedRecords() { return this.allRecords.filter(r => r.visit_date === this.selectedDate); },
     get selectedDateFormatted() { const d = new Date(this.selectedDate); return d.toLocaleDateString('id-ID', {weekday:'long', day:'numeric', month:'long', year:'numeric'}); },
     typeIcons: { visit:'🏥', vaccination:'💉', follow_up:'🔄', telemedicine:'📹' },
@@ -3296,20 +3328,28 @@ export function doctorCalendar(params) {
                 if (!d) return '<div></div>';
                 const dateStr = `${year}-${String(month+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
                 const recordCount = allRecords.filter(r => r.visit_date === dateStr).length;
-                const apptCount = allAppts.filter(a => a.date === dateStr).length;
+                const apptCount = apptsData.filter(a => !a.vaksin && a.date === dateStr).length;
+                const vaksinCount = apptsData.filter(a => a.vaksin && a.date === dateStr).length;
                 const isToday = isCurrentMonth && d === today.getDate();
                 const taskCount = calTasks.filter(t => t.due_date === dateStr && t.status !== 'done').length;
+                // Satu titik per jenis dulu, supaya tidak ada jenis yang tersembunyi
+                // oleh jenis lain yang jumlahnya banyak.
                 const base = [
-                  ...Array(Math.min(recordCount, 3)).fill('bg-green-500'),
-                  ...Array(Math.max(0, Math.min(apptCount, 3 - Math.min(recordCount, 3)))).fill('bg-teal-500'),
+                  ...(recordCount ? ['bg-green-500'] : []),
+                  ...(apptCount ? ['bg-teal-500'] : []),
+                  ...(vaksinCount ? ['bg-fuchsia-500'] : []),
                 ];
-                // Titik ungu = ada tugas pribadi jatuh tempo hari itu. Selalu
-                // diberi tempat (menggeser titik terakhir bila kuota 3 penuh)
-                // supaya tanggal yang ada tugasnya tidak pernah terlihat kosong.
-                const dotColors = taskCount ? base.slice(0, 2).concat('bg-indigo-500') : base;
+                // Titik nila = ada tugas pribadi jatuh tempo hari itu.
+                const dotColors = taskCount ? base.concat('bg-indigo-500') : base;
                 const dotsHtml = dotColors.map(c => `<span class="w-1.5 h-1.5 rounded-full ${isToday ? 'bg-white' : c}"></span>`).join('');
                 return `<button @click="selectedDate='${dateStr}'" :class="selectedDate==='${dateStr}' && !${isToday} ? 'bg-teal-100 text-teal-800 ring-2 ring-teal-400' : ''" class="relative py-2.5 rounded-lg transition hover:bg-teal-50 cursor-pointer ${isToday ? 'bg-teal-600 text-white hover:bg-teal-700 font-bold' : ''}"><span>${d}</span>${dotColors.length > 0 ? `<span class="absolute bottom-0.5 left-1/2 -translate-x-1/2 flex gap-0.5">${dotsHtml}</span>` : ''}</button>`;
               }).join('')}
+            </div>
+            <div class="flex items-center gap-4 mt-4 pt-3 border-t border-gray-100 text-xs text-gray-500 flex-wrap">
+              <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-green-500"></span>Rekam Medis</span>
+              <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-teal-500"></span>Janji Temu &amp; Kontrol</span>
+              <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-fuchsia-500"></span>Vaksin Berikutnya</span>
+              <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-indigo-500"></span>Tugas Saya</span>
             </div>
           </div>
           <div class="lg:col-span-2 bg-white border border-slate-100 rounded-3xl p-4">
@@ -3317,30 +3357,10 @@ export function doctorCalendar(params) {
             <p class="text-xs text-gray-500 mb-4" x-text="selectedDateFormatted"></p>
             <div class="space-y-2">
               <template x-if="selectedAppts.length === 0 && selectedRecords.length === 0 && selectedTasks.length === 0"><p class="text-gray-400 text-sm text-center py-8">Tidak ada jadwal, rekam medis, atau tugas di tanggal ini</p></template>
-              <template x-for="apt in selectedAppts" :key="apt.id">
-                <div class="p-3 rounded-lg bg-gray-50 border border-gray-100 hover:border-teal-200 transition">
-                  <div class="flex items-center gap-3">
-                    <span class="text-lg" x-text="typeIcons[apt.type] || '📋'"></span>
-                    <div class="flex-1">
-                      <p class="text-sm font-medium text-gray-800"><span x-text="apt.time_slot"></span> — <span x-text="apt.patient_name"></span></p>
-                      <p class="text-xs text-gray-500" x-text="apt.notes || apt.type"></p>
-                    </div>
-                    <span class="px-2 py-0.5 rounded-full text-xs font-medium" :class="statusColors[apt.status] || 'bg-gray-100 text-gray-600'" x-text="statusLabels[apt.status] || apt.status"></span>
-                  </div>
-                  <div class="flex gap-2 mt-2 flex-wrap items-center">
-                    <a x-show="apt.status === 'waiting' || apt.status === 'scheduled'" :href="'#/doctor/emr/'+apt.patient_id+'/new'" class="px-2 py-1 rounded text-xs font-medium text-white bg-teal-600 hover:bg-teal-700 transition">Mulai Konsultasi</a>
-                    <a x-show="apt.wa" :href="apt.wa" target="_blank" rel="noopener" @click="window.__logWaReminder('appointments', apt.id); apt.wa_reminder_count=(apt.wa_reminder_count||0)+1" class="inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold text-white bg-[#25D366] hover:brightness-95 transition"><svg viewBox="0 0 24 24" fill="currentColor" class="w-3.5 h-3.5"><path d="M12 2a9.9 9.9 0 00-8.5 15L2.2 21.7l4.8-1.3A9.9 9.9 0 1012 2zm0 18.1a8.2 8.2 0 01-4.2-1.1l-.3-.2-2.9.8.8-2.8-.2-.3A8.2 8.2 0 1112 20.1zm4.6-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1-.2.2-.6.8-.8 1-.1.1-.3.2-.5.1-.7-.3-1.4-.6-2-1.4-.5-.6-.8-1.2-.9-1.4-.1-.2 0-.4.1-.5l.4-.4c.1-.1.1-.3.2-.4 0-.1 0-.3 0-.4l-.8-1.9c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.4 0-.7.3-.2.2-.9.9-.9 2.1s.9 2.5 1 2.6c.1.2 1.8 2.7 4.3 3.8.6.3 1.1.4 1.5.5.6.2 1.1.2 1.6.1.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.1-1.2 0-.1-.2-.2-.4-.3z"/></svg>Ingatkan via WA</a>
-                    <button x-show="!apt.wa && apt.patient_id" @click.stop="window.__waAddPhone(apt.patient_id, apt.wa_msg, 'appointments', apt.id)" class="inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold text-white bg-[#25D366]/70 hover:bg-[#25D366] transition"><svg viewBox="0 0 24 24" fill="currentColor" class="w-3.5 h-3.5"><path d="M12 2a9.9 9.9 0 00-8.5 15L2.2 21.7l4.8-1.3A9.9 9.9 0 1012 2z"/></svg>Isi No. HP &amp; WA</button>
-                    <span x-show="apt.wa_reminder_count" x-cloak class="text-[11px] text-gray-400" x-text="'📤 Sudah di-WA '+apt.wa_reminder_count+'x'"></span>
-                  </div>
-                  <div class="mt-1.5">
-                    <span x-show="apt.patient_response==='confirmed'" x-cloak class="text-[11px] font-medium text-green-600">🟢 Hadir dikonfirmasi pasien</span>
-                    <span x-show="apt.patient_response==='reschedule'" x-cloak class="text-[11px] font-medium text-amber-600" x-text="'🟡 Pasien minta ganti hari'+(apt.proposed_date ? ': '+new Date(apt.proposed_date).toLocaleDateString('id-ID',{day:'numeric',month:'short'})+(apt.proposed_time ? ' '+apt.proposed_time : '') : '')"></span>
-                    <span x-show="!apt.patient_response" class="text-[11px] text-gray-400">⚪ Belum dikonfirmasi</span>
-                    <button x-show="apt.patient_response==='reschedule' && apt.proposed_date" x-cloak @click="if(confirm('Geser jadwal '+apt.patient_name+' ke '+new Date(apt.proposed_date).toLocaleDateString('id-ID')+(apt.proposed_time?' '+apt.proposed_time:'')+'?')){ window.__store.approveReschedule(apt.id); window.__showToast&&window.__showToast('Jadwal digeser', apt.patient_name+' → '+new Date(apt.proposed_date).toLocaleDateString('id-ID')); apt.date=apt.proposed_date; apt.time_slot=apt.proposed_time||apt.time_slot; apt.patient_response='confirmed'; apt.proposed_date=null; apt.proposed_time=null }" class="ml-2 px-2 py-0.5 rounded text-[11px] font-semibold text-white bg-amber-500 hover:bg-amber-600 transition">✔ Setujui & geser</button>
-                  </div>
-                </div>
-              </template>
+              <template x-if="selectedLain.length > 0"><p class="text-xs font-semibold text-teal-600 uppercase">Janji Temu &amp; Kontrol</p></template>
+              ${kartuJanji('selectedLain')}
+              <template x-if="selectedVaksin.length > 0"><p class="text-xs font-semibold text-fuchsia-700 uppercase pt-2">Vaksin Berikutnya</p></template>
+              ${kartuJanji('selectedVaksin')}
               <template x-if="selectedRecords.length > 0">
                 <p class="text-xs font-semibold text-gray-500 uppercase pt-2" x-show="selectedAppts.length > 0">Rekam Medis</p>
               </template>

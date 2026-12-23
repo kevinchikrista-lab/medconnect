@@ -170,8 +170,8 @@ export function waKontrolMsg(name, dateLabel, note, confirmUrl) {
   return `Halo ${name || 'Bapak/Ibu'},\n\nIni pengingat dari ${CLINIC}. Anda dijadwalkan *kontrol ulang* pada *${dateLabel}*.${note ? `\nCatatan: ${note}` : ''}${confirmUrl ? `\n\nMohon konfirmasi kehadiran Anda (atau minta ganti hari) di sini:\n${confirmUrl}` : ''}\n\nTerima kasih. 🙏`;
 }
 
-export function waVaksinMsg(name, dateLabel, vaccineName) {
-  return `Halo ${name || 'Bapak/Ibu'},\n\nIni pengingat dari ${CLINIC}. Jadwal *vaksinasi${vaccineName ? ' ' + vaccineName : ''}* berikutnya Anda pada *${dateLabel}*.\n\nMohon hadir tepat waktu ya. Terima kasih. 🙏`;
+export function waVaksinMsg(name, dateLabel, vaccineName, confirmUrl) {
+  return `Halo ${name || 'Bapak/Ibu'},\n\nIni pengingat dari ${CLINIC}. Jadwal *vaksinasi${vaccineName ? ' ' + vaccineName : ''}* berikutnya Anda pada *${dateLabel}*.\n\n${confirmUrl ? `Mohon konfirmasi kehadiran Anda (atau minta ganti hari) di sini:\n${confirmUrl}\n\n` : 'Mohon hadir tepat waktu ya. '}Terima kasih. 🙏`;
 }
 
 export function waBookingMsg(name, serviceName, dateLabel) {
