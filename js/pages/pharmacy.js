@@ -1,3 +1,4 @@
+import { fotoResepXData, fotoResepTombol, fotoResepModal } from '../foto-resep.js';
 import { store } from '../store.js';
 import { CONFIG } from '../config.js';
 import { kolomTanggalLahir } from '../usia.js';
@@ -483,6 +484,7 @@ export function pharmacyPrescriptions() {
       this.rxForm = { patient_id: '', doctor_id: (this.rxDoctors[0] && this.rxDoctors[0].id) || '', notes: '', items: [this.rxBlank()] };
       this.rxOpen = true;
     },
+    ${fotoResepXData({ daftar: 'this.rxForm.items', pasien: 'this.rxPasienNama(this.rxForm.patient_id)', catatan: 'this.rxForm.notes' })}
     rxAddItem() { this.rxForm.items.push(this.rxBlank()); },
     // Aturan pencarian yang sama dengan halaman lain: nama, No. RM, NIK, dan
     // nomor HP. Sebelumnya di sini hanya nama, jadi petugas yang mengetik No.
@@ -922,7 +924,10 @@ export function pharmacyPrescriptions() {
             <div class="mb-3">
               <div class="flex items-center justify-between mb-1">
                 <label class="block text-xs text-gray-600">Obat</label>
-                <button type="button" @click="rxAddItem()" class="text-xs text-purple-700 font-semibold">+ Tambah obat</button>
+                <div class="flex items-center gap-3">
+                  ${fotoResepTombol('text-xs text-purple-700 font-semibold')}
+                  <button type="button" @click="rxAddItem()" class="text-xs text-purple-700 font-semibold">+ Tambah obat</button>
+                </div>
               </div>
               <!-- Ringkasan alergi di atas tombol kirim, bukan hanya per baris:
                    yang menekan Kirim belum tentu baru saja melihat baris yang
@@ -981,6 +986,7 @@ export function pharmacyPrescriptions() {
           </div>
         </div>
 
+        ${fotoResepModal('rxPasienNama(rxForm.patient_id)')}
         ${pasienBaruModal()}
 </main>
     </div>
