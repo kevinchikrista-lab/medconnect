@@ -964,7 +964,7 @@ export function pharmacyPrescriptions() {
                          saat meng-ACC dan yang tercetak sebagai isi resepnya. -->
                     <div x-show="it.is_compound" x-cloak class="mt-2 p-2 rounded-lg bg-purple-50 border border-purple-200">
                       <label class="block text-[11px] text-purple-700 font-semibold mb-1">Komposisi Racikan * <span class="font-normal text-purple-500">(dibaca dokter &amp; apoteker, tidak tampil sebagai nama obat ke pasien)</span></label>
-                      <textarea x-model="it.compound_details" rows="2" class="w-full px-2 py-1.5 border border-purple-200 rounded text-sm bg-white focus:outline-none focus:ring-2 focus:ring-purple-400/50 resize-none" placeholder="cth: Codein 10mg + GG 100mg + Salbutamol 2mg + CTM 2mg per kapsul"></textarea>
+                      <textarea x-model="it.compound_details" :rows="Math.max(2, (it.compound_details || '').split(String.fromCharCode(10)).length)" class="w-full px-2 py-1.5 border border-purple-200 rounded text-sm bg-white focus:outline-none focus:ring-2 focus:ring-purple-400/50 resize-none" placeholder="Satu bahan per baris, cth:&#10;Codein tab 10 mg No. V"></textarea>
                     </div>
                   </div>
                 </template>

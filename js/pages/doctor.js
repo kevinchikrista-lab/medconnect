@@ -448,7 +448,7 @@ function oldRecordsPanelInner() {
             <div class="bg-gray-50 border border-gray-200 rounded-lg p-2 mb-1.5">
               <p class="text-xs font-medium text-gray-700" x-text="(rx.rx_number || '(tanpa nomor)') + (rx.pharmacy_name ? ' — ' + rx.pharmacy_name : '') + ' · ' + rx.status_label"></p>
               <template x-for="(i, idx) in rx.items" :key="idx">
-                <p class="text-xs text-gray-600 mt-0.5" x-text="'• ' + (i.is_compound ? (i.display_name + ' (Racikan): ' + i.compound_details) : (i.drug_name + ' ' + i.dosage)) + ' — ' + i.frequency + ' ' + i.time + ' (' + i.quantity + ' ' + i.unit + ')'"></p>
+                <p class="text-xs text-gray-600 mt-0.5 whitespace-pre-line" x-text="'• ' + (i.is_compound ? (i.display_name + ' (Racikan): ' + i.compound_details) : (i.drug_name + ' ' + i.dosage)) + ' — ' + i.frequency + ' ' + i.time + ' (' + i.quantity + ' ' + i.unit + ')'"></p>
               </template>
             </div>
           </template>
@@ -1956,7 +1956,7 @@ export function doctorEMRNew(params) {
                 <p class="text-xs text-gray-500">Foto resepnya sekali di sini. Setelah rekam medis disimpan, obatnya sudah terisi di e-resep, dan tampil di rekam medis ini begitu e-resepnya dikirim.</p>
                 <template x-for="(o, i) in rxFoto" :key="i">
                   <div class="flex items-start justify-between gap-2 mt-2 px-3 py-2 rounded-lg bg-gray-50 text-sm text-gray-700">
-                    <span class="min-w-0 break-words" x-text="[[o.drug_name, o.dosage].filter(Boolean).join(' '), o.compound_details, o.quantity && (o.quantity + ' ' + o.unit), o.frequency, o.time, o.instructions].filter(Boolean).join(' · ')"></span>
+                    <span class="min-w-0 break-words whitespace-pre-line" x-text="[[o.drug_name, o.dosage].filter(Boolean).join(' '), o.compound_details, o.quantity && (o.quantity + ' ' + o.unit), o.frequency, o.time, o.instructions].filter(Boolean).join(' · ')"></span>
                     <button type="button" @click="rxFoto.splice(i,1)" class="text-red-400 hover:text-red-600 text-xs shrink-0">Hapus</button>
                   </div>
                 </template>
@@ -2351,7 +2351,7 @@ export function doctorPrescriptionNew(params) {
                   <template x-for="(it, idx) in rx.items" :key="idx">
                     <label class="flex items-start gap-2 px-1.5 py-1.5 rounded-lg hover:bg-teal-50 cursor-pointer">
                       <input type="checkbox" x-model="it.dipilih" class="mt-0.5 w-4 h-4 rounded border-gray-300 text-teal-600">
-                      <span class="text-xs text-gray-700 flex-1 min-w-0" x-text="it.is_compound ? (it.display_name + ' (Racikan): ' + it.compound_details) : (it.drug_name + ' ' + it.dosage + ' — ' + it.frequency + ' ' + it.time)"></span>
+                      <span class="text-xs text-gray-700 flex-1 min-w-0 whitespace-pre-line" x-text="it.is_compound ? (it.display_name + ' (Racikan): ' + it.compound_details) : (it.drug_name + ' ' + it.dosage + ' — ' + it.frequency + ' ' + it.time)"></span>
                     </label>
                   </template>
                 </div>
@@ -2408,7 +2408,7 @@ export function doctorPrescriptionNew(params) {
               </div>
               <div x-show="item.is_compound" x-cloak class="mt-2 p-2 rounded-lg bg-purple-50 border border-purple-200">
                 <label class="block text-xs text-purple-700 font-medium mb-1">Komposisi Racikan (hanya dilihat dokter & apotek)</label>
-                <textarea x-model="item.compound_details" rows="2" class="w-full px-2 py-1.5 border border-purple-200 rounded text-sm bg-white focus:outline-none focus:ring-2 focus:ring-purple-400/50 resize-none" placeholder="cth: Codein 10mg + GG 100mg + Salbutamol 2mg + CTM 2mg per kapsul"></textarea>
+                <textarea x-model="item.compound_details" :rows="Math.max(2, (item.compound_details || '').split(String.fromCharCode(10)).length)" class="w-full px-2 py-1.5 border border-purple-200 rounded text-sm bg-white focus:outline-none focus:ring-2 focus:ring-purple-400/50 resize-none" placeholder="Satu bahan per baris, cth:&#10;Codein tab 10 mg No. V"></textarea>
               </div>
             </div>
           </template>
@@ -2565,7 +2565,7 @@ export function doctorPrescriptionEdit(params) {
                 <div><label class="block text-xs text-gray-500 mb-1">Durasi</label><input type="text" x-model="item.duration" class="w-full px-2 py-1.5 border border-gray-200 rounded text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
                 <div><label class="block text-xs text-gray-500 mb-1">Instruksi</label><input type="text" x-model="item.instructions" class="w-full px-2 py-1.5 border border-gray-200 rounded text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
               </div>
-              <div x-show="item.is_compound" x-cloak class="mt-2 p-2 rounded-lg bg-purple-50 border border-purple-200"><label class="block text-xs text-purple-700 font-medium mb-1">Komposisi Racikan</label><textarea x-model="item.compound_details" rows="2" class="w-full px-2 py-1.5 border border-purple-200 rounded text-sm bg-white focus:outline-none focus:ring-2 focus:ring-purple-400/50 resize-none"></textarea></div>
+              <div x-show="item.is_compound" x-cloak class="mt-2 p-2 rounded-lg bg-purple-50 border border-purple-200"><label class="block text-xs text-purple-700 font-medium mb-1">Komposisi Racikan</label><textarea x-model="item.compound_details" :rows="Math.max(2, (item.compound_details || '').split(String.fromCharCode(10)).length)" class="w-full px-2 py-1.5 border border-purple-200 rounded text-sm bg-white focus:outline-none focus:ring-2 focus:ring-purple-400/50 resize-none"></textarea></div>
             </div>
           </template>
           <button @click="items.push({drug_name:'',dosage:'',quantity:'',unit:'Tablet',frequency:'3 x 1',time:'Sesudah makan (PC)',duration:'',instructions:'',is_compound:false,compound_details:'',display_name:''})" class="w-full py-2 border-2 border-dashed border-gray-300 rounded-lg text-sm text-gray-500 hover:border-teal-400 hover:text-teal-600 transition">+ Tambah Obat</button>
