@@ -74,6 +74,14 @@ ok('fungsi belum dipasang diberi pesan yang jelas', () => /belum diaktifkan/.tes
 ok('aturan di luar dropdown tetap terbawa di instruksi', () => { const i = foto.jadiItemResep({ ...OBAT, frequency: '', instructions: '5 x sehari' }); return i.frequency === 'Sesuai petunjuk dokter' && i.instructions === '5 x sehari'; });
 ok('aturan yang tidak terbaca dibiarkan kosong, tidak diisi bawaan', () => foto.jadiItemResep({ ...OBAT, frequency: '' }).frequency === '');
 ok('nama berbeda ketahuan, nama disingkat tidak', () => foto.namaBeda('Tn. Andi', 'Budi Santoso') && !foto.namaBeda('Tn. Budi S', 'Budi Santoso') && !foto.namaBeda('', 'Budi'));
+const komp = foto.susunKomposisi;
+ok('komposisi racikan disusun satu bahan per baris dengan No. romawi', () =>
+  komp('Lameson tab 16 mg no V, Loratadine tab 10 mg no VI, Na Dic tab 50 mg no X') === 'Lameson tab 16 mg No. V\nLoratadine tab 10 mg No. VI\nNa Dic tab 50 mg No. X');
+ok('koma desimal, jumlah, dan isi kurung tidak ikut dipecah', () =>
+  komp('Dexamethasone 0,5 mg, no v, CTM (4 mg, tab) no. 10') === 'Dexamethasone 0,5 mg, No. V\nCTM (4 mg, tab) No. 10');
+ok('komposisi yang sudah per baris tidak berubah', () => komp('A 1 mg No. V\nB 2 mg No. X') === 'A 1 mg No. V\nB 2 mg No. X');
+b = await baca(200, { ok: true, obat: [{ ...OBAT, is_compound: true, compound_details: 'A 1 mg no V, B 2 mg no X' }] });
+ok('hasil foto langsung memakai susunan itu', () => b.obat[0].compound_details === 'A 1 mg No. V\nB 2 mg No. X');
 foto.simpanDrafResep('r1', { items: [OBAT], notes: '' });
 ok('titipan obat hanya untuk kunjungannya sendiri', () => foto.ambilDrafResep('r1').items.length === 1 && foto.ambilDrafResep('r2') === null);
 foto.hapusDrafResep('r1');

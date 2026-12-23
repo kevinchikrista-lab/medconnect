@@ -1460,7 +1460,7 @@ export function adminPatientDetail(params) {
                   return `<div class="bg-white border border-gray-100 rounded-lg p-2">
                     <p class="text-xs font-medium text-gray-700">${escHtml(rx.rx_number || '(tanpa nomor)')}${rxPharmacy ? ' — ' + escHtml(rxPharmacy.name) : ''} · ${escHtml(CONFIG.PRESCRIPTION_STATUS_LABELS[rx.status] || rx.status || '')}</p>
                     <div class="mt-1 space-y-0.5">${rxItems.map(i => i.is_compound
-                      ? `<p class="text-xs text-gray-600">• ${escHtml(i.display_name || i.drug_name)} (Racikan): ${escHtml(i.compound_details || '-')}</p>`
+                      ? `<p class="text-xs text-gray-600 whitespace-pre-line">• ${escHtml(i.display_name || i.drug_name)} (Racikan): ${escHtml(i.compound_details || '-')}</p>`
                       : `<p class="text-xs text-gray-600">• ${escHtml(i.drug_name)} ${escHtml(i.dosage||'')} — ${escHtml(i.frequency||'')} ${escHtml(i.time||'')} (${escHtml(String(i.quantity||'-'))} ${escHtml(i.unit||'')})</p>`
                     ).join('')}</div>
                   </div>`;

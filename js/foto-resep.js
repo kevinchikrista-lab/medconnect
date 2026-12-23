@@ -1,7 +1,7 @@
 import { supabase } from './supabase.js';
 import { CONFIG } from './config.js';
 
-// Foto resep -> isian obat. Dipakai Buat E-Resep (dokter) dan Susun Resep
+// Foto resep -> isian obat. Dipakai Kunjungan Baru dan Buat E-Resep (dokter) dan Susun Resep
 // (apotek). Pembacanya Edge Function "baca-resep"; hasilnya SELALU lewat layar
 // pemeriksaan dulu, tidak pernah langsung masuk ke resep.
 
@@ -45,11 +45,22 @@ export async function bacaFotoResep(dataUrl) {
   return { nama: res.nama_pasien || '', catatan: res.catatan || '', obat: (res.obat || []).map(tandai) };
 }
 
+// Komposisi racikan: satu bahan per baris, jumlahnya ditulis "No. V".
+// Koma yang bukan pemisah bahan dibiarkan: desimal (0,5 mg), isi kurung, dan
+// yang diikuti takaran atau jumlah (16 mg, no V).
+export function susunKomposisi(teks) {
+  return String(teks || '')
+    .replace(/\s*(?:[,;]|\s\+)(?!\s*(?:\d|no\b))(?![^(]*\))\s*/gi, '\n')
+    .replace(/\bno\b\.?\s*([ivxlc]+|\d+)\b/gi, (_, n) => 'No. ' + n.toUpperCase())
+    .split('\n').map(b => b.trim()).filter(Boolean).join('\n');
+}
+
 const satuanBawaan = o => (o.is_compound ? 'Puyer' : 'Tablet');
 
 // Yang ragu atau tanpa nama tidak ikut tercentang: orangnya harus memilih
 // sendiri setelah membandingkan dengan fotonya.
-function tandai(o) {
+function tandai(mentah) {
+  const o = { ...mentah, compound_details: susunKomposisi(mentah.compound_details) };
   const kurang = [];
   if (!o.drug_name) kurang.push('nama obat');
   if (!o.is_compound && !o.dosage) kurang.push('dosis');
@@ -81,9 +92,9 @@ export function namaBeda(diFoto, pasien) {
   return a.length > 0 && b.length > 0 && !a.some(k => b.includes(k));
 }
 
-// Obat yang difoto saat mengisi rekam medis menunggu di sini sampai e-resep
-// kunjungan itu dikirim, supaya fotonya cukup sekali. sessionStorage: tahan
-// muat ulang, hilang saat tab ditutup.
+// E-resep dari Kunjungan Baru yang gagal terkirim menunggu di sini, lalu diisikan
+// ke Buat E-Resep kunjungan itu supaya tidak diketik ulang. sessionStorage:
+// tahan muat ulang, hilang saat tab ditutup.
 const kunciDraf = recordId => 'rx_foto_' + recordId;
 export function simpanDrafResep(recordId, draf) {
   try { sessionStorage.setItem(kunciDraf(recordId), JSON.stringify(draf)); return true; } catch (e) { return false; }
@@ -164,7 +175,7 @@ export function fotoResepModal(pasien) {
                       <input type="checkbox" x-model="o.dipilih" :disabled="!o.drug_name" class="mt-0.5 w-4 h-4 rounded border-gray-300 text-teal-600">
                       <span class="flex-1 min-w-0 text-xs text-gray-600 space-y-0.5 break-words">
                         <span class="block text-sm font-semibold text-gray-800" x-text="[o.drug_name || 'Nama obat tidak terbaca', o.dosage].filter(Boolean).join(' ')"></span>
-                        <span x-show="o.is_compound" class="block text-purple-700" x-text="'Racikan: ' + o.compound_details"></span>
+                        <span x-show="o.is_compound" class="block text-purple-700 whitespace-pre-line" x-text="o.compound_details"></span>
                         <span class="block" x-text="[[o.quantity, o.unit].filter(Boolean).join(' '), o.frequency, o.time, o.duration, o.instructions].filter(Boolean).join(' · ')"></span>
                         <span class="block text-gray-400" x-text="'Tertulis: ' + o.tulisan_asli"></span>
                         <span x-show="o.ragu" class="block text-amber-800 font-medium" x-text="'Kurang jelas: ' + o.ragu"></span>
