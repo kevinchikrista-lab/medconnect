@@ -703,7 +703,6 @@ export function doctorEMR(params) {
   // tetap bisa dibaca dari sumber halamannya.
   const akses = aksesRM(params.patientId);
   if (!akses.boleh) return rmTerkunci(patient);
-  segarkanDraf();
   const records = store.getRecords(params.patientId);
   const vaccinations = store.getVaccinations(params.patientId);
 
@@ -947,7 +946,7 @@ export function doctorEMR(params) {
             return `<div class="bg-white border border-slate-100 rounded-3xl mb-4 overflow-hidden" x-data="{open:false}">
               <div class="p-4 cursor-pointer hover:bg-gray-50 transition flex items-center justify-between" @click="open=!open">
                 <div class="flex items-center gap-3"><div class="w-10 h-10 rounded-lg bg-teal-50 flex items-center justify-center"><svg class="w-5 h-5 text-teal-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg></div><div><p class="font-medium text-gray-800">${formatDate(r.visit_date)}</p><p class="text-sm text-gray-500">${r.diagnosis} — ${doctor?.full_name || ''}</p></div></div>
-                <div class="flex items-center gap-2">${drafRx ? '<span class="px-2 py-1 rounded text-xs font-medium bg-amber-100 text-amber-800">Resep belum dikirim</span>' : ''}${r.follow_up_date ? `<span class="px-2 py-1 rounded text-xs bg-blue-50 text-blue-700">Kontrol: ${formatDate(r.follow_up_date)}</span>` : ''}<svg class="w-5 h-5 text-gray-400 transition" :class="open && 'rotate-180'" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg></div>
+                <div class="flex items-center gap-2">${drafRx ? '<span class="px-2 py-1 rounded text-xs font-medium bg-amber-100 text-amber-800">Resep belum selesai</span>' : ''}${r.follow_up_date ? `<span class="px-2 py-1 rounded text-xs bg-blue-50 text-blue-700">Kontrol: ${formatDate(r.follow_up_date)}</span>` : ''}<svg class="w-5 h-5 text-gray-400 transition" :class="open && 'rotate-180'" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg></div>
               </div>
               <div x-show="open" x-cloak class="border-t border-gray-100 p-4 bg-gray-50/50">
                 <div class="grid lg:grid-cols-2 gap-4 text-sm">
@@ -960,14 +959,14 @@ export function doctorEMR(params) {
                 <div class="mt-4 pt-4 border-t border-gray-100">
                   <h4 class="font-semibold text-gray-700 mb-2 text-sm">Terapi Farmakologis (E-Resep)</h4>
                   ${drafRx ? drafResepKartu(drafRx, 'Obat kunjungan ini') : ''}
-                  ${rxList.length === 0 ? (drafRx ? '' : '<p class="text-sm text-gray-400">Belum ada e-resep dibuat untuk kunjungan ini</p>') : rxList.map(rx => {
+                  ${rxList.length === 0 ? (drafRx ? '' : '<p class="text-sm text-gray-600">Status resep: tidak ada resep</p>') : rxList.map(rx => {
                     const rxPharmacy = store.getPharmacy(rx.pharmacy_id);
                     const rxItems = store.getPrescriptionItems(rx.id);
                     const statusColors = { sent:'bg-blue-100 text-blue-700', preparing:'bg-amber-100 text-amber-700', ready:'bg-green-100 text-green-700', delivering:'bg-blue-100 text-blue-700', completed:'bg-green-100 text-green-700', rejected:'bg-red-100 text-red-700' };
                     return `<div class="bg-white border border-gray-100 rounded-xl p-3 mb-2">
                       <div class="flex items-center justify-between mb-1.5">
-                        <span class="text-sm font-medium text-gray-800">${rx.rx_number} — ${rxPharmacy?.name || 'N/A'}</span>
-                        <span class="px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[rx.status] || 'bg-gray-100'}">${CONFIG.PRESCRIPTION_STATUS_LABELS[rx.status] || rx.status}</span>
+                        <span class="text-sm font-medium text-gray-800">${rx.rx_number} — ${rx.rx_target === 'luar' ? 'Resep luar, ditebus pasien sendiri' : (rxPharmacy?.name || 'N/A')}</span>
+                        <span class="px-2 py-0.5 rounded-full text-xs font-medium ${rx.rx_target === 'luar' && rx.status !== 'cancelled' ? 'bg-amber-100 text-amber-700' : (statusColors[rx.status] || 'bg-gray-100')}">${rx.rx_target === 'luar' && rx.status !== 'cancelled' ? 'Resep Luar' : (CONFIG.PRESCRIPTION_STATUS_LABELS[rx.status] || rx.status)}</span>
                       </div>
                       ${rx.status === 'rejected' && rx.reject_reason ? `<p class="text-xs text-red-600 mb-1">Ditolak: ${escHtml(rx.reject_reason)}</p>` : ''}
                       <div class="space-y-1.5">${rxItems.map(i => i.is_compound ? `
@@ -1724,7 +1723,7 @@ export function doctorEMRNew(params) {
   const resepSudahAda = !!hutangIni && hutangIni.kind === 'rx';
   rxSetup(doc, patient, locations[0]);
   // Dua tombol simpan (atas & bawah): formulirnya panjang dan resepnya di ujung.
-  const tombolSimpan = `<button type="button" data-kirim-nanti x-show="rxIsi.length" x-cloak @click="saveRecord(true)" :disabled="saving || saved || suaraSibuk || kurang.length > 0" class="px-4 py-2 rounded-lg text-sm font-medium text-teal-700 bg-teal-50 hover:bg-teal-100 transition disabled:opacity-50">Simpan, Kirim Nanti</button><button type="button" data-simpan @click="rxIsi.length ? kirimOpen = true : saveRecord()" :disabled="saving || saved || suaraSibuk || kurang.length > 0" class="px-4 py-2 rounded-lg text-sm font-medium text-white disabled:opacity-50" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)"><span x-show="!saving && !saved" x-text="!rxIsi.length ? 'Simpan Rekam Medis' : 'Simpan dan Kirim E-Resep'"></span><span x-show="saving" x-cloak>Menyimpan...</span><span x-show="saved" x-cloak>Tersimpan!</span></button>`;
+  const tombolSimpan = `<button type="button" data-simpan @click="rxIsi.length ? kirimOpen = true : saveRecord()" :disabled="saving || saved || suaraSibuk || kurang.length > 0" class="px-4 py-2 rounded-lg text-sm font-medium text-white disabled:opacity-50" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)"><span x-show="!saving && !saved" x-text="!rxIsi.length ? 'Simpan Rekam Medis' : 'Simpan dan Kirim E-Resep'"></span><span x-show="saving" x-cloak>Menyimpan...</span><span x-show="saved" x-cloak>Tersimpan!</span></button>`;
   return `
   <div x-data="{
     sideOpen: window.innerWidth > 1024,
@@ -1783,8 +1782,8 @@ export function doctorEMRNew(params) {
       if (this.form.location === 'Home Care' && !this.form.location_detail.trim()) k.push('alamat Home Care');
       return k.concat(this.rxKurang);
     },
-    saveRecord(kirimNanti) {
-      if (this.rxIsi.length && !kirimNanti && !this.rxAlergiSetuju()) return;
+    saveRecord() {
+      if (this.rxIsi.length && !this.rxAlergiSetuju()) return;
       this.saving = true;
       const self = this;
       setTimeout(async function() {
@@ -1826,7 +1825,7 @@ export function doctorEMRNew(params) {
           else window.__showToast && window.__showToast('Tertaut', 'Rekam medis ini menjadi dasar dokumen tersebut.');
         }
         self.rmBaru = result;
-        if (result && self.rxIsi.length) await (kirimNanti ? self.simpanDrafKunjungan() : self.kirimResepKunjungan());
+        if (result && self.rxIsi.length) await self.kirimResepKunjungan();
         self.saving = false; self.kirimOpen = false; self.saved = true;
       }, 400);
     },
@@ -2150,7 +2149,6 @@ export function doctorPrescriptions() {
   // ATAS riwayat karena ini pekerjaan yang menunggu keputusan, bukan arsip —
   // dan selama belum diputuskan, resepnya tidak berlaku bagi siapa pun.
   const pending = store.getPendingRxForDoctor(doc?.id);
-  segarkanDraf();
   const belumDikirim = store.getRxDraftsByDoctor(doc?.id);
   return `
   <div x-data="{ sideOpen: window.innerWidth > 1024 }" class="min-h-screen bg-wash">
@@ -2171,7 +2169,7 @@ export function doctorPrescriptions() {
           </span>
           <span class="ms text-[20px] text-amber-600">chevron_right</span>
         </a>` : ''}
-        ${belumDikirim.length ? `<h2 class="text-xl font-bold text-gray-800 mb-3">Belum Dikirim</h2>
+        ${belumDikirim.length ? `<h2 class="text-xl font-bold text-gray-800 mb-3">Resep Belum Selesai</h2>
         <div class="mb-6">${belumDikirim.map(x => drafResepKartu(x.draf, ((store.getPatient(x.record.patient_id) || {}).full_name || 'Pasien') + ', ' + formatDate(x.record.visit_date))).join('')}</div>` : ''}
         <h2 class="text-xl font-bold text-gray-800 mb-6">Riwayat E-Resep</h2>
         <div class="bg-white border border-slate-100 rounded-3xl overflow-hidden">
@@ -2255,8 +2253,9 @@ function rxSetup(doc, patient, tempat) {
 function rxXData({ doc, patient, items, notes, alergi }) {
   const pharmacies = store.getPharmacies();
   return `items: ${items},
-    pharmacy_id: '${pharmacies[0]?.id || ''}', notes: ${notes}, delivery_method: 'pickup', delivery_address: '${qAttr(patient.address)}',
-    rxTarget: 'apotek', kirimOpen: false,
+    pharmacy_id: '${pharmacies.length === 1 ? pharmacies[0].id : ''}', notes: ${notes}, delivery_method: 'pickup', delivery_address: '${qAttr(patient.address)}',
+    // Sengaja belum terpilih: dokter yang menentukan apotek atau resep luar.
+    rxTarget: '', kirimOpen: false,
     get kirimObat() { return this.items.map(i => [i.drug_name, i.dosage].filter(Boolean).join(' ')).filter(Boolean).join(', '); },
     // Kop resep. Satu dokter bisa praktik di lebih dari satu tempat, jadi
     // kopnya dipilih di sini — bukan dipaku sekali untuk selamanya.
@@ -2400,12 +2399,13 @@ function rxKirimModal(kirim, sibuk) {
               </label>
               <label class="flex items-start gap-2 px-3 py-2 border rounded-lg text-sm cursor-pointer transition" :class="rxTarget==='luar' ? 'border-amber-400 bg-amber-50' : 'border-gray-200'">
                 <input type="radio" x-model="rxTarget" value="luar" class="mt-0.5 text-amber-600 focus:ring-amber-400/50">
-                <span><span class="font-medium text-gray-800">Resep Luar</span><span class="block text-xs text-gray-500">Pasien menebus di apotek pilihannya. Tidak dikirim ke apotek mitra — cukup dicetak.</span></span>
+                <span><span class="font-medium text-gray-800">Resep Luar</span><span class="block text-xs text-gray-500">Pasien diberi kertas resep, lalu mencari dan menebus obatnya sendiri.</span></span>
               </label>
             </div>
             <div x-show="rxTarget==='apotek'" x-cloak>
               <label class="block text-xs text-gray-500 mb-1">Apotek Mitra Tujuan</label>
               <select x-model="pharmacy_id" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50">
+                <option value="" disabled>Pilih apotek</option>
                 ${pharmacies.map(ph => `<option value="${ph.id}">${ph.name} — ${ph.address}</option>`).join('')}
               </select>
             </div>
@@ -2451,7 +2451,7 @@ function rxKirimModal(kirim, sibuk) {
             </div>
             <div class="flex gap-2 justify-end px-5 py-4 border-t border-gray-100">
               <button type="button" @click="kirimOpen = false" :disabled="${sibuk}" class="px-4 py-2.5 rounded-lg text-sm font-medium text-gray-600 border border-gray-200 disabled:opacity-50">Kembali</button>
-              <button type="button" data-kirim @click="${kirim}" :disabled="${sibuk} || (rxTarget==='apotek' && (!pharmacy_id || (delivery_method==='delivery' && !delivery_address.trim())))" class="px-4 py-2.5 rounded-lg text-sm font-medium text-white disabled:opacity-50" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)" x-text="${sibuk} ? 'Mengirim...' : (rxTarget==='luar' ? 'Buat Resep Luar' : 'Kirim ke Apotek')"></button>
+              <button type="button" data-kirim @click="${kirim}" :disabled="${sibuk} || !rxTarget || (rxTarget==='apotek' && (!pharmacy_id || (delivery_method==='delivery' && !delivery_address.trim())))" class="px-4 py-2.5 rounded-lg text-sm font-medium text-white disabled:opacity-50" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)" x-text="${sibuk} ? 'Mengirim...' : (!rxTarget ? 'Pilih tujuan dulu' : rxTarget==='luar' ? 'Buat Resep Luar' : 'Kirim ke Apotek')"></button>
             </div>
           </div>
         </div>`;
@@ -2476,56 +2476,41 @@ function rxKunjunganXData({ doc, patient, alergi, aktif }) {
       if (this.rxIsi.some(i => !i.frequency)) k.push('signa obat');
       return k;
     },
-    rmBaru: null, rxTerkirim: null, rxGalat: '', rxDraf: null,
+    rmBaru: null, rxTerkirim: null, rxGalat: '',
     async kirimResepKunjungan() {
       this.saving = true; this.rxGalat = '';
       const r = await this.kirimRx(this.rmBaru.id, this.rxIsi);
       const id = String(this.rmBaru.id);
-      if (r.success) { this.rxTerkirim = r.rx; this.rxDraf = null; await window.__store.deleteRxDraft(id); }
+      if (r.success) { this.rxTerkirim = r.rx; window.__store.deleteRxDraft(id); }
       else {
         this.rxGalat = r.error || 'Gagal menyimpan resep ke server.';
         // Supaya obatnya tidak perlu diketik ulang bila layar ini ditinggalkan.
-        await this.simpanDrafKunjungan();
+        window.__store.saveRxDraft(id, { items: this.rxIsi, notes: this.notes });
       }
       this.saving = false;
-    },
-    async simpanDrafKunjungan() { this.rxDraf = await window.__store.saveRxDraft(String(this.rmBaru.id), { items: this.rxIsi, notes: this.notes }); },`;
-}
-
-// Buka obat yang belum dikirim. Yang di perangkat ini langsung tampil, lalu
-// dicocokkan dengan server; yang sudah diketik dokter tidak pernah ditimpa.
-function drafXData(recordId) {
-  return `async bukaDraf() {
-      const pasang = () => {
-        const d = window.__store.getRxDraft('${recordId}');
-        if (!d) return '';
-        this.items = JSON.parse(JSON.stringify(d.items)); this.notes = d.notes || ''; this.adaDraf = true;
-        if ('rxBuka' in this) this.rxBuka = true;
-        return JSON.stringify([this.items, this.notes]);
-      };
-      const awal = pasang() || JSON.stringify([this.items, this.notes]);
-      const berubah = await window.__store.loadRxDrafts();
-      if (berubah && !this.kirimOpen && JSON.stringify([this.items, this.notes]) === awal) pasang();
     },`;
 }
 
-// Kartu obat yang belum dikirim, di rekam medis dan di menu E-Resep.
+// Isi lagi obat dari resep yang tadi gagal terkirim.
+function drafXData(recordId) {
+  return `bukaDraf() {
+      const d = window.__store.getRxDraft('${recordId}');
+      if (!d) return;
+      this.items = JSON.parse(JSON.stringify(d.items)); this.notes = d.notes; this.adaDraf = true;
+      if ('rxBuka' in this) this.rxBuka = true;
+    },`;
+}
+
+// Kartu resep yang gagal terkirim, di rekam medis dan di menu E-Resep.
 function drafResepKartu(draf, judul) {
   return `
                     <div data-draf-resep class="bg-amber-50 border border-amber-200 rounded-xl p-3 mb-2">
                       <div class="flex flex-wrap items-center justify-between gap-2">
-                        <p class="text-sm font-medium text-gray-800">${escHtml(judul)} <span class="ml-1 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800">Belum dikirim</span></p>
-                        <a href="#/doctor/prescriptions/new/${draf.record_id}" class="px-3 py-2 rounded-lg text-xs font-medium text-white bg-purple-600 hover:bg-purple-700 transition">Kirim E-Resep</a>
+                        <p class="text-sm font-medium text-gray-800">${escHtml(judul)} <span class="ml-1 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800">Belum selesai</span></p>
+                        <a href="#/doctor/prescriptions/new/${draf.record_id}" class="px-3 py-2 rounded-lg text-xs font-medium text-white bg-purple-600 hover:bg-purple-700 transition">Selesaikan Resep</a>
                       </div>
                       ${draf.items.map(i => `<p class="text-xs text-gray-600 mt-1 whitespace-pre-line break-words">&bull; ${escHtml([i.drug_name, i.dosage].filter(Boolean).join(' '))}${i.is_compound && i.compound_details ? '\n' + escHtml(i.compound_details) + '\n' : ' '}${escHtml([i.frequency, i.time, [i.quantity, i.unit].filter(Boolean).join(' ')].filter(Boolean).join(', '))}</p>`).join('')}
-                      ${draf.lokal ? '<p class="text-xs text-amber-800 mt-1.5">Hanya tersimpan di perangkat ini.</p>' : ''}
                     </div>`;
-}
-
-// Draf dari perangkat lain: ambil dari server, gambar ulang bila ada yang baru.
-function segarkanDraf() {
-  const hash = window.location.hash;
-  store.loadRxDrafts().then(b => { if (b && window.location.hash === hash) window.__rerender(); }).catch(() => {});
 }
 
 function eResepKunjungan() {
@@ -2535,7 +2520,7 @@ function eResepKunjungan() {
                 <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
                   <div>
                     <h4 class="font-semibold text-gray-800">E-Resep (Terapi Farmakologis)</h4>
-                    <p class="text-xs text-gray-500 mt-0.5">Kosongkan bila pasien tidak perlu obat.</p>
+                    <p class="text-xs text-gray-500 mt-0.5" x-text="rxIsi.length ? 'Tujuan resep dipilih saat menyimpan.' : 'Status: tidak ada resep. Isi bila pasien perlu obat.'"></p>
                   </div>
                   <div class="flex flex-wrap gap-2">
                     ${fotoResepTombol('px-3 py-2 rounded-lg text-sm font-medium text-teal-700 bg-teal-50 hover:bg-teal-100 transition')}
@@ -2556,8 +2541,8 @@ function hasilSimpanKunjungan(patientId, tampil) {
             <div class="w-16 h-16 rounded-full bg-green-100 flex items-center justify-center mx-auto mb-4"><svg class="w-8 h-8 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg></div>
             <h3 class="text-lg font-bold text-gray-800 mb-2">Rekam Medis Tersimpan!</h3>
             <p x-show="rxTerkirim" class="text-sm text-gray-600 mb-6"><span x-text="rxTerkirim && ('E-resep ' + rxTerkirim.rx_number)"></span> <span x-text="rxTarget === 'luar' ? 'sudah dibuat. Cetak untuk dibawa pasien.' : 'sudah dikirim ke apotek.'"></span></p>
-            <div x-show="rxGalat" class="text-sm text-left text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 mb-6" role="alert"><p class="font-medium">E-resep belum terkirim.</p><p class="mt-1 break-words" x-text="rxGalat"></p></div>
-            <p x-show="rxDraf" class="text-sm text-gray-600 mb-6">Obatnya tersimpan sebagai <b>belum dikirim</b>. Apotek dan pasien belum melihatnya. Tekan Kirim E-Resep di kunjungan ini bila sudah siap.<span x-show="rxDraf && rxDraf.lokal" class="block mt-2 text-amber-800">Untuk sementara drafnya hanya ada di perangkat ini.</span></p>
+            <div x-show="rxGalat" class="text-sm text-left text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 mb-6" role="alert"><p class="font-medium">Resep belum selesai, belum terkirim.</p><p class="mt-1 break-words" x-text="rxGalat"></p></div>
+            <p x-show="!rxTerkirim && !rxGalat" class="text-sm text-gray-600 mb-6">Status resep: tidak ada resep.</p>
             <div class="flex gap-2">
               <button type="button" x-show="rxGalat" @click="kirimResepKunjungan()" :disabled="saving" class="flex-1 py-2.5 rounded-xl text-sm font-semibold text-white disabled:opacity-50" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)" x-text="saving ? 'Mengirim...' : 'Kirim Lagi'"></button>
               <button type="button" x-show="rxTerkirim" @click="window.__printResep(rxTerkirim.id)" class="flex-1 py-2.5 rounded-xl text-sm font-medium text-purple-700 bg-purple-50 hover:bg-purple-100">Cetak Resep</button>
@@ -2590,19 +2575,12 @@ export function doctorPrescriptionNew(params) {
       const result = await this.kirimRx('${record.id}', this.items);
       this.sending = false; this.kirimOpen = false;
       if (result.success) {
-        this.sent = true; await window.__store.deleteRxDraft('${record.id}');
+        this.sent = true; window.__store.deleteRxDraft('${record.id}');
         if (isLuar) window.__showToast && window.__showToast('Resep luar dibuat', 'Klik tombol Cetak Kertas Resep pada daftar untuk mencetaknya.');
         setTimeout(() => window.location.hash='/doctor/prescriptions', 1000);
       } else {
         this.error = result.error || 'Gagal menyimpan resep ke server. Coba lagi.';
       }
-    },
-    async kirimNanti() {
-      this.sending = true;
-      const r = await window.__store.saveRxDraft('${record.id}', { items: this.items, notes: this.notes });
-      this.sending = false; this.sent = true;
-      window.__showToast && window.__showToast('Belum dikirim', r.lokal ? 'Obat tersimpan di perangkat ini saja.' : 'Obat tersimpan dan bisa dikirim nanti.');
-      setTimeout(() => window.location.hash='/doctor/emr/${patient.id}', 600);
     }
   }" x-init="bukaDraf()" class="min-h-screen bg-wash">
     ${doctorSidebar('prescriptions')}
@@ -2614,14 +2592,13 @@ export function doctorPrescriptionNew(params) {
           <div class="flex flex-wrap gap-2">
             ${fotoResepTombol('px-4 py-2 rounded-lg text-sm font-medium text-teal-700 bg-teal-50 hover:bg-teal-100 transition')}
             <button @click="openCopy()" class="px-4 py-2 rounded-lg text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 transition">Ambil dari Riwayat Pengobatan</button>
-            <button type="button" data-kirim-nanti @click="kirimNanti()" :disabled="sending || sent || items.some(i=>!i.drug_name || !i.frequency)" class="px-4 py-2 rounded-lg text-sm font-medium text-teal-700 bg-teal-50 hover:bg-teal-100 transition disabled:opacity-50">Simpan, Kirim Nanti</button>
             <button type="button" data-simpan @click="kirimOpen = true" :disabled="sending || sent || items.some(i=>!i.drug_name || !i.frequency)" class="px-4 py-2 rounded-lg text-sm font-medium text-white disabled:opacity-50" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)" x-text="sent ? 'Tersimpan!' : 'Kirim E-Resep'"></button>
           </div>
         </div>
 
         ${rxRiwayatModal()}
         ${rxKirimModal('send()', 'sending')}
-        <p x-show="adaDraf" x-cloak class="mb-4 px-4 py-3 rounded-xl bg-teal-50 border border-teal-200 text-teal-900 text-sm">Obat di bawah belum dikirim. Periksa lagi sebelum mengirim.</p>
+        <p x-show="adaDraf" x-cloak class="mb-4 px-4 py-3 rounded-xl bg-teal-50 border border-teal-200 text-teal-900 text-sm">Resep di bawah belum selesai karena gagal terkirim. Periksa lagi, lalu tekan Kirim E-Resep.</p>
         ${fotoResepModal('window.__rxPasienNama')}
         <div x-show="error" x-cloak class="mb-4 px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm font-medium" x-text="error"></div>
         <div class="bg-white border border-slate-100 rounded-3xl p-4 mb-4">
@@ -2822,7 +2799,7 @@ export function doctorEMREdit(params) {
   // ditulis ulang di sini: menyimpan rekam medis tidak boleh mengirimnya lagi.
   const resepAda = store.getPrescriptionsByRecord(record.id);
   const adaResepBerlaku = resepAda.some(rx => rx.status !== 'cancelled' && store.rxApprovalStatus(rx) !== 'rejected');
-  const tombolSimpan = `<button type="button" data-kirim-nanti x-show="rxIsi.length" x-cloak @click="saveEdit('', true)" :disabled="saving || saved || kurang.length > 0" class="px-4 py-2 rounded-lg text-sm font-medium text-teal-700 bg-teal-50 hover:bg-teal-100 transition disabled:opacity-50">Simpan, Kirim Nanti</button><button type="button" data-simpan @click="rxIsi.length ? kirimOpen = true : saveEdit()" :disabled="saving || saved || kurang.length > 0" class="px-4 py-2 rounded-lg text-sm font-medium text-white disabled:opacity-50" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)"><span x-show="!saving && !saved" x-text="!rxIsi.length ? 'Simpan Perubahan' : 'Simpan dan Kirim E-Resep'"></span><span x-show="saving" x-cloak>Menyimpan...</span><span x-show="saved" x-cloak>Tersimpan!</span></button>`;
+  const tombolSimpan = `<button type="button" data-simpan @click="rxIsi.length ? kirimOpen = true : saveEdit()" :disabled="saving || saved || kurang.length > 0" class="px-4 py-2 rounded-lg text-sm font-medium text-white disabled:opacity-50" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)"><span x-show="!saving && !saved" x-text="!rxIsi.length ? 'Simpan Perubahan' : 'Simpan dan Kirim E-Resep'"></span><span x-show="saving" x-cloak>Menyimpan...</span><span x-show="saved" x-cloak>Tersimpan!</span></button>`;
   return `
   <div x-data="{
     sideOpen: window.innerWidth > 1024, saving: false, saved: false,
@@ -2847,8 +2824,8 @@ export function doctorEMREdit(params) {
       if (this.form.location === 'Home Care' && !this.form.location_detail.trim()) k.push('alamat Home Care');
       return k.concat(this.rxKurang);
     },
-    saveEdit(tujuan, kirimNanti) {
-      if (this.rxIsi.length && !kirimNanti && !this.rxAlergiSetuju()) return;
+    saveEdit(tujuan) {
+      if (this.rxIsi.length && !this.rxAlergiSetuju()) return;
       this.saving = true;
       const self = this;
       setTimeout(async function() {
@@ -2858,12 +2835,12 @@ export function doctorEMREdit(params) {
         self.form.diagnosis_secondary = self.secondaries.join('; ');
         window.__store.updateRecord('${record.id}', self.form);
         self.rmBaru = window.__store.data.medical_records.find(r => r.id === '${record.id}');
-        if (self.rxIsi.length) await (kirimNanti ? self.simpanDrafKunjungan() : self.kirimResepKunjungan());
-        // Semua obat drafnya dihapus dokter: drafnya ikut hilang.
-        else if (self.adaDraf && self.rxBuka) await window.__store.deleteRxDraft('${record.id}');
+        if (self.rxIsi.length) await self.kirimResepKunjungan();
+        // Semua obatnya dihapus dokter: tidak ada lagi yang perlu diselesaikan.
+        else if (self.adaDraf) window.__store.deleteRxDraft('${record.id}');
         self.saving = false; self.kirimOpen = false; self.saved = true;
         // Bila ada resepnya, hasilnya ditampilkan dulu.
-        if (!self.rxTerkirim && !self.rxGalat && !self.rxDraf) setTimeout(function(){ window.location.hash = tujuan || '/doctor/emr/${record.patient_id}'; }, 800);
+        if (!self.rxTerkirim && !self.rxGalat) setTimeout(function(){ window.location.hash = tujuan || '/doctor/emr/${record.patient_id}'; }, 800);
       }, 400);
     }
   }" x-init="bukaDraf()" class="min-h-screen bg-wash">
@@ -2918,7 +2895,7 @@ export function doctorEMREdit(params) {
             ${adaResepBerlaku ? `<button type="button" x-show="!rxBuka" @click="rxBuka = true" class="w-full mt-3 py-2 border-2 border-dashed border-gray-300 rounded-lg text-sm text-gray-500 hover:border-teal-400 hover:text-teal-600 transition">+ Buat Resep Tambahan</button>
             <p x-show="rxBuka" x-cloak class="mt-3 text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">Isian di bawah menjadi resep baru yang terpisah. Untuk mengganti obat di resep yang sudah ada, pakai Ubah Resep. <button type="button" @click="rxBuka = false" class="font-semibold underline">Tidak jadi</button></p>` : ''}
           </div>` : ''}
-          <p x-show="adaDraf" x-cloak class="px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-sm">Obat di bawah belum dikirim ke apotek.</p>
+          <p x-show="adaDraf" x-cloak class="px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-sm">Resep di bawah belum selesai. Pilih tujuannya dengan Kirim E-Resep.</p>
           <template x-if="rxBuka">
             ${eResepKunjungan()}
           </template>
@@ -2930,7 +2907,7 @@ export function doctorEMREdit(params) {
         ${rxRiwayatModal()}
         ${rxKirimModal('saveEdit()', 'saving')}
         ${fotoResepModal('window.__rxPasienNama')}
-${hasilSimpanKunjungan(record.patient_id, 'saved && (rxTerkirim || rxGalat || rxDraf)')}
+${hasilSimpanKunjungan(record.patient_id, 'saved && (rxTerkirim || rxGalat)')}
       </main>
     </div>
   </div>`;

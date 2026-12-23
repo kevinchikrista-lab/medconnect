@@ -82,38 +82,17 @@ ok('resep yang dibatalkan: isian resep baru terbuka', sunting(rmId).f.rxBuka);
 rxE.status = 'sent';
 ok('Edit E-Resep punya Foto Resep', doctorPrescriptionEdit({ rxId: rxE.id }).includes('Foto Resep'));
 
-// Kirim nanti
-({ f } = buka()); f.items = [obat('Obat Racikan', { is_compound: true, compound_details: 'A mg No. V\nB mg No. VI' })]; b = jumlahRx();
-f.saveRecord(true); for (let i = 0; i < 40 && !f.saved; i++) await new Promise(r => setTimeout(r, 50));
-const idDraf = f.rmBaru.id;
-ok('Kirim Nanti: tidak menjadi resep apa pun, bertanda belum dikirim', jumlahRx() === b && !f.rxTerkirim && f.rxDraf.success && doctorEMR({ patientId: 'p_1' }).includes('data-draf-resep') && doctorPrescriptions().includes('Belum Dikirim'));
-e = sunting(idDraf); await e.f.bukaDraf();
-ok('Edit Rekam Medis membuka obat yang belum dikirim', e.f.rxBuka && e.f.items[0].compound_details.includes('B mg'));
-await simpanEdit(e.f);
-ok('sesudah dikirim, drafnya hilang', jumlahRx() === b + 1 && !store.getRxDraft(idDraf));
-
-// Server: draf tidak pernah masuk ke tabel resep; tabelnya belum ada = lokal.
-CONFIG.DEMO_MODE = false;
-let tabelAda = false; const kiriman = []; let baris = [];
-global.fetch = async (url, o = {}) => {
-  const j = (s, x) => ({ ok: s < 300, status: s, json: async () => x });
-  if (o.method && o.method !== 'GET') kiriman.push([o.method, url]);
-  if (!url.includes('/prescription_drafts')) return j(200, []);
-  if (!tabelAda) return j(404, { message: 'tidak ada' });
-  if (o.method === 'POST') { baris = JSON.parse(o.body).map(x => ({ id: 'srv1', ...x })); return j(201, baris); }
-  if (o.method === 'DELETE') { baris = []; return j(200, []); }
-  return j(200, baris);
-};
-store.data.medical_records.push({ id: 'rm-uuid', patient_id: 'p_1', doctor_id: 'd_1' });
-let d = await store.saveRxDraft('rm-uuid', { items: [obat('Cetirizine')], notes: '' });
-ok('tabel draf belum dipasang: tetap ada di perangkat ini dan diberi tahu', d.lokal && store.getRxDraft('rm-uuid').lokal);
-tabelAda = true;
-await store.loadRxDrafts();
-ok('begitu tabelnya ada, draf lokal menyusul ke server', baris.length === 1 && !store.getRxDraft('rm-uuid').lokal);
-ok('draf tidak pernah dikirim ke tabel resep atau notifikasi', kiriman.length > 0 && kiriman.every(k => k[1].includes('/prescription_drafts')));
-baris = [];
-await store.loadRxDrafts();
-ok('draf yang dihapus dari perangkat lain ikut hilang di sini', !store.getRxDraft('rm-uuid'));
+// Status resep
+({ f } = buka()); f.items = [obat('Cetirizine')];
+ok('ada obat: tujuan belum terpilih, tombol kirim terkunci sampai dipilih', f.rxTarget === '' && /data-kirim @click="[^"]*" :disabled="saving \|\| !rxTarget/.test(html));
+ok('tidak ada pilihan menunda pengiriman', !/Kirim Nanti/.test(html + doctorPrescriptionNew({ recordId: 'mr_1' }) + e.html));
+const { id: kosongId } = await store.createRecord({ patient_id: 'p_5', doctor_id: rx.doctor_id, anamnesis: 'Kontrol', diagnosis: 'Z00 - Kontrol', location: 'Klinik Utama Prima' });
+ok('tanpa obat: status tidak ada resep', doctorEMR({ patientId: 'p_5' }).includes('Status resep: tidak ada resep'));
+await store.createPrescription({ record_id: kosongId, doctor_id: rx.doctor_id, patient_id: 'p_5', rx_target: 'luar' }, [obat('Cetirizine')]);
+ok('resep luar disebut resep luar di rekam medis', doctorEMR({ patientId: 'p_5' }).includes('Resep luar, ditebus pasien sendiri'));
+store.saveRxDraft(kosongId, { items: [obat('Loratadine')], notes: '' });
+ok('yang gagal terkirim tampil sebagai belum selesai', doctorEMR({ patientId: 'p_5' }).includes('Resep belum selesai') && doctorPrescriptions().includes('Resep Belum Selesai'));
+store.deleteRxDraft(kosongId);
 
 console.log('\n' + (fails ? `❌ ${fails} gagal` : '✅ semua lolos'));
 process.exit(fails ? 1 : 0);
