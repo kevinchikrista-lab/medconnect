@@ -29,7 +29,7 @@ ok('store.tesSatusehatSandbox() memanggil supabase.invoke dengan nama fungsi yan
    () => new RegExp(`tesSatusehatSandbox\\(\\)\\s*\\{[^}]*supabase\\.invoke\\('${FN_NAME}'`, 's').test(storeSrc));
 
 ok('supabase.invoke() memanggil endpoint functions/v1/<nama>, bukan rest/v1',
-   () => /invoke\(fn, body = \{\}\)/.test(supabaseSrc) && /functions\/v1\/\$\{fn\}/.test(supabaseSrc));
+   () => /invoke\(fn, body = \{\}/.test(supabaseSrc) && /functions\/v1\/\$\{fn\}/.test(supabaseSrc));
 
 // Prefer: return=representation cuma dipahami PostgREST. Edge Function tidak
 // mendaftarkannya di Access-Control-Allow-Headers, jadi kalau invoke() masih

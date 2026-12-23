@@ -1,5 +1,6 @@
 import { store } from '../store.js';
 import { CONFIG } from '../config.js';
+import { fotoResepXData, fotoResepTombol, fotoResepModal, ambilDrafResep } from '../foto-resep.js';
 import { ICD10 } from '../icd10.js';
 import { homeCareNewPage, homeCareHistoryPage } from './homecare.js';
 import { chatListPage, chatThreadPage } from './chat.js';
@@ -1713,6 +1714,7 @@ export function doctorEMRNew(params) {
       })),
     })),
   }));
+  window.__rxPasienNama = patient.full_name || '';
   return `
   <div x-data="{
     sideOpen: window.innerWidth > 1024,
@@ -1760,6 +1762,11 @@ export function doctorEMRNew(params) {
       this.vaxForm.dose_schedule = window.__store.vaxRencana({ ...this.vaxForm, patient_id: '${patient.id}', date_given: this.visitDate, lama: this.vaxForm.dose_schedule || [], timpa: true });
       this.vaxForm.next_dose_date = this.vaxForm.dose_schedule.length ? this.vaxForm.dose_schedule[0].date : '';
     },
+    // Obat dari foto resep. Tidak ditulis ke kolom rekam medis: yang tampil
+    // sebagai Terapi Farmakologis adalah e-resep kunjungannya, jadi obatnya
+    // dititipkan ke formulir e-resep dan tidak pernah punya dua versi.
+    rxFoto: [], rxFotoCatatan: '',
+    ${fotoResepXData({ daftar: 'this.rxFoto', pasien: 'window.__rxPasienNama', catatan: 'this.rxFotoCatatan' })}
     saveRecord() {
       this.saving = true;
       const self = this;
@@ -1806,9 +1813,10 @@ export function doctorEMRNew(params) {
           else window.__showToast && window.__showToast('Tertaut', 'Rekam medis ini menjadi dasar dokumen tersebut.');
         }
         self.saving = false; self.saved = true; self.savedRecordId = savedId && !savedId.startsWith('id_') ? savedId : null;
+        if (self.savedRecordId && self.rxFoto.length) self.rxFotoSiap = window.__fotoResep.simpanDraf(self.savedRecordId, { items: self.rxFoto, notes: self.rxFotoCatatan });
       }, 400);
     },
-    savedRecordId: null,
+    savedRecordId: null, rxFotoSiap: false,
     ${riwayatXData(patient.id)}
     oldRecords: window.__oldRecords || [], selectedOldId: '', oldPanelOpen: window.innerWidth > 1024,
     get selectedOld() { return this.oldRecords.find(r => r.id === this.selectedOldId) || null; },
@@ -1937,6 +1945,19 @@ export function doctorEMRNew(params) {
                   <textarea x-model="form.therapy" rows="4" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50 resize-none" placeholder="Rencana terapi, tindakan, edukasi pasien..."></textarea>
                 </div>
               </div>
+              <div class="bg-white border border-slate-100 rounded-3xl p-4" data-terapi-obat>
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
+                  <h4 class="font-semibold text-gray-800">Terapi Farmakologis (Obat)</h4>
+                  ${fotoResepTombol('px-3 py-1.5 rounded-lg text-sm font-medium text-teal-700 bg-teal-50 hover:bg-teal-100 transition')}
+                </div>
+                <p class="text-xs text-gray-500">Foto resepnya sekali di sini. Setelah rekam medis disimpan, obatnya sudah terisi di e-resep, dan tampil di rekam medis ini begitu e-resepnya dikirim.</p>
+                <template x-for="(o, i) in rxFoto" :key="i">
+                  <div class="flex items-start justify-between gap-2 mt-2 px-3 py-2 rounded-lg bg-gray-50 text-sm text-gray-700">
+                    <span class="min-w-0 break-words" x-text="[[o.drug_name, o.dosage].filter(Boolean).join(' '), o.compound_details, o.quantity && (o.quantity + ' ' + o.unit), o.frequency, o.time, o.instructions].filter(Boolean).join(' · ')"></span>
+                    <button type="button" @click="rxFoto.splice(i,1)" class="text-red-400 hover:text-red-600 text-xs shrink-0">Hapus</button>
+                  </div>
+                </template>
+              </div>
               <div class="bg-white border border-slate-100 rounded-3xl p-4">
                 <h4 class="font-semibold text-gray-800 mb-3">Jadwal Kontrol Ulang</h4>
                 <div class="grid sm:grid-cols-2 gap-3">
@@ -2022,12 +2043,15 @@ export function doctorEMRNew(params) {
           ${oldRecordsPanelInner()}
         </aside>
         </div>
+        ${fotoResepModal('window.__rxPasienNama')}
         <!-- Success overlay -->
         <div x-show="saved" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40">
           <div class="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 text-center">
             <div class="w-16 h-16 rounded-full bg-green-100 flex items-center justify-center mx-auto mb-4"><svg class="w-8 h-8 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg></div>
             <h3 class="text-lg font-bold text-gray-800 mb-2">Rekam Medis Tersimpan!</h3>
-            <p class="text-sm text-gray-500 mb-6">Apakah Anda ingin membuat e-resep untuk kunjungan ini?</p>
+            <p x-show="!rxFoto.length" class="text-sm text-gray-500 mb-6">Apakah Anda ingin membuat e-resep untuk kunjungan ini?</p>
+            <p x-show="rxFoto.length && rxFotoSiap" class="text-sm text-gray-500 mb-6"><span x-text="rxFoto.length"></span> obat dari foto sudah terisi di e-resep. Tinggal diperiksa dan dikirim.</p>
+            <p x-show="rxFoto.length && !rxFotoSiap" class="text-sm text-amber-800 mb-6">Obat dari foto belum bisa dibawa ke e-resep, kemungkinan karena rekam medis ini belum sampai ke server. Foto lagi resepnya dari halaman Buat E-Resep.</p>
             <div class="flex gap-2">
               <a :href="savedRecordId ? '#/doctor/prescriptions/new/'+savedRecordId : '#/doctor/emr/${patient.id}'" class="flex-1 py-2.5 rounded-xl text-sm font-semibold text-white text-center" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">Ya, Buat E-Resep</a>
               <a href="#/doctor/emr/${patient.id}" class="flex-1 py-2.5 rounded-xl text-sm font-medium text-gray-600 border border-gray-200 text-center">Nanti Saja</a>
@@ -2225,11 +2249,14 @@ export function doctorPrescriptionNew(params) {
   // placeholder and very short tokens to avoid false positives). Passed via a
   // global so quotes/commas can't break the x-data attribute.
   window.__allergyTerms = (patient.allergies || '').split(/[,;\n]+/).map(s => s.trim().toLowerCase()).filter(t => t && t !== '-' && t.length >= 3);
+  window.__rxDraf = ambilDrafResep(record.id);
+  window.__rxPasienNama = patient.full_name || '';
   return `
   <div x-data="{
     sideOpen: window.innerWidth > 1024,
-    items: [{drug_name:'',dosage:'',quantity:'',unit:'Tablet',frequency:'3 x 1',time:'Sesudah makan (PC)',duration:'',instructions:'',is_compound:false,compound_details:'',display_name:''}],
-    pharmacy_id: '${pharmacies[0]?.id || ''}', notes: '', delivery_method: 'pickup', delivery_address: '${qAttr(patient.address)}',
+    dariFoto: !!window.__rxDraf,
+    items: window.__rxDraf ? window.__rxDraf.items : [{drug_name:'',dosage:'',quantity:'',unit:'Tablet',frequency:'3 x 1',time:'Sesudah makan (PC)',duration:'',instructions:'',is_compound:false,compound_details:'',display_name:''}],
+    pharmacy_id: '${pharmacies[0]?.id || ''}', notes: (window.__rxDraf && window.__rxDraf.notes) || '', delivery_method: 'pickup', delivery_address: '${qAttr(patient.address)}',
     rxTarget: 'apotek',
     // Kop resep. Satu dokter bisa praktik di lebih dari satu tempat, jadi
     // kopnya dipilih di sini — bukan dipaku sekali untuk selamanya.
@@ -2247,6 +2274,7 @@ export function doctorPrescriptionNew(params) {
     // Amlodipine-nya saja, bukan seluruh resep waktu itu), dan menambahkan
     // (bukan menimpa) supaya obat yang sudah diketik untuk kunjungan ini
     // tidak hilang begitu memilih dari riwayat.
+    ${fotoResepXData({ daftar: 'this.items', pasien: 'window.__rxPasienNama', catatan: 'this.notes' })}
     copyOpen: false, copyLoading: false, copyList: [],
     openCopy() {
       this.copyOpen = true; this.copyLoading = true;
@@ -2282,7 +2310,7 @@ export function doctorPrescriptionNew(params) {
       const result = await window.__store.createPrescription({record_id:'${record.id}',doctor_id:'${doc?.id}',patient_id:'${patient.id}',pharmacy_id:isLuar?null:this.pharmacy_id,notes:this.notes,rx_target:this.rxTarget,delivery_method:isLuar?'pickup':this.delivery_method,delivery_address:(!isLuar&&this.delivery_method==='delivery')?this.delivery_address:'',service_fee_enabled:this.serviceFeeEnabled,service_fee:this.serviceFeeEnabled?(parseInt(this.serviceFee)||0):0,kop_location_id:this.kopId||null}, this.items);
       this.sending = false;
       if (result.success) {
-        this.sent = true;
+        this.sent = true; window.__fotoResep.hapusDraf('${record.id}');
         if (isLuar) window.__showToast && window.__showToast('Resep luar dibuat', 'Klik tombol Cetak Kertas Resep pada daftar untuk mencetaknya.');
         setTimeout(() => window.location.hash='/doctor/prescriptions', 1000);
       } else {
@@ -2294,11 +2322,12 @@ export function doctorPrescriptionNew(params) {
     <div class="transition-all duration-300" :class="sideOpen ? 'lg:ml-64' : 'ml-0'">
       ${doctorHeader(doc)}
       <main class="p-4 lg:p-6 max-w-5xl mx-auto">
-        <div class="flex items-center justify-between mb-6">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-6">
           <h2 class="text-xl font-bold text-gray-800">Buat E-Resep</h2>
-          <div class="flex gap-2">
+          <div class="flex flex-wrap gap-2">
+            ${fotoResepTombol('px-4 py-2 rounded-lg text-sm font-medium text-teal-700 bg-teal-50 hover:bg-teal-100 transition')}
             <button @click="openCopy()" class="px-4 py-2 rounded-lg text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 transition">Ambil dari Riwayat Pengobatan</button>
-            <button @click="send()" :disabled="sending || sent || items.some(i=>!i.drug_name) || (rxTarget==='apotek' && delivery_method==='delivery' && !delivery_address.trim())" class="px-4 py-2 rounded-lg text-sm font-medium text-white disabled:opacity-50" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)"><span x-show="!sending && !sent" x-text="rxTarget==='luar' ? 'Simpan Resep Luar' : 'Kirim ke Apotek'"></span><span x-show="sending" x-cloak>Menyimpan...</span><span x-show="sent" x-cloak>Tersimpan!</span></button>
+            <button @click="send()" :disabled="sending || sent || items.some(i=>!i.drug_name || !i.frequency) || (rxTarget==='apotek' && delivery_method==='delivery' && !delivery_address.trim())" class="px-4 py-2 rounded-lg text-sm font-medium text-white disabled:opacity-50" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)"><span x-show="!sending && !sent" x-text="rxTarget==='luar' ? 'Simpan Resep Luar' : 'Kirim ke Apotek'"></span><span x-show="sending" x-cloak>Menyimpan...</span><span x-show="sent" x-cloak>Tersimpan!</span></button>
           </div>
         </div>
 
@@ -2331,6 +2360,9 @@ export function doctorPrescriptionNew(params) {
             </div>
           </div>
         </div>
+        <p x-show="dariFoto" x-cloak class="mb-4 px-4 py-3 rounded-xl bg-teal-50 border border-teal-200 text-teal-900 text-sm">Obat di bawah berasal dari foto resep di rekam medis. Periksa lagi sebelum mengirim.</p>
+        ${fotoResepModal('window.__rxPasienNama')}
+        <p x-show="items.some(i=>i.drug_name && !i.frequency)" x-cloak class="mb-4 px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-sm">Pilih dulu Signa yang masih kosong. Aturan pakainya tidak terbaca di foto.</p>
         <div x-show="error" x-cloak class="mb-4 px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm font-medium" x-text="error"></div>
         <div class="bg-white border border-slate-100 rounded-3xl p-4 mb-4">
           <!-- Pasien paling atas dan paling besar: yang pertama harus terbaca
@@ -2366,8 +2398,8 @@ export function doctorPrescriptionNew(params) {
                 <div x-show="!item.is_compound"><label class="block text-xs text-gray-500 mb-1">Dosis</label><input type="text" x-model="item.dosage" class="w-full px-2 py-1.5 border border-gray-200 rounded text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="500mg"></div>
                 <div><label class="block text-xs text-gray-500 mb-1">Jumlah</label><input type="number" x-model="item.quantity" class="w-full px-2 py-1.5 border border-gray-200 rounded text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
                 <div><label class="block text-xs text-gray-500 mb-1">Satuan</label><select x-model="item.unit" class="w-full px-2 py-1.5 border border-gray-200 rounded text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50">${CONFIG.DRUG_UNITS.map(u=>`<option>${u}</option>`).join('')}</select></div>
-                <div><label class="block text-xs text-gray-500 mb-1">Signa (Frekuensi)</label><select x-model="item.frequency" class="w-full px-2 py-1.5 border border-gray-200 rounded text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50">${CONFIG.SIGNA_OPTIONS.map(s=>`<option>${s}</option>`).join('')}</select></div>
-                <div><label class="block text-xs text-gray-500 mb-1">Waktu</label><select x-model="item.time" class="w-full px-2 py-1.5 border border-gray-200 rounded text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50">${CONFIG.SIGNA_TIME.map(s=>`<option>${s}</option>`).join('')}</select></div>
+                <div><label class="block text-xs text-gray-500 mb-1">Signa (Frekuensi)</label><select x-model="item.frequency" class="w-full px-2 py-1.5 border rounded text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" :class="item.frequency ? 'border-gray-200' : 'border-amber-400 bg-amber-50'"><option value="" disabled>Pilih signa</option>${CONFIG.SIGNA_OPTIONS.map(s=>`<option>${s}</option>`).join('')}</select></div>
+                <div><label class="block text-xs text-gray-500 mb-1">Waktu</label><select x-model="item.time" class="w-full px-2 py-1.5 border border-gray-200 rounded text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"><option value="">Tidak ditentukan</option>${CONFIG.SIGNA_TIME.map(s=>`<option>${s}</option>`).join('')}</select></div>
                 <div><label class="block text-xs text-gray-500 mb-1">Durasi</label><input type="text" x-model="item.duration" class="w-full px-2 py-1.5 border border-gray-200 rounded text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="5 hari"></div>
                 <div><label class="block text-xs text-gray-500 mb-1">Instruksi</label><input type="text" x-model="item.instructions" class="w-full px-2 py-1.5 border border-gray-200 rounded text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="Opsional"></div>
               </div>

@@ -22,9 +22,9 @@ function headers(token, opts = {}) {
 
 // Wraps fetch with a hard timeout so a flaky connection falls back to local
 // data quickly instead of hanging indefinitely.
-function fetchWithTimeout(url, options = {}) {
+function fetchWithTimeout(url, { timeoutMs = TIMEOUT_MS, ...options } = {}) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   return fetch(url, { ...options, signal: controller.signal }).finally(() => clearTimeout(timer));
 }
 
@@ -178,13 +178,13 @@ export const supabase = {
   // Edge Function -- server-side kode yang jalan di Supabase, dipakai untuk
   // apa pun yang perlu menyimpan rahasia (mis. client_secret SATUSEHAT) yang
   // tidak boleh ada di kode yang berjalan di browser siapa pun.
-  async invoke(fn, body = {}) {
+  async invoke(fn, body = {}, { timeoutMs } = {}) {
     try {
       const res = await authedFetch(`${SUPA_URL}/functions/v1/${fn}`, {
-        method: 'POST', body: JSON.stringify(body), noPrefer: true
+        method: 'POST', body: JSON.stringify(body), noPrefer: true, timeoutMs
       });
       const json = await res.json().catch(() => ({}));
-      if (!res.ok) return { error: json.error || `Gagal memanggil ${fn} (${res.status})` };
+      if (!res.ok) return { error: json.error || `Gagal memanggil ${fn} (${res.status})`, status: res.status };
       return json;
     } catch (e) { return { error: e.message || 'Network error' }; }
   },
