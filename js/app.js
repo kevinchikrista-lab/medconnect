@@ -9,6 +9,7 @@ import { doctorVaksin, doctorJadwal, doctorDashboard, doctorPatients, doctorReco
 import { patientDashboard, patientHistory, patientPrescriptions, patientServices, patientBooking, patientProfile, patientChatList, patientChatThread, patientChatStart } from './pages/patient.js';
 import { pharmacyDashboard, pharmacyPrescriptions, pharmacyCertificates, pharmacyInventory } from './pages/pharmacy.js';
 import { notificationsPage } from './pages/notifications.js';
+import { pantauPembaruan } from './pembaruan.js';
 import { posPage, canOpenPos } from './pages/pos.js';
 import { verifyPage } from './pages/verify.js';
 import { konfirmasiPage } from './pages/konfirmasi.js';
@@ -705,8 +706,9 @@ window.__generateVaxCert = async function(patientId, vaccineName, opts) {
 const isLocalHost = ['localhost', '127.0.0.1'].includes(window.location.hostname);
 if ('serviceWorker' in navigator && !isLocalHost) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
   });
+  pantauPembaruan();
 }
 
 // Wait for Alpine to be ready, then start the router
