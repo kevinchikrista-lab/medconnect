@@ -562,12 +562,12 @@ export function doctorPatients() {
   window.__patientsMine = Array.from(miliknya);
   // Editable snapshot keyed by id — the modal looks patients up by id (safe:
   // no free-text embedded in attributes), avoiding the special-char break.
-  window.__patientsForEdit = patients.map(p => ({ id: p.id, full_name: p.full_name || '', nik: p.nik || '', birth_date: p.birth_date || '', birth_date_estimated: !!p.birth_date_estimated, gender: p.gender || '', phone: p.phone || '', address: p.address || '', blood_type: p.blood_type || '', allergies: p.allergies || '', family_name: p.family_name || '', family_phone: p.family_phone || '', family_relation: p.family_relation || '' }));
+  window.__patientsForEdit = patients.map(p => ({ id: p.id, full_name: p.full_name || '', nik: p.nik || '', bpjs_number: p.bpjs_number || '', birth_date: p.birth_date || '', birth_date_estimated: !!p.birth_date_estimated, gender: p.gender || '', phone: p.phone || '', address: p.address || '', blood_type: p.blood_type || '', allergies: p.allergies || '', family_name: p.family_name || '', family_phone: p.family_phone || '', family_relation: p.family_relation || '' }));
   return `
   <div x-data="{ sideOpen: window.innerWidth > 1024, search: '', showNewForm: false,
     saya: window.__patientsMine || [],
     pernahSaya(id) { return this.saya.indexOf(id) !== -1; },
-    newPatient: { full_name:'',nik:'',birth_date:'',gender:'',phone:'',address:'',blood_type:'',allergies:'',family_name:'',family_phone:'',family_relation:'',email:'',password:'pasien123' },
+    newPatient: { full_name:'',nik:'',bpjs_number:'',birth_date:'',gender:'',phone:'',address:'',blood_type:'',allergies:'',family_name:'',family_phone:'',family_relation:'',email:'',password:'pasien123' },
     regSaving: false, regMsg: '', regMsgErr: false,
     saran: [], saranOpen: false, regKonfirmasi: false, regKembarId: '',
     cariSaran(buka) {
@@ -587,7 +587,7 @@ export function doctorPatients() {
           return;
         }
         window.__showToast && window.__showToast('Pasien tersimpan', hadEmail ? 'Pasien berhasil didaftarkan (tersimpan di cloud).' : 'Pasien didaftarkan tanpa email. Admin bisa menambahkan email nanti untuk login.');
-        this.newPatient = { full_name:'',nik:'',birth_date:'',gender:'',phone:'',address:'',blood_type:'',allergies:'',family_name:'',family_phone:'',family_relation:'',email:'',password:'pasien123' };
+        this.newPatient = { full_name:'',nik:'',bpjs_number:'',birth_date:'',gender:'',phone:'',address:'',blood_type:'',allergies:'',family_name:'',family_phone:'',family_relation:'',email:'',password:'pasien123' };
         this.showNewForm = false; this.regSaving = false; this.saran = []; this.saranOpen = false; this.regKonfirmasi = false; this.regKembarId = '';
         setTimeout(function(){ window.__rerender && window.__rerender(); }, 200);
       } catch (e) {
@@ -633,6 +633,7 @@ export function doctorPatients() {
             <div class="grid grid-cols-2 lg:grid-cols-3 gap-3 mb-4">
               <div class="relative"><label class="block text-xs text-gray-600 mb-1">Nama Lengkap *</label><input type="text" x-model="newPatient.full_name" @input.debounce.250ms="cariSaran(true)" @focus="saranOpen = saran.length > 0" @keydown.escape="saranOpen=false" autocomplete="off" required class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50">${saranPasienDropdown('#/doctor/emr/')}</div>
               <div><label class="block text-xs text-gray-600 mb-1">NIK <span class="text-gray-400">(opsional)</span></label><input type="text" x-model="newPatient.nik" @change="cariSaran(false)" maxlength="16" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
+              ${store.kolomBpjsAktif() ? `<div><label class="block text-xs text-gray-600 mb-1">Nomor BPJS</label><input type="text" inputmode="numeric" x-model="newPatient.bpjs_number" maxlength="16" placeholder="13 angka" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>` : ''}
               ${kolomTanggalLahir('newPatient', { ubah: 'cariSaran(false)', opsional: true })}
               <div><label class="block text-xs text-gray-600 mb-1">Jenis Kelamin</label><select x-model="newPatient.gender" @change="cariSaran(false)" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"><option value="">Pilih</option><option>Laki-laki</option><option>Perempuan</option></select></div>
               <div><label class="block text-xs text-gray-600 mb-1">Telepon</label><input type="tel" x-model="newPatient.phone" @change="cariSaran(false)" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
@@ -680,6 +681,7 @@ export function doctorPatients() {
                 <div class="grid grid-cols-2 gap-3">
                   <div class="col-span-2"><label class="block text-xs text-gray-600 mb-1">Nama Lengkap *</label><input type="text" x-model="editPatient.full_name" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
                   <div><label class="block text-xs text-gray-600 mb-1">NIK</label><input type="text" x-model="editPatient.nik" maxlength="16" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
+                  ${store.kolomBpjsAktif() ? `<div><label class="block text-xs text-gray-600 mb-1">Nomor BPJS</label><input type="text" inputmode="numeric" x-model="editPatient.bpjs_number" maxlength="16" placeholder="13 angka" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>` : ''}
                   ${kolomTanggalLahir('editPatient')}
                   <div><label class="block text-xs text-gray-600 mb-1">Jenis Kelamin</label><select x-model="editPatient.gender" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"><option value="">Pilih</option><option>Laki-laki</option><option>Perempuan</option></select></div>
                   <div><label class="block text-xs text-gray-600 mb-1">Telepon</label><input type="tel" x-model="editPatient.phone" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>

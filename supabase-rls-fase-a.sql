@@ -73,7 +73,8 @@ DO $$ DECLARE r RECORD; BEGIN
     EXECUTE format('DROP POLICY %I ON public.doctors', r.policyname); END LOOP; END $$;
 ALTER TABLE public.doctors ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "public_read_listed" ON public.doctors FOR SELECT TO anon USING (is_public_listed = true);
-CREATE POLICY "authenticated_all"  ON public.doctors FOR ALL TO authenticated USING (true) WITH CHECK (true);
+-- Hak mengubah (Owner / Super Admin) dipasang supabase-doctors-tulis.sql; jalankan lagi sesudah berkas ini.
+CREATE POLICY "login_baca" ON public.doctors FOR SELECT TO authenticated USING (true);
 
 -- articles: publik boleh baca; staf tulis.
 DO $$ DECLARE r RECORD; BEGIN
