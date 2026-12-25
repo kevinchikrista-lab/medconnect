@@ -1272,13 +1272,14 @@ class Store {
         const barisK = (this.data.users || []).find(x => x.id === user.id) || {};
         return { full_name: user.full_name || barisK.full_name || 'Kasir', phone: user.phone || barisK.phone || '', role: 'kasir' };
       }
+      case 'manager':
       case 'superadmin': {
         // Diambil dari baris profiles-nya, bukan dari objek sesi: objek sesi
         // dibekukan saat login dan tidak ikut berubah ketika izinnya diberikan
         // sesudah itu.
         const barisSA = (this.data.users || []).find(x => x.id === user.id) || {};
-        return { full_name: user.full_name || barisSA.full_name || 'Super Admin',
-          phone: user.phone || barisSA.phone || '', role: 'superadmin',
+        return { full_name: user.full_name || barisSA.full_name || (user.role === 'manager' ? 'Manager' : 'Super Admin'),
+          phone: user.phone || barisSA.phone || '', role: user.role,
           can_notes: barisSA.can_notes === true };
       }
       default: return null;
@@ -1304,14 +1305,29 @@ class Store {
     return this.data.users.filter(x => x.role === 'superadmin' && x.is_active !== false).length <= 1;
   }
 
-  // Siapa yang boleh membuka panel "To-Do & Tugas": semua Super Admin, plus
+  // Halaman Hak Akses dan semua perubahan akun (peran, email, password, status):
+  // hanya Owner yang emailnya terdaftar di CONFIG.HAK_AKSES_EMAILS.
+  canManageAccess(user) {
+    return !!user && user.role === 'owner'
+      && (CONFIG.HAK_AKSES_EMAILS || []).some(e => String(e).toLowerCase() === String(user.email || '').toLowerCase());
+  }
+
+  // Manager hanya membuka halaman di CONFIG.MANAGER_MENU; peran admin lain bebas.
+  canOpenAdminPath(user, path) {
+    if (!user || user.role !== 'manager') return true;
+    const [menu, ...sisa] = String(path).split('?')[0].replace(/^\/admin\/?/, '').split('/').filter(Boolean);
+    if (!menu) return true;
+    return CONFIG.MANAGER_MENU.includes(menu) && (!sisa.length || menu === 'calendar');
+  }
+
+  // Siapa yang boleh membuka panel "To-Do & Tugas": Super Admin dan Manager, plus
   // akun pemilik klinik yang terdaftar di CONFIG.TASK_MANAGER_EMAILS.
   // Cadangan: kalau tidak satu pun e-mail itu terdaftar di sistem (mis. akun
   // pemiliknya memakai alamat lain), Owner tetap diizinkan supaya panelnya
   // tidak jadi tidak bisa dibuka siapa pun.
   canManageTasks(user) {
     if (!user) return false;
-    if (user.role === 'superadmin') return true;
+    if (user.role === 'superadmin' || user.role === 'manager') return true;
     const allowed = (CONFIG.TASK_MANAGER_EMAILS || []).map(e => String(e).toLowerCase());
     const email = String(user.email || '').toLowerCase();
     if (allowed.includes(email)) return true;
@@ -1370,6 +1386,30 @@ class Store {
     const exists = this.data.users.find(u => String(u.email || '').toLowerCase() === String(newEmail || '').toLowerCase() && u.id !== userId);
     if (exists) return { error: 'Email sudah digunakan' };
     user.email = newEmail;
+    this._save();
+    return { success: true };
+  }
+
+  // Dipakai halaman Hak Akses. Server yang memutuskan (guard_profile_role);
+  // data lokal baru diubah setelah server menerima, supaya layar tidak pernah
+  // menampilkan peran yang sebenarnya ditolak.
+  async updateUserAccess(userId, patch) {
+    const user = (this.data.users || []).find(u => u.id === userId);
+    if (!user) return { error: 'User tidak ditemukan' };
+    const baru = {};
+    if ('role' in patch) baru.role = patch.role;
+    if ('is_active' in patch) baru.is_active = !!patch.is_active;
+    const jadi = { ...user, ...baru };
+    const aktif = u => u.is_active !== false;
+    if (user.role === 'owner' && aktif(user) && (jadi.role !== 'owner' || !aktif(jadi))
+        && !this.data.users.some(u => u.id !== userId && u.role === 'owner' && aktif(u))) {
+      return { error: 'Minimal harus ada satu akun Owner yang aktif' };
+    }
+    if (!CONFIG.DEMO_MODE) {
+      const r = await supabase.update('profiles', userId, baru);
+      if (!r || r.error) return { error: (r && r.error) || 'Perubahan ditolak server' };
+    }
+    Object.assign(user, baru);
     this._save();
     return { success: true };
   }
@@ -2308,7 +2348,7 @@ class Store {
     const kelompok = (r) => (r === 'owner' ? 'doctor' : r);
     const kembar = (this.data.users || []).find(u => kelompok(u.role) === kelompok(d.role) && this.normalizeName(this._namaAkun(u)) === nama);
     if (kembar) {
-      const label = { superadmin: 'Super Admin', doctor: 'Dokter', owner: 'Owner', pharmacy: 'Apotek' }[kembar.role] || kembar.role;
+      const label = { superadmin: 'Super Admin', doctor: 'Dokter', owner: 'Owner', pharmacy: 'Apotek', manager: 'Manager', kasir: 'Kasir' }[kembar.role] || kembar.role;
       return { error: 'Sudah ada akun ' + label + ' bernama ' + this._namaAkun(kembar) + (kembar.email && !isPlaceholderEmail(kembar.email) ? ' (' + kembar.email + ')' : '') + '. Akun tidak dibuat dua kali — ubah data akun yang sudah ada saja.' };
     }
     return null;
@@ -5508,7 +5548,7 @@ class Store {
   // kalau profilnya belum ada, e-mail dipakai sebagai label supaya tetap bisa
   // dipilih dan tidak muncul sebagai baris kosong.
   getStaffList() {
-    const ROLE_LABEL = { superadmin: 'Super Admin', owner: 'Owner', doctor: 'Dokter', pharmacy: 'Apotek' };
+    const ROLE_LABEL = { superadmin: 'Super Admin', owner: 'Owner', manager: 'Manager', doctor: 'Dokter', pharmacy: 'Apotek' };
     return (this.data.users || [])
       .filter(u => u.is_active !== false && ROLE_LABEL[u.role])
       .map(u => {
@@ -6928,7 +6968,7 @@ class Store {
     const b = { id: generateId(), ...booking, status: 'pending', created_at: new Date().toISOString() };
     if (!this.data.bookings) this.data.bookings = [];
     this.data.bookings.push(b);
-    this.data.users.filter(u => u.role === 'superadmin' || u.role === 'owner').forEach(u =>
+    this.data.users.filter(u => ['superadmin', 'owner', 'manager'].includes(u.role)).forEach(u =>
       this.addNotification(u.id, 'Pendaftaran Layanan Baru', `${booking.patient_name || 'Pasien'} mendaftar: ${booking.item_name || booking.service_name}. Tanggal: ${booking.preferred_date}`, 'system')
     );
     this._save();

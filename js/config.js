@@ -29,6 +29,17 @@ export const CONFIG = {
   // ditegakkan di server — lihat supabase-business-notes.sql.
   NOTES_MANAGER_EMAILS: ['kevinchikrista@gmail.com'],
 
+  // Halaman Hak Akses (#/admin/hak-akses: ubah peran, nonaktifkan akun) hanya
+  // untuk pemilik klinik. Ditegakkan juga di server: supabase-role-manager.sql.
+  HAK_AKSES_EMAILS: ['kevinchikrista@gmail.com'],
+
+  // Halaman /admin yang boleh dibuka peran 'manager'. Dipakai penjaga rute DAN
+  // menu samping, supaya keduanya tidak pernah berbeda. Sub-halaman tertutup,
+  // kecuali kalender (tahun/bulan) — lihat store.canOpenAdminPath.
+  // Isi rekam medis per pasien (/admin/patients/:id) sengaja tidak termasuk.
+  MANAGER_MENU: ['dashboard', 'tasks', 'patients', 'kunjungan', 'jadwal', 'reminders', 'vaksin',
+    'vaksin-jadwal', 'recap', 'bookings', 'calendar', 'umroh', 'stock', 'notifications'],
+
   // Yang boleh menandai cashback travel SUDAH / BELUM dibayar (#/admin/umroh).
   // Sengaja lebih sempit daripada yang boleh membuka halamannya: Super Admin
   // boleh melihat dan mengisi data jemaah, tapi keputusan "uangnya sudah
@@ -68,6 +79,8 @@ export const CONFIG = {
     DOCTOR: 'doctor',
     PATIENT: 'patient',
     PHARMACY: 'pharmacy',
+    KASIR: 'kasir',
+    MANAGER: 'manager',
   },
 
   PRESCRIPTION_STATUS: {

@@ -14,6 +14,7 @@ import { posPage, canOpenPos } from './pages/pos.js';
 import { verifyPage } from './pages/verify.js';
 import { konfirmasiPage } from './pages/konfirmasi.js';
 import { publicLandingPage, publicArticleDetail, publicGuestBooking } from './pages/landing.js';
+import { adminHakAkses, hakAksesData } from './pages/hakakses.js';
 import { issueSKD, printSKDById, renderSKDInto, SKD_LOADING_DOC } from './skd.js';
 import { editSKD } from './skdedit.js';
 import { printResepById } from './resep.js';
@@ -22,6 +23,7 @@ import { parseUsia as idaiParseUsia, usiaSpecLabel as idaiUsiaLabel } from './id
 
 window.__store = store;
 window.adminUsersData = adminUsersData;
+window.hakAksesData = hakAksesData;
 window.__issueSKD = issueSKD;
 window.__generateSKD = issueSKD; // backward-compatible alias
 window.__printSKD = printSKDById;
@@ -206,7 +208,7 @@ router.beforeEach = (path, meta) => {
   // every route in the app and disable the login gate entirely.
   if (path === '/') {
     if (user) {
-      const routes = { superadmin: '#/admin/dashboard', owner: '#/admin/dashboard', doctor: '#/doctor/dashboard', patient: '#/patient/dashboard', pharmacy: '#/pharmacy/dashboard', kasir: '#/poscashier' };
+      const routes = { superadmin: '#/admin/dashboard', owner: '#/admin/dashboard', doctor: '#/doctor/dashboard', patient: '#/patient/dashboard', pharmacy: '#/pharmacy/dashboard', kasir: '#/poscashier', manager: '#/admin/dashboard' };
       window.location.hash = routes[user.role] || '#/login';
       return false;
     }
@@ -217,7 +219,7 @@ router.beforeEach = (path, meta) => {
 
   if (publicPaths.some(p => path.startsWith(p))) {
     if (user) {
-      const routes = { superadmin: '#/admin/dashboard', owner: '#/admin/dashboard', doctor: '#/doctor/dashboard', patient: '#/patient/dashboard', pharmacy: '#/pharmacy/dashboard', kasir: '#/poscashier' };
+      const routes = { superadmin: '#/admin/dashboard', owner: '#/admin/dashboard', doctor: '#/doctor/dashboard', patient: '#/patient/dashboard', pharmacy: '#/pharmacy/dashboard', kasir: '#/poscashier', manager: '#/admin/dashboard' };
       window.location.hash = routes[user.role] || '#/login';
       return false;
     }
@@ -244,7 +246,7 @@ router.beforeEach = (path, meta) => {
   // /admin, /doctor, /pharmacy karena penerimanya bisa dari peran mana pun;
   // pasien tidak termasuk.
   if (path.startsWith('/tugas')) {
-    if (['superadmin', 'owner', 'doctor', 'pharmacy'].includes(user.role)) return true;
+    if (['superadmin', 'owner', 'manager', 'doctor', 'pharmacy'].includes(user.role)) return true;
     window.location.hash = '#/login';
     return false;
   }
@@ -270,7 +272,12 @@ router.beforeEach = (path, meta) => {
   // 'owner' is a combined SuperAdmin+Dokter account (see store.getProfile) — it
   // passes both guards below so it can switch between the two views without
   // ever logging out.
-  if (path.startsWith('/admin') && !['superadmin', 'owner'].includes(user.role)) { window.location.hash = '#/login'; return false; }
+  if (path.startsWith('/admin') && !['superadmin', 'owner', 'manager'].includes(user.role)) { window.location.hash = '#/login'; return false; }
+  // Halaman Hak Akses: hanya pemilik klinik. Pagar yang sesungguhnya ada di
+  // server (trigger guard_profile_role, supabase-role-manager.sql).
+  if (path.startsWith('/admin/hak-akses') && !store.canManageAccess(user)) { window.location.hash = '#/admin/dashboard'; return false; }
+  // Manager: hanya menu operasional (CONFIG.MANAGER_MENU).
+  if (path.startsWith('/admin') && !store.canOpenAdminPath(user, path)) { window.location.hash = path.startsWith('/admin/patients/') ? '#/admin/patients' : '#/admin/dashboard'; return false; }
   if (path.startsWith('/doctor') && !['doctor', 'owner'].includes(user.role)) { window.location.hash = '#/login'; return false; }
   if (path.startsWith('/patient') && user.role !== 'patient') { window.location.hash = '#/login'; return false; }
   if (path.startsWith('/pharmacy') && user.role !== 'pharmacy') { window.location.hash = '#/login'; return false; }
@@ -296,6 +303,7 @@ router.add('/konfirmasi/:apptId', (p) => render(konfirmasiPage, p));
 // Admin
 router.add('/admin/dashboard', () => render(adminDashboard));
 router.add('/admin/users', () => render(adminUsers));
+router.add('/admin/hak-akses', () => render(adminHakAkses));
 router.add('/admin/patients', () => render(adminPatients));
 router.add('/admin/kunjungan', () => render(adminKunjunganHariIni));
 router.add('/admin/reminders', () => render(adminReminders));

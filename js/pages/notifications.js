@@ -21,7 +21,7 @@ export function notificationsPage() {
   const user = getUser();
   const notifications = store.getNotifications(user?.id);
   const unread = notifications.filter(n => !n.is_read).length;
-  const rolePrefix = { superadmin: 'admin', owner: 'admin', doctor: 'doctor', patient: 'patient', pharmacy: 'pharmacy' }[user?.role] || 'patient';
+  const rolePrefix = { superadmin: 'admin', owner: 'admin', manager: 'admin', doctor: 'doctor', patient: 'patient', pharmacy: 'pharmacy' }[user?.role] || 'patient';
   const backLink = `#/${rolePrefix}/dashboard`;
 
   const typeIcons = {

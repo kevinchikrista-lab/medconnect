@@ -28,6 +28,9 @@
 --
 -- Jalankan sekali di Supabase SQL editor (sesudah supabase-superadmin-staff.sql).
 -- Aman diulang. Tidak menghapus data apa pun.
+-- Kalau diulang sesudah peran 'manager' ada, jalankan lagi
+-- supabase-role-manager.sql setelahnya (berkas itu menimpa daftar peran,
+-- is_pos_manager, is_pos_cashier, dan pagar akun di bawah).
 -- =============================================================================
 
 -- ---- 1. Peran 'kasir' ------------------------------------------------------
