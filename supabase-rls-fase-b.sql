@@ -43,7 +43,7 @@ CREATE OR REPLACE FUNCTION public.is_staff()
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $fn$
   SELECT EXISTS (
     SELECT 1 FROM public.profiles
-    WHERE auth_id = auth.uid() AND role <> 'patient'
+    WHERE auth_id = auth.uid() AND role NOT IN ('patient', 'apoteker')
   )
 $fn$;
 

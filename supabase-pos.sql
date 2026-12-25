@@ -456,6 +456,7 @@ $fn$;
 
 -- ---- 9. Kas keluar/masuk non-penjualan --------------------------------------
 -- p = { kind, entry_date, account, method, amount, item_id, qty, unit_cost, description }
+-- Versi terbaru fungsi ini ada di supabase-apoteker.sql.
 CREATE OR REPLACE FUNCTION public.pos_cash_entry(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $fn$
 DECLARE

@@ -15,6 +15,7 @@ import { verifyPage } from './pages/verify.js';
 import { konfirmasiPage } from './pages/konfirmasi.js';
 import { publicLandingPage, publicArticleDetail, publicGuestBooking } from './pages/landing.js';
 import { adminHakAkses, hakAksesData } from './pages/hakakses.js';
+import { apotekerPage, apotekerApp } from './pages/apoteker.js';
 import { issueSKD, printSKDById, renderSKDInto, SKD_LOADING_DOC } from './skd.js';
 import { editSKD } from './skdedit.js';
 import { printResepById } from './resep.js';
@@ -24,6 +25,7 @@ import { parseUsia as idaiParseUsia, usiaSpecLabel as idaiUsiaLabel } from './id
 window.__store = store;
 window.adminUsersData = adminUsersData;
 window.hakAksesData = hakAksesData;
+window.apotekerApp = apotekerApp;
 window.__issueSKD = issueSKD;
 window.__generateSKD = issueSKD; // backward-compatible alias
 window.__printSKD = printSKDById;
@@ -208,7 +210,7 @@ router.beforeEach = (path, meta) => {
   // every route in the app and disable the login gate entirely.
   if (path === '/') {
     if (user) {
-      const routes = { superadmin: '#/admin/dashboard', owner: '#/admin/dashboard', doctor: '#/doctor/dashboard', patient: '#/patient/dashboard', pharmacy: '#/pharmacy/dashboard', kasir: '#/poscashier', manager: '#/admin/dashboard' };
+      const routes = { superadmin: '#/admin/dashboard', owner: '#/admin/dashboard', doctor: '#/doctor/dashboard', patient: '#/patient/dashboard', pharmacy: '#/pharmacy/dashboard', kasir: '#/poscashier', apoteker: '#/apoteker', manager: '#/admin/dashboard' };
       window.location.hash = routes[user.role] || '#/login';
       return false;
     }
@@ -219,7 +221,7 @@ router.beforeEach = (path, meta) => {
 
   if (publicPaths.some(p => path.startsWith(p))) {
     if (user) {
-      const routes = { superadmin: '#/admin/dashboard', owner: '#/admin/dashboard', doctor: '#/doctor/dashboard', patient: '#/patient/dashboard', pharmacy: '#/pharmacy/dashboard', kasir: '#/poscashier', manager: '#/admin/dashboard' };
+      const routes = { superadmin: '#/admin/dashboard', owner: '#/admin/dashboard', doctor: '#/doctor/dashboard', patient: '#/patient/dashboard', pharmacy: '#/pharmacy/dashboard', kasir: '#/poscashier', apoteker: '#/apoteker', manager: '#/admin/dashboard' };
       window.location.hash = routes[user.role] || '#/login';
       return false;
     }
@@ -241,6 +243,9 @@ router.beforeEach = (path, meta) => {
   }
   // Akun kasir hanya punya halaman POS.
   if (user.role === 'kasir') { window.location.hash = '#/poscashier'; return false; }
+  // Apoteker klinik hanya punya halaman Stok & Pembelian.
+  if (path.startsWith('/apoteker')) { if (user.role === 'apoteker') return true; window.location.hash = '#/login'; return false; }
+  if (user.role === 'apoteker') { window.location.hash = '#/apoteker'; return false; }
 
   // "Tugas Saya" — halaman tugas yang didelegasikan. Sengaja di luar prefiks
   // /admin, /doctor, /pharmacy karena penerimanya bisa dari peran mana pun;
@@ -294,6 +299,7 @@ router.add('/booking-tamu/:serviceId', (p) => render(publicGuestBooking, p));
 // Auth pages
 router.add('/login', () => render(loginPage));
 router.add('/poscashier', () => render(posPage));
+router.add('/apoteker', () => render(apotekerPage));
 router.add('/register', () => render(registerPage));
 router.add('/forgot-password', () => render(forgotPasswordPage));
 router.add('/reset-password', () => render(resetPasswordPage));

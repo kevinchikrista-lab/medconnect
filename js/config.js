@@ -80,6 +80,7 @@ export const CONFIG = {
     PATIENT: 'patient',
     PHARMACY: 'pharmacy',
     KASIR: 'kasir',
+    APOTEKER: 'apoteker',
     MANAGER: 'manager',
   },
 

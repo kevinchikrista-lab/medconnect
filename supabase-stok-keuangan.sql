@@ -144,6 +144,7 @@ BEGIN
 END;
 $fn$;
 
+-- Versi terbaru fungsi ini ada di supabase-apoteker.sql.
 CREATE OR REPLACE FUNCTION public.pos_stock_adjust(p_item_id uuid, p_actual numeric, p_reason text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $fn$
 DECLARE v_item public.pos_items%ROWTYPE; v_diff numeric; v_val numeric;
