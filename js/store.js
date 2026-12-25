@@ -1,3 +1,4 @@
+import { sandiAwal } from './sandi.js';
 import { teksUsia } from './usia.js';
 import { CONFIG } from './config.js';
 import { supabase } from './supabase.js';
@@ -1225,7 +1226,7 @@ class Store {
         if (hasEmail) {
           const authRes = await fetch(CONFIG.SUPABASE_URL + '/auth/v1/signup', {
             method: 'POST', headers: { 'apikey': CONFIG.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email, password: userData.password || 'default123' })
+            body: JSON.stringify({ email, password: userData.password || sandiAwal() })
           }).then(r => r.json());
           if (authRes.error) return { error: authRes.error.message || authRes.msg || 'Gagal membuat akun login' };
           authId = authRes.user?.id || null;
@@ -1285,9 +1286,10 @@ class Store {
       // langsung di profiles.full_name (lihat supabase-superadmin-staff.sql),
       // supaya beberapa Super Admin bisa dibedakan satu sama lain.
       // Kasir POS: sama seperti Super Admin, namanya ada di profiles.full_name.
+      case 'apoteker':
       case 'kasir': {
         const barisK = (this.data.users || []).find(x => x.id === user.id) || {};
-        return { full_name: user.full_name || barisK.full_name || 'Kasir', phone: user.phone || barisK.phone || '', role: 'kasir' };
+        return { full_name: user.full_name || barisK.full_name || (user.role === 'apoteker' ? 'Apoteker' : 'Kasir'), phone: user.phone || barisK.phone || '', role: user.role };
       }
       case 'manager':
       case 'superadmin': {
@@ -2384,7 +2386,7 @@ class Store {
     const kelompok = (r) => (r === 'owner' ? 'doctor' : r);
     const kembar = (this.data.users || []).find(u => kelompok(u.role) === kelompok(d.role) && this.normalizeName(this._namaAkun(u)) === nama);
     if (kembar) {
-      const label = { superadmin: 'Super Admin', doctor: 'Dokter', owner: 'Owner', pharmacy: 'Apotek', manager: 'Manager', kasir: 'Kasir' }[kembar.role] || kembar.role;
+      const label = { superadmin: 'Super Admin', doctor: 'Dokter', owner: 'Owner', pharmacy: 'Apotek', manager: 'Manager', kasir: 'Kasir', apoteker: 'Apoteker' }[kembar.role] || kembar.role;
       return { error: 'Sudah ada akun ' + label + ' bernama ' + this._namaAkun(kembar) + (kembar.email && !isPlaceholderEmail(kembar.email) ? ' (' + kembar.email + ')' : '') + '. Akun tidak dibuat dua kali — ubah data akun yang sudah ada saja.' };
     }
     return null;

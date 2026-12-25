@@ -9,6 +9,7 @@ import { tasksSetup, tasksXData, tasksBody, calendarTasksSetup, calendarTasksXDa
 import { umrohSetup, umrohXData, umrohBody } from './umroh.js';
 import { saranPasienDropdown } from '../saran-pasien.js';
 import { kolomTanggalLahir } from '../usia.js';
+import { sandiAwal } from '../sandi.js';
 import { jadwalXData, jadwalBody } from './jadwal.js';
 import { vaxAnakXData, vaxAnakBody, vaxScheduleXData, vaxScheduleBody } from './vaksin.js';
 
@@ -52,8 +53,8 @@ export function adminDashboard() {
         ${!bolehUsers ? '' : `<div class="bg-white border border-slate-100 rounded-3xl">
           <div class="p-4 border-b border-gray-100 flex justify-between items-center"><h3 class="font-semibold text-gray-800">User Terbaru</h3><a href="#/admin/users" class="text-xs text-teal-600 hover:text-teal-700">Lihat Semua</a></div>
           <div class="divide-y divide-gray-50">${recentUsers.map(u => {
-            const roleLabels = { superadmin: 'Super Admin', doctor: 'Dokter', owner: 'Owner', patient: 'Pasien', pharmacy: 'Apotek', manager: 'Manager', kasir: 'Kasir' };
-            const roleColors = { superadmin: 'bg-slate-800 text-white', doctor: 'bg-teal-100 text-teal-700', owner: 'bg-amber-100 text-amber-700', patient: 'bg-blue-100 text-blue-700', pharmacy: 'bg-purple-100 text-purple-700', manager: 'bg-indigo-100 text-indigo-700', kasir: 'bg-green-100 text-green-700' };
+            const roleLabels = { superadmin: 'Super Admin', doctor: 'Dokter', owner: 'Owner', patient: 'Pasien', pharmacy: 'Apotek', manager: 'Manager', kasir: 'Kasir', apoteker: 'Apoteker' };
+            const roleColors = { superadmin: 'bg-slate-800 text-white', doctor: 'bg-teal-100 text-teal-700', owner: 'bg-amber-100 text-amber-700', patient: 'bg-blue-100 text-blue-700', pharmacy: 'bg-purple-100 text-purple-700', manager: 'bg-indigo-100 text-indigo-700', kasir: 'bg-green-100 text-green-700', apoteker: 'bg-fuchsia-100 text-fuchsia-700' };
             return `<div class="p-4 flex items-center justify-between hover:bg-gray-50 transition">
               <div class="flex items-center gap-3"><div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">${(u.profile?.full_name || u.profile?.name || u.email).charAt(0).toUpperCase()}</div><div><p class="text-sm font-medium text-gray-800">${u.profile?.full_name || u.profile?.name || u.email}</p><p class="text-xs text-gray-500">${u.email}</p></div></div>
               <div class="flex items-center gap-2"><span class="px-2 py-1 rounded-full text-xs font-medium ${roleColors[u.role] || 'bg-gray-100'}">${roleLabels[u.role] || u.role}</span><span class="w-2 h-2 rounded-full ${u.is_active ? 'bg-green-500' : 'bg-red-500'}"></span></div>
@@ -103,6 +104,7 @@ export function adminUsers() {
           <button @click="filter='patient'" :class="filter==='patient' ? 'bg-teal-600 text-white' : 'bg-white text-gray-600 border border-gray-200'" class="px-3 py-1.5 rounded-lg text-sm font-medium transition">Pasien</button>
           <button @click="filter='pharmacy'" :class="filter==='pharmacy' ? 'bg-teal-600 text-white' : 'bg-white text-gray-600 border border-gray-200'" class="px-3 py-1.5 rounded-lg text-sm font-medium transition">Apotek</button>
           <button @click="filter='kasir'" :class="filter==='kasir' ? 'bg-teal-600 text-white' : 'bg-white text-gray-600 border border-gray-200'" class="px-3 py-1.5 rounded-lg text-sm font-medium transition">Kasir</button>
+          <button @click="filter='apoteker'" :class="filter==='apoteker' ? 'bg-teal-600 text-white' : 'bg-white text-gray-600 border border-gray-200'" class="px-3 py-1.5 rounded-lg text-sm font-medium transition">Apoteker</button>
           <button @click="filter='manager'" :class="filter==='manager' ? 'bg-teal-600 text-white' : 'bg-white text-gray-600 border border-gray-200'" class="px-3 py-1.5 rounded-lg text-sm font-medium transition">Manager</button>
           <div class="relative flex-1 min-w-[200px]"><svg class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg><input type="text" x-model="search" class="w-full pl-9 pr-4 py-1.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="Cari..."></div>
         </div>
@@ -115,13 +117,13 @@ export function adminUsers() {
               <a x-show="createKembarId" x-cloak :href="'#/admin/patients/' + createKembarId" @click="showCreate=false" class="ml-1 font-semibold underline">Buka profil pasien yang sudah ada &rarr;</a>
             </div>
             <form @submit.prevent="createUser">
-              <div class="mb-3"><label class="block text-xs text-gray-600 mb-1">Role *</label><select x-model="newUser.role" @change="cariSaran(false)" required class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"><option value="">Pilih Role</option>${aturAkun ? '<option value="superadmin">Super Admin</option><option value="manager">Manager (operasional)</option><option value="doctor">Dokter</option>' : ''}${canCreateOwner ? `<option value="owner">Owner (SuperAdmin + Dokter)</option>` : ''}<option value="patient">Pasien</option>${aturAkun ? '<option value="pharmacy">Apotek Mitra</option><option value="kasir">Kasir (hanya menu POS)</option>' : ''}</select><p x-show="newUser.role==='superadmin'" x-cloak class="text-[11px] text-gray-400 mt-1">Super Admin bisa lebih dari satu. Setiap Super Admin punya akses penuh ke konsol admin, termasuk panel To-Do &amp; Tugas.</p><p x-show="newUser.role==='kasir'" x-cloak class="text-[11px] text-gray-400 mt-1">Kasir hanya bisa membuka menu POS (myprima.id/poscashier): berjualan, cetak struk, laporan harian, dan catat pengeluaran kas kecil. Katalog harga, pembelian stok, dan pencairan klaim dipegang Super Admin; neraca &amp; laba rugi hanya Owner.</p></div>
+              <div class="mb-3"><label class="block text-xs text-gray-600 mb-1">Role *</label><select x-model="newUser.role" @change="cariSaran(false)" required class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"><option value="">Pilih Role</option>${aturAkun ? '<option value="superadmin">Super Admin</option><option value="manager">Manager (operasional)</option><option value="doctor">Dokter</option>' : ''}${canCreateOwner ? `<option value="owner">Owner (SuperAdmin + Dokter)</option>` : ''}<option value="patient">Pasien</option>${aturAkun ? '<option value="pharmacy">Apotek Mitra</option><option value="kasir">Kasir (hanya menu POS)</option><option value="apoteker">Apoteker (stok dan persetujuan pembelian)</option>' : ''}</select><p x-show="newUser.role==='superadmin'" x-cloak class="text-[11px] text-gray-400 mt-1">Super Admin bisa lebih dari satu. Setiap Super Admin punya akses penuh ke konsol admin, termasuk panel To-Do &amp; Tugas.</p><p x-show="newUser.role==='kasir'" x-cloak class="text-[11px] text-gray-400 mt-1">Kasir hanya bisa membuka menu POS (myprima.id/poscashier): berjualan, cetak struk, laporan harian, dan catat pengeluaran kas kecil. Katalog harga, pembelian stok, dan pencairan klaim dipegang Super Admin; neraca &amp; laba rugi hanya Owner.</p></div>
               <div class="grid grid-cols-2 gap-3 mb-3">
                 <div class="col-span-2 relative"><label class="block text-xs text-gray-600 mb-1" x-text="newUser.role==='pharmacy' ? 'Nama Apotek *' : 'Nama Lengkap *'"></label><input type="text" x-model="newUser.full_name" @input.debounce.250ms="cariSaran(true)" @focus="saranOpen = saran.length > 0" @keydown.escape="saranOpen=false" autocomplete="off" required class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50">${saranPasienDropdown('#/admin/patients/')}
                   <div x-show="saranUser.length" x-cloak class="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5">
                     <p class="text-[11px] font-semibold text-amber-900">Sudah ada akun dengan nama serupa:</p>
                     <template x-for="u in saranUser" :key="u.id">
-                      <p class="text-[11.5px] text-amber-900"><span class="font-semibold" x-text="u.full_name"></span> <span class="text-amber-700" x-text="'· ' + ({superadmin:'Super Admin',manager:'Manager',kasir:'Kasir',doctor:'Dokter',owner:'Owner',pharmacy:'Apotek'}[u.role] || u.role) + (u.email ? ' · ' + u.email : ' · tanpa email')"></span></p>
+                      <p class="text-[11.5px] text-amber-900"><span class="font-semibold" x-text="u.full_name"></span> <span class="text-amber-700" x-text="'· ' + ({superadmin:'Super Admin',manager:'Manager',kasir:'Kasir',doctor:'Dokter',owner:'Owner',pharmacy:'Apotek',apoteker:'Apoteker'}[u.role] || u.role) + (u.email ? ' · ' + u.email : ' · tanpa email')"></span></p>
                     </template>
                   </div>
                 </div>
@@ -262,7 +264,7 @@ export function adminUsers() {
           <tbody class="divide-y divide-gray-50">
             <template x-for="user in filteredUsers" :key="user.id">
               <tr class="hover:bg-gray-50 transition">
-                <td class="px-4 py-3"><span class="px-2 py-1 rounded-full text-xs font-medium" :class="{'bg-teal-100 text-teal-700': user.role==='doctor', 'bg-amber-100 text-amber-700': user.role==='owner', 'bg-blue-100 text-blue-700': user.role==='patient', 'bg-purple-100 text-purple-700': user.role==='pharmacy', 'bg-slate-800 text-white': user.role==='superadmin', 'bg-green-100 text-green-700': user.role==='kasir', 'bg-indigo-100 text-indigo-700': user.role==='manager'}" x-text="user.role==='superadmin'?'Super Admin':user.role==='doctor'?'Dokter':user.role==='owner'?'Owner':user.role==='patient'?'Pasien':user.role==='kasir'?'Kasir':user.role==='manager'?'Manager':'Apotek'"></span></td>
+                <td class="px-4 py-3"><span class="px-2 py-1 rounded-full text-xs font-medium" :class="{'bg-teal-100 text-teal-700': user.role==='doctor', 'bg-amber-100 text-amber-700': user.role==='owner', 'bg-blue-100 text-blue-700': user.role==='patient', 'bg-purple-100 text-purple-700': user.role==='pharmacy', 'bg-slate-800 text-white': user.role==='superadmin', 'bg-green-100 text-green-700': user.role==='kasir', 'bg-indigo-100 text-indigo-700': user.role==='manager', 'bg-fuchsia-100 text-fuchsia-700': user.role==='apoteker'}" x-text="user.role==='superadmin'?'Super Admin':user.role==='doctor'?'Dokter':user.role==='owner'?'Owner':user.role==='patient'?'Pasien':user.role==='kasir'?'Kasir':user.role==='manager'?'Manager':user.role==='apoteker'?'Apoteker':'Apotek'"></span></td>
                 <td class="px-4 py-3 text-sm font-medium text-gray-800" x-text="user.profile?.full_name || user.profile?.name || '-'"></td>
                 <td class="px-4 py-3 text-sm hidden sm:table-cell"><span x-show="!user.no_email" class="text-gray-600" x-text="user.email"></span><span x-show="user.no_email" x-cloak class="text-xs px-2 py-0.5 rounded-full bg-amber-50 text-amber-600">Tanpa email — belum bisa login</span></td>
                 <td class="px-4 py-3 hidden md:table-cell"><span class="w-2 h-2 rounded-full inline-block" :class="user.is_active ? 'bg-green-500' : 'bg-red-500'"></span><span class="text-xs ml-1" x-text="user.is_active ? 'Aktif' : 'Nonaktif'"></span></td>
@@ -433,7 +435,7 @@ export function adminUsersData() {
         nama + (r.can_prescribe ? ' kini boleh menyusun resep (tetap perlu ACC dokter).' : ' tidak lagi boleh menyusun resep.'));
       setTimeout(function(){ window.__rerender && window.__rerender() }, 200);
     },
-    newUser: { role: '', full_name: '', email: '', password: 'default123', phone: '', sip_number: '', specialization: '', nik: '', birth_date: '', gender: '', license_no: '', address: '', family_name: '', family_phone: '', family_relation: '', can_prescribe: false },
+    newUser: { role: '', full_name: '', email: '', password: sandiAwal(), phone: '', sip_number: '', specialization: '', nik: '', birth_date: '', gender: '', license_no: '', address: '', family_name: '', family_phone: '', family_relation: '', can_prescribe: false },
     get filteredUsers() {
       let users = store.getUsers(this.filter || undefined);
       if (this.search) {
@@ -452,6 +454,7 @@ export function adminUsersData() {
       if (this.newUser.role !== 'patient' && !this.bolehAturAkun) { this.createMsg = 'Hanya Owner yang boleh membuat akun staf'; this.creating = false; return; }
       const hasEmail = !!(this.newUser.email && this.newUser.email.trim());
       const email = hasEmail ? this.newUser.email.trim() : store.makePlaceholderEmail();
+      if (hasEmail && String(this.newUser.password || '').length < 8) { this.createMsg = 'Password minimal 8 karakter'; this.creating = false; return; }
       // Defense in depth: the role dropdown already hides "Owner" for non-Owner
       // accounts, but this blocks it here too in case someone forces the value
       // via devtools — only an existing Owner may create another Owner, except
@@ -478,7 +481,7 @@ export function adminUsersData() {
           if (hasEmail) {
             const authRes = await fetch(CONFIG.SUPABASE_URL + '/auth/v1/signup', {
               method: 'POST', headers: { 'apikey': CONFIG.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
-              body: JSON.stringify({ email, password: this.newUser.password || 'default123' })
+              body: JSON.stringify({ email, password: this.newUser.password })
             }).then(r => r.json());
             if (authRes.error) { this.createMsg = authRes.error.message || authRes.msg || 'Gagal buat auth user'; this.creating = false; return; }
             authId = authRes.user?.id || null;
@@ -507,7 +510,7 @@ export function adminUsersData() {
             if (phBaru) await window.__store.ensureLocationForPharmacy(phBaru.id);
           }
           await window.__store.loadFromSupabase();
-          this.createMsg = hasEmail ? 'User berhasil dibuat! (tersimpan di cloud)' : 'Akun dibuat tanpa email — belum bisa login. Tambahkan email lewat tombol "Email" pada baris user untuk mengaktifkan login.';
+          this.createMsg = hasEmail ? 'User berhasil dibuat. Email ' + email + ', password awal ' + this.newUser.password + ' (catat sekarang, tidak ditampilkan lagi).' : 'Akun dibuat tanpa email — belum bisa login. Tambahkan email lewat tombol "Email" pada baris user untuk mengaktifkan login.';
         } catch(e) { this.createMsg = 'Error: ' + e.message; this.creating = false; return; }
       } else {
         const result = store.createUser({ ...this.newUser, name: this.newUser.full_name, confirmSameName: this.createKonfirmasi });
@@ -516,7 +519,7 @@ export function adminUsersData() {
       }
       this.creating = false;
       this.saran = []; this.saranUser = []; this.saranOpen = false; this.createKonfirmasi = false; this.createKembarId = '';
-      this.newUser = { role: '', full_name: '', email: '', password: 'default123', phone: '', sip_number: '', specialization: '', nik: '', birth_date: '', gender: '', license_no: '', address: '', family_name: '', family_phone: '', family_relation: '' };
+      this.newUser = { role: '', full_name: '', email: '', password: sandiAwal(), phone: '', sip_number: '', specialization: '', nik: '', birth_date: '', gender: '', license_no: '', address: '', family_name: '', family_phone: '', family_relation: '' };
       // filteredUsers reads from `store` directly (not an Alpine-reactive proxy),
       // so the list won't refresh on its own after a create — force a re-render.
       window.__showToast && window.__showToast('Tersimpan', this.createMsg);
@@ -529,23 +532,26 @@ export function adminUsersData() {
       if (!CONFIG.DEMO_MODE) {
         try {
           // If this account has no auth login yet — created without an email —
-          // create the Supabase Auth user now (with a temporary password) and
+          // create the Supabase Auth user now (with a random password) and
           // link it, so the person can actually log in. Accounts that already
-          // have a login just get their profile email updated.
+          // have a login change it on the server, so login and "Lupa password"
+          // follow the new address too.
           const needsLogin = !this.editingUser.auth_id || this.editingUser.no_email;
           const update = { email: newEmail };
+          const sandi = sandiAwal();
           if (needsLogin) {
             const authRes = await fetch(CONFIG.SUPABASE_URL + '/auth/v1/signup', {
               method: 'POST', headers: { 'apikey': CONFIG.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
-              body: JSON.stringify({ email: newEmail, password: 'default123' })
+              body: JSON.stringify({ email: newEmail, password: sandi })
             }).then(r => r.json());
             if (authRes.error) { this.editMsg = authRes.error.message || authRes.msg || 'Gagal mengaktifkan login'; return; }
             if (authRes.user?.id) update.auth_id = authRes.user.id;
           }
-          const res = await supabase.update('profiles', this.editingUser.id, update);
-          if (res && res.error) { this.editMsg = res.error; return; }
+          const res = needsLogin ? await supabase.update('profiles', this.editingUser.id, update)
+            : await supabase.rpc('admin_change_email', { p_profile_id: this.editingUser.id, p_email: newEmail });
+          if (res && (res.error || res.message)) { this.editMsg = res.error || res.message; return; }
           await window.__store.loadFromSupabase();
-          this.editMsg = needsLogin ? 'Email diset & login diaktifkan. Password sementara: default123 — gunakan "Reset Pass" untuk menggantinya.' : 'Email berhasil diubah! (tersimpan di cloud)';
+          this.editMsg = needsLogin ? 'Email diset & login diaktifkan. Password awalnya: ' + sandi + ' (catat sekarang, tidak ditampilkan lagi).' : 'Email berhasil diubah! (tersimpan di cloud)';
           this.editingUser.email = newEmail;
         } catch(e) { this.editMsg = 'Error: ' + e.message; }
       } else {

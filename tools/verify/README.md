@@ -45,3 +45,5 @@ Siapkan dulu peran `anon`/`authenticated`, fungsi `auth.uid()` yang membaca
     psql -d uji -f tools/verify/stok-keuangan.sql    # berakhir "SEMUA LOLOS"
 
 Semuanya di dalam satu transaksi yang dibatalkan di akhir.
+
+`apoteker.sql` diuji dengan cara yang sama seperti `stok-keuangan.sql`, di database uji yang juga sudah menjalankan `supabase-apotek-tanpa-pos.sql` dan `supabase-apoteker.sql`.
