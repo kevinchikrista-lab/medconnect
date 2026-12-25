@@ -1,5 +1,6 @@
 import { store } from '../store.js';
 import { CONFIG } from '../config.js';
+import { kfaBlok } from '../kfa.js';
 import { supabase } from '../supabase.js';
 import { homeCareNewPage, homeCareHistoryPage } from './homecare.js';
 import { waHref, waKontrolMsg, waVaksinMsg, waButton, waSapaMsg, waMsgB64 } from '../wa.js';
@@ -2627,13 +2628,13 @@ export function adminSatusehat() {
   // Yang belum terisi di atas; yang sudah terisi tetap tampil supaya salah
   // ketik masih bisa dibetulkan.
   const urut = (b, nilai) => [...b.semua].sort((x, y) => (nilai(x) ? 1 : 0) - (nilai(y) ? 1 : 0));
-  const barisIsian = (jenis, kunci, nilai, contoh, judul) => `<li class="py-2 flex items-center justify-between gap-2 flex-wrap">
+  const barisIsian = (jenis, kunci, nilai, contoh, judul, tambahan = '') => `<li class="py-2 flex items-center justify-between gap-2 flex-wrap">
       <span class="min-w-0 flex-1 basis-40">${judul}</span>
       ${isian.aktif ? `<form x-data="isianSatusehat($el)" data-jenis="${jenis}" data-kunci="${atribut(kunci)}" data-nilai="${atribut(nilai || '')}" @submit.prevent="simpan()" class="flex items-center gap-1.5 flex-wrap justify-end">
         <input type="text" x-model="nilai" @input="pesan = ''" ${jenis === 'lokasi' ? '' : 'inputmode="numeric"'} maxlength="${{ nik: 16, kfa: 8, lokasi: 64 }[jenis]}" placeholder="${contoh}" aria-label="${contoh}" class="w-40 px-2.5 py-1.5 border border-slate-200 rounded-lg text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-teal-400/50">
         <button type="submit" :disabled="sibuk || nilai.trim() === asal" class="px-2.5 py-1.5 rounded-lg text-[11.5px] font-semibold text-white bg-brand-dark disabled:opacity-40">Simpan</button>
         <span x-show="pesan" x-cloak class="w-full text-right text-[11px]" :class="gagal ? 'text-red-700' : 'text-green-700'" x-text="pesan"></span>
-      </form>` : ''}</li>`;
+      </form>` : ''}${tambahan}</li>`;
 
   // Isi rincian tiap bagian, dalam bentuk yang bisa langsung ditindak.
   const rincian = (b) => {
@@ -2659,7 +2660,8 @@ export function adminSatusehat() {
            <a href="#/doctor/emr/edit/${r.id}" class="text-[11.5px] font-semibold text-brand-dark hover:underline shrink-0">Beri kode</a></li>`));
     } else if (b.key === 'obat_kfa') {
       urut(b, o => o.kfa).forEach(o => baris.push(barisIsian('kfa', o.nama, o.kfa, '8 angka',
-        `${escHtml(o.nama)}${o.racikan ? ' <span class="text-[10.5px] text-amber-700">(racikan)</span>' : ''} <span class="text-[11px] text-slate-400">${o.jumlah}&times; dipakai</span>`)));
+        `${escHtml(o.nama)}${o.racikan ? ' <span class="text-[10.5px] text-amber-700">(racikan)</span>' : ''} <span class="text-[11px] text-slate-400">${o.jumlah}&times; dipakai</span>`,
+        o.kfa || o.racikan || !isian.aktif ? '' : `<div class="w-full" data-nama="${atribut(o.nama)}" x-data="{ obat: { drug_name: $el.dataset.nama, dosage: '' } }">${kfaBlok('obat')}</div>`)));
     } else if (b.key === 'tempat') {
       urut(b, t => t.ihs_id).forEach(t => baris.push(barisIsian('lokasi', t.id, t.ihs_id, 'Kode lokasi', escHtml(t.name || 'Tanpa nama'))));
     }

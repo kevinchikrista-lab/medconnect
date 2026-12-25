@@ -4269,6 +4269,20 @@ class Store {
   // benar-benar bisa dipakai login dan membaca kembali data organisasi
   // klinik sendiri. Kredensialnya sendiri tidak pernah lewat sini; itu
   // tersimpan di Supabase, dibaca oleh Edge Function-nya sendiri.
+  async bolehSatusehat() {
+    return !CONFIG.DEMO_MODE && await supabase.rpc('satusehat_boleh') === true;
+  }
+
+  // Yang bisa membuka halaman Kesiapan SATUSEHAT.
+  bolehSimpanKfa() {
+    return ['owner', 'superadmin'].includes(this._peranSesi());
+  }
+
+  async cariKfa(kata) {
+    const r = await supabase.invoke('satusehat-kfa', { kata }, { timeoutMs: 100000 });
+    return r?.status === 404 ? { error: 'Fungsi satusehat-kfa belum dipasang di Supabase.' } : r;
+  }
+
   async tesSatusehatSandbox() {
     return supabase.invoke('satusehat-sandbox-test');
   }
