@@ -257,6 +257,53 @@ function riwayatCard(tombol = 'Simpan Rekam Medis') {
   </div>`;
 }
 
+// ---- Persetujuan SATUSEHAT -------------------------------------------------
+// Kalimat centangnya diambil apa adanya dari SOP Kemenkes. Tidak tampil untuk
+// akun yang tidak disambungkan ke SATUSEHAT.
+window.persetujuanSatusehat = (patientId) => ({
+  boleh: false, catatan: null, galat: '', sibuk: false, centang: false, oleh: 'pasien',
+  async muat() {
+    const r = await window.__store.muatPersetujuanSatusehat(patientId);
+    this.boleh = r.boleh; this.catatan = r.catatan || null; this.galat = r.error || '';
+  },
+  get berlaku() { return !!this.catatan && this.catatan.agreed; },
+  tanggal() { return this.catatan ? new Date(this.catatan.created_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : ''; },
+  async catat(setuju) {
+    if (this.sibuk || (setuju && !this.centang)) return;
+    if (!setuju && !confirm('Catat bahwa pasien menarik persetujuan SATUSEHAT?')) return;
+    this.sibuk = true; this.galat = '';
+    const r = await window.__store.catatPersetujuanSatusehat(patientId, setuju, setuju ? this.oleh : this.catatan.signed_by);
+    this.sibuk = false;
+    if (r.error) this.galat = r.error;
+    else { this.catatan = r.catatan; this.centang = false; }
+  },
+});
+
+function persetujuanCard(patientId) {
+  return `
+  <div x-data="persetujuanSatusehat('${patientId}')" x-init="muat()" x-show="boleh" x-cloak data-persetujuan class="bg-white border border-slate-100 rounded-3xl p-4 mb-6">
+    <h3 class="text-sm font-bold text-gray-800">Persetujuan SATUSEHAT</h3>
+    <div x-show="berlaku" class="mt-1 flex flex-wrap items-center justify-between gap-2">
+      <p class="text-xs text-green-700"><span class="font-semibold">Sudah disetujui</span> <span x-text="(catatan?.signed_by === 'wali' ? 'wali pasien' : 'pasien') + ', ' + tanggal() + '. Disaksikan ' + (catatan?.witness_name || '-') + '.'"></span></p>
+      <button type="button" @click="catat(false)" :disabled="sibuk" class="px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 bg-white border border-gray-200 hover:bg-gray-50 disabled:opacity-50">Pasien menarik persetujuan</button>
+    </div>
+    <div x-show="!berlaku && !(galat && !catatan && !centang)" class="mt-1">
+      <p x-show="catatan" class="text-xs text-amber-800 mb-2" x-text="'Persetujuan ditarik pada ' + tanggal() + '.'"></p>
+      <label class="flex items-start gap-2 text-[13px] text-gray-700 cursor-pointer">
+        <input type="checkbox" x-model="centang" class="mt-0.5 w-4 h-4 accent-teal-600">
+        <span>Saya menjamin bahwa pasien sudah membaca dan menandatangani form consent pembukaan data dari SATUSEHAT</span>
+      </label>
+      <div class="mt-2 flex flex-wrap items-center gap-3 text-xs text-gray-600">
+        <span>Ditandatangani oleh</span>
+        <label class="flex items-center gap-1.5"><input type="radio" value="pasien" x-model="oleh" class="accent-teal-600"> Pasien</label>
+        <label class="flex items-center gap-1.5"><input type="radio" value="wali" x-model="oleh" class="accent-teal-600"> Wali</label>
+        <button type="button" @click="catat(true)" :disabled="sibuk || !centang" class="px-4 py-2 rounded-lg text-xs font-medium text-white bg-teal-600 hover:bg-teal-700 disabled:opacity-50" x-text="sibuk ? 'Menyimpan...' : 'Simpan Persetujuan'"></button>
+      </div>
+    </div>
+    <p x-show="galat" class="mt-2 text-xs font-medium text-red-700" x-text="galat"></p>
+  </div>`;
+}
+
 // Secondary diagnoses are stored in the single existing `diagnosis_secondary`
 // text column joined by '; ' — so multiple entries need NO database migration.
 // Parse the stored text back into an array (handles legacy single values too).
@@ -925,6 +972,7 @@ export function doctorEMR(params) {
             </div>
           </div>
         </div>
+        ${persetujuanCard(patient.id)}
         <div class="flex flex-wrap gap-2 mb-4">
           <button @click="activeTab='records'" :class="activeTab==='records' ? 'bg-teal-600 text-white' : 'bg-white text-gray-600 border border-gray-200'" class="px-4 py-2 rounded-lg text-sm font-medium transition">Rekam Medis (${records.length})</button>
           <button @click="activeTab='vaccinations'" :class="activeTab==='vaccinations' ? 'bg-teal-600 text-white' : 'bg-white text-gray-600 border border-gray-200'" class="px-4 py-2 rounded-lg text-sm font-medium transition">Vaksinasi (${vaccinations.length})</button>

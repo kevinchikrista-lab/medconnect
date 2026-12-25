@@ -4249,6 +4249,23 @@ class Store {
     return supabase.invoke('satusehat-sandbox-test');
   }
 
+  // Persetujuan pasien untuk SATUSEHAT (supabase-satusehat-persetujuan.sql).
+  // { boleh: false } = akun ini tidak disambungkan ke SATUSEHAT, atau SQL-nya
+  // belum dijalankan; kotaknya tidak ditampilkan. Baris terakhir yang berlaku.
+  async muatPersetujuanSatusehat(patientId) {
+    if (CONFIG.DEMO_MODE) return { boleh: false };
+    if (await supabase.rpc('satusehat_boleh') !== true) return { boleh: false };
+    const r = await supabase.selectStrict('satusehat_consents', { patient_id: patientId });
+    if (r.error) return { boleh: true, error: 'Persetujuan SATUSEHAT gagal dimuat. Muat ulang halaman ini.' };
+    const akhir = r.rows.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
+    return { boleh: true, catatan: akhir || null };
+  }
+
+  async catatPersetujuanSatusehat(patientId, setuju, penandatangan) {
+    const r = await supabase.insert('satusehat_consents', { patient_id: patientId, agreed: setuju, signed_by: penandatangan });
+    return (!r || r.error || !r.id) ? { error: 'Belum tersimpan: ' + ((r && r.error) || 'ditolak server') } : { catatan: r };
+  }
+
   // Mengirim satu kunjungan contoh ke Sandbox. Isinya data uji Kemenkes yang
   // ditulis tetap di Edge Function-nya; dari sini tidak ada data yang ikut.
   async kirimContohSatusehat() {
