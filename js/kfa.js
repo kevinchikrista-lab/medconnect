@@ -38,8 +38,20 @@ export function urutkanSaran(produk, nama, dosis) {
     const teks = `${p.nama} ${p.dagang}`.toLowerCase();
     return kata.filter(k => teks.includes(k)).length * 10 + (mau && kekuatan(p.nama) === mau ? 100 : 0) + (p.kode.startsWith('93') ? 1 : 0);
   };
-  return [...produk].sort((a, b) => nilai(b) - nilai(a) || a.nama.localeCompare(b.nama))
-    .slice(0, 8).map(p => ({ ...p, cocok: !!mau && kekuatan(p.nama) === mau, beda: !!mau && !!kekuatan(p.nama) && kekuatan(p.nama) !== mau }));
+  const urut = [...produk].sort((a, b) => nilai(b) - nilai(a) || a.nama.localeCompare(b.nama, 'id', { numeric: true }));
+  // Tiap kekuatan diwakili dulu (4, 8, 16 mg), baru pabrik lain. Kalau tidak,
+  // satu kekuatan dari banyak pabrik bisa memenuhi seluruh daftar.
+  const ada = new Set(), wakil = [], sisa = [];
+  const semua = kata.length ? Math.max(0, ...urut.map(p => Math.floor(nilai(p) % 100 / 10))) : 0;
+  for (const p of urut) {
+    const k = kekuatan(p.nama);
+    // Wakil hanya dari yang namanya paling mirip, bukan sekadar beda kekuatan.
+    if (ada.has(k) || Math.floor(nilai(p) % 100 / 10) < semua) sisa.push(p); else { ada.add(k); wakil.push(p); }
+  }
+  const angka = (p) => parseFloat(kekuatan(p.nama)) || 0;
+  wakil.sort((a, b) => (kekuatan(b.nama) === mau) - (kekuatan(a.nama) === mau) || angka(a) - angka(b));
+  return [...wakil, ...sisa].slice(0, 8)
+    .map(p => ({ ...p, cocok: !!mau && kekuatan(p.nama) === mau, beda: !!mau && !!kekuatan(p.nama) && kekuatan(p.nama) !== mau }));
 }
 
 window.kfaObat = () => ({
