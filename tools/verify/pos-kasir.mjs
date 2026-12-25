@@ -102,6 +102,13 @@ ok('window.posApp terdaftar', () => typeof window.posApp === 'function');
 const app = window.posApp();
 ok('kasir: bukan manajemen, bukan owner', () => app.isManager === false && app.isOwner === false);
 ok('kasir tidak ditawari pembelian stok / modal', () => !app.cashKinds().some(k => ['purchase', 'capital', 'withdraw'].includes(k.key)));
+ok('diskon ketikan kasir diabaikan, harga tampil saja', () => { app.cart = [{ item_id: 'a', qty: 2, price: 650000, discount: 99999 }]; app.saleDiscount = 5000; return app.totals().total === 1300000; });
+ok('diskon dari daftar Owner dihitung per satuan', () => { app.discounts = [{ id: 'd1', name: 'Travel', item_id: 'a', amount: 150000, active: true }, { id: 'd2', name: 'Nota', item_id: null, amount: 1000, active: true }, { id: 'd3', item_id: 'a', amount: 1, active: false }];
+  app.cart[0].discount_id = 'd1'; app.saleDiscountId = 'd2'; return app.totals().total === 999000 && app.discountsFor('a').length === 1 && app.discountsFor(null).length === 1; });
+ok('kasir bisa mengajukan pembatalan sekali saja', () => app.canVoid({ status: 'paid' }) && !app.canVoid({ status: 'paid', void_req_at: 'x' }) && !app.canVoid({ status: 'void' }));
+sessionStorage.setItem('medconnect_user', JSON.stringify({ id: 'u3', role: 'owner' }));
+const own = window.posApp();
+ok('Owner boleh memberi diskon bebas dan memutus pengajuan', () => { own.cart = [{ item_id: 'a', qty: 1, price: 10000, discount: 1000 }]; own.saleDiscount = 500; return own.totals().total === 8500 && own.canVoid({ status: 'paid', void_req_at: 'x' }); });
 sessionStorage.setItem('medconnect_user', JSON.stringify({ id: 'u2', role: 'doctor' }));
 ok('dokter mendapat halaman "tidak tersedia"', () => pos.posPage().includes('tidak tersedia'));
 
@@ -118,6 +125,8 @@ ok('akun kasir diarahkan ke POS setelah login', () => appJs.includes("kasir: '#/
 ok('myprima.id/poscashier meneruskan ke rute POS', () => readFileSync(new URL('../../poscashier/index.html', import.meta.url), 'utf8').includes('#/poscashier'));
 const sql = readFileSync(new URL('../../supabase-pos.sql', import.meta.url), 'utf8');
 ok('SQL menambah peran kasir', () => /CHECK \(role IN \([^)]*'kasir'/.test(sql));
+const sqlP = readFileSync(new URL('../../supabase-pos-persetujuan.sql', import.meta.url), 'utf8');
+ok('SQL: pembatalan hanya Owner, diskon hanya dari daftar', () => /FUNCTION public\.pos_void_sale[\s\S]{0,260}IF NOT public\.is_pos_owner\(\)/.test(sqlP) && sqlP.includes('Diskon hanya bisa dipilih dari daftar'));
 ok('SQL memagari perubahan peran oleh non-manajemen', () => sql.includes('trg_guard_profile_role'));
 
 console.log(fails ? `\n❌ ${fails} pemeriksaan gagal` : '\n✅ Semua pemeriksaan POS lulus');

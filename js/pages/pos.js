@@ -195,7 +195,8 @@ window.posApp = function () {
     q: '', kindFilter: '',
 
     // keranjang
-    cart: [], saleDiscount: 0, notes: '',
+    cart: [], saleDiscount: 0, saleDiscountId: '', notes: '',
+    discounts: [], discForm: { name: '', item_id: '', amount: 0 }, discBusy: false, voidQueue: [],
     patientQ: '', patient: null, patientOpen: false, customerName: '', customerPhone: '', doctorId: '',
     payments: [newPayment('tunai')],
     paying: false, payErr: '', lastSale: null,
@@ -229,6 +230,7 @@ window.posApp = function () {
       this.syncPeople();
       [1500, 4000, 9000].forEach(t => setTimeout(() => this.syncPeople(), t));
       await this.loadItems();
+      this.loadDiscounts(); this.loadVoidQueue();
       window.addEventListener('keydown', (e) => {
         if (this.tab !== 'kasir') return;
         if (e.key === 'F2') { e.preventDefault(); const el = document.getElementById('pos-search'); if (el) el.focus(); }
@@ -240,7 +242,7 @@ window.posApp = function () {
 
     go(t) {
       this.tab = t;
-      if (t === 'transaksi' && !this.txList.length) this.loadTx();
+      if (t === 'transaksi') { this.loadVoidQueue(); if (!this.txList.length) this.loadTx(); }
       if (t === 'harian') this.loadDay();
       if (t === 'kas') this.loadCash();
       if (t === 'piutang') this.loadRecv();
@@ -278,7 +280,7 @@ window.posApp = function () {
         this.cart.push({
           key: item.id + (ws ? '-s' : '') + '-' + Date.now(), item_id: item.id, name: item.name, kind: item.kind, unit: item.unit,
           qty: 1, base_price: Number(item.price), service_price: item.service_price == null ? null : Number(item.service_price),
-          price: ws ? Number(item.service_price) : Number(item.price), with_service: ws, discount: 0,
+          price: ws ? Number(item.service_price) : Number(item.price), with_service: ws, discount: 0, discount_id: '',
           track_stock: item.track_stock, stock_qty: Number(item.stock_qty),
         });
       }
@@ -289,7 +291,7 @@ window.posApp = function () {
       const m = this.manual;
       if (!String(m.name).trim() || !(Number(m.price) >= 0) || !(Number(m.qty) > 0)) { this.flash('Isi nama, harga, dan jumlah', true); return; }
       this.cart.push({ key: 'm-' + Date.now(), item_id: null, name: m.name.trim(), kind: m.kind, unit: 'x', qty: Number(m.qty),
-        base_price: Number(m.price), service_price: null, price: Number(m.price), with_service: false, discount: 0, track_stock: false, stock_qty: 0 });
+        base_price: Number(m.price), service_price: null, price: Number(m.price), with_service: false, discount: 0, discount_id: '', track_stock: false, stock_qty: 0 });
       this.manual = { name: '', kind: 'tindakan', price: 0, qty: 1 }; this.manualOpen = false;
     },
     toggleService(l) {
@@ -299,8 +301,20 @@ window.posApp = function () {
     },
     inc(l, d) { l.qty = Math.max(1, (Number(l.qty) || 0) + d); },
     remove(l) { this.cart = this.cart.filter(x => x !== l); },
-    lineTotal(l) { return r2((Number(l.qty) || 0) * (Number(l.price) || 0) - Math.min(Number(l.discount) || 0, (Number(l.qty) || 0) * (Number(l.price) || 0))); },
-    totals() { return calcCart(this.cart, this.saleDiscount); },
+    // Diskon pilihan mengikuti jumlah barang; angka bebas hanya untuk Owner.
+    discountsFor(itemId) { return this.discounts.filter(d => d.active !== false && (d.item_id || null) === (itemId || null)); },
+    discOf(l) {
+      const d = l.discount_id && this.discounts.find(x => x.id === l.discount_id);
+      if (d) return r2(Number(d.amount) * (Number(l.qty) || 0));
+      return this.isOwner ? Number(l.discount) || 0 : 0;
+    },
+    saleDiscOf() {
+      const d = this.saleDiscountId && this.discounts.find(x => x.id === this.saleDiscountId);
+      if (d) return Number(d.amount);
+      return this.isOwner ? Number(this.saleDiscount) || 0 : 0;
+    },
+    lineTotal(l) { return calcCart([{ ...l, discount: this.discOf(l) }], 0).total; },
+    totals() { return calcCart(this.cart.map(l => ({ ...l, discount: this.discOf(l) })), this.saleDiscOf()); },
     pay() { return calcPayment(this.totals().total, this.payments); },
     setExact(p) { const others = this.payments.filter(x => x !== p).reduce((a, x) => a + (Number(x.amount) || 0), 0); p.amount = Math.max(r2(this.totals().total - others), 0); },
     quickCash() {
@@ -327,7 +341,7 @@ window.posApp = function () {
     doctorName(id) { const d = (store.data.doctors || []).find(x => x.id === id); return d ? d.full_name : ''; },
 
     resetSale() {
-      this.cart = []; this.saleDiscount = 0; this.notes = ''; this.clearPatient(); this.doctorId = '';
+      this.cart = []; this.saleDiscount = 0; this.saleDiscountId = ''; this.notes = ''; this.clearPatient(); this.doctorId = '';
       this.payments = [newPayment('tunai')]; this.payErr = ''; this.lastSale = null;
     },
 
@@ -336,14 +350,16 @@ window.posApp = function () {
       if (!this.cart.length) { this.payErr = 'Keranjang masih kosong'; return; }
       const p = this.pay();
       if (p.error) { this.payErr = p.error; return; }
+      const noProof = this.payments.find(x => Number(x.amount) > 0 && ['qris', 'transfer', 'debit'].includes(x.method) && !String(x.reference || '').trim());
+      if (noProof) { this.payErr = 'Isi bukti bayar ' + METHOD_LABEL[noProof.method] + ' (nomor mutasi atau nomor struk)'; return; }
       this.paying = true; this.payErr = '';
       const payload = {
         patient_id: this.patient ? this.patient.id : null,
         customer_name: this.customerName, customer_phone: this.customerPhone, doctor_id: this.doctorId || null,
-        discount: Number(this.saleDiscount) || 0, notes: this.notes,
+        discount: this.saleDiscountId ? 0 : this.saleDiscOf(), discount_id: this.saleDiscountId || null, notes: this.notes,
         items: this.cart.map(l => l.item_id
-          ? { item_id: l.item_id, qty: Number(l.qty), price: Number(l.price), with_service: l.with_service, discount: Number(l.discount) || 0 }
-          : { name: l.name, kind: l.kind, qty: Number(l.qty), price: Number(l.price), discount: Number(l.discount) || 0 }),
+          ? { item_id: l.item_id, qty: Number(l.qty), price: Number(l.price), with_service: l.with_service, discount: l.discount_id ? 0 : this.discOf(l), discount_id: l.discount_id || null }
+          : { name: l.name, kind: l.kind, qty: Number(l.qty), price: Number(l.price), discount: this.discOf(l) }),
         payments: this.payments.filter(x => Number(x.amount) > 0).map(x => ({ method: x.method, amount: Number(x.amount), reference: x.reference, insurer: x.insurer })),
       };
       const r = await rpc('pos_checkout', { p: payload });
@@ -391,22 +407,55 @@ window.posApp = function () {
         (s.pos_sale_items || []).some(i => String(i.name).toLowerCase().includes(q)));
     },
     methodsOf(s) { return (s.pos_payments || []).map(p => METHOD_LABEL[p.method] || p.method).join(' + '); },
-    canVoid(s) {
-      if (!s || s.status === 'void') return false;
-      if (this.isManager) return true;
-      // Sama dengan aturan server: kasir hanya transaksinya sendiri, hari ini.
-      return s.sale_date === todayStr() && !!user && !!user.auth_id && s.cashier_auth_id === user.auth_id;
+    // Sama dengan aturan server: semua staf boleh mengajukan, hanya Owner yang membatalkan.
+    canVoid(s) { return !!s && s.status !== 'void' && (this.isOwner || !s.void_req_at); },
+    async loadVoidQueue() {
+      const rows = await supabase.select('pos_sales', { select: '*,pos_sale_items(*),pos_payments(*)', eq: { status: 'paid' }, gte: { void_req_at: '2000-01-01' }, order: 'void_req_at.asc', limit: 200 });
+      this.voidQueue = (Array.isArray(rows) ? rows : []).map(s => ({ ...s, doctor_name: this.doctorName(s.doctor_id) }));
+    },
+    async rejectVoid() {
+      const s = this.txDetail; if (!s || this.voidBusy) return;
+      this.voidBusy = true;
+      const r = await rpc('pos_reject_void', { p_id: s.id, p_note: this.voidReason.trim() });
+      this.voidBusy = false;
+      if (r.error) { this.flash(r.error, true); return; }
+      this.flash('Pengajuan ditolak, ' + s.sale_no + ' tetap berlaku');
+      this.txDetail = null; this.voidReason = '';
+      await this.loadTx(); this.loadVoidQueue();
     },
     async voidSale() {
       const s = this.txDetail;
-      if (!s || !this.voidReason.trim()) { this.flash('Tulis alasan pembatalan', true); return; }
+      if (!s || this.voidBusy) return;
+      if (!this.voidReason.trim() && !(this.isOwner && s.void_req_at)) { this.flash('Tulis alasan pembatalan', true); return; }
       this.voidBusy = true;
-      const r = await rpc('pos_void_sale', { p_id: s.id, p_reason: this.voidReason.trim() });
+      const r = await rpc(this.isOwner ? 'pos_void_sale' : 'pos_request_void', { p_id: s.id, p_reason: this.voidReason.trim() });
       this.voidBusy = false;
       if (r.error) { this.flash(r.error, true); return; }
-      this.flash('Transaksi ' + s.sale_no + ' dibatalkan');
+      this.flash(this.isOwner ? 'Transaksi ' + s.sale_no + ' dibatalkan' : 'Pembatalan diajukan, menunggu persetujuan Owner');
       this.txDetail = null; this.voidReason = '';
-      await this.loadTx(); this.loadItems();
+      await this.loadTx(); this.loadItems(); this.loadVoidQueue();
+    },
+
+    // ---- diskon (Owner) ----
+    async loadDiscounts() {
+      const rows = await supabase.select('pos_discounts', { order: 'name.asc', limit: 500 });
+      this.discounts = Array.isArray(rows) ? rows : [];
+    },
+    itemName(id) { const i = this.items.find(x => x.id === id); return i ? i.name : ''; },
+    async addDiscount() {
+      const f = this.discForm;
+      if (!String(f.name).trim() || !(Number(f.amount) > 0)) { this.flash('Isi nama dan nominal diskon', true); return; }
+      this.discBusy = true;
+      const res = await supabase.insert('pos_discounts', { name: f.name.trim(), item_id: f.item_id || null, amount: Number(f.amount) });
+      this.discBusy = false;
+      if (!res || res.error) { this.flash((res && res.error) || 'Diskon gagal disimpan', true); return; }
+      this.discForm = { name: '', item_id: '', amount: 0 };
+      this.flash('Diskon tersimpan'); await this.loadDiscounts();
+    },
+    async toggleDiscount(d) {
+      const res = await supabase.update('pos_discounts', d.id, { active: !d.active });
+      if (res && res.error) { this.flash(res.error, true); return; }
+      await this.loadDiscounts();
     },
 
     // ---- harian ----
@@ -620,7 +669,7 @@ function kasirHtml() {
           <span class="ms absolute left-3 top-2.5 text-[20px] text-faint">search</span>
           <input id="pos-search" type="text" x-model="q" @keydown.enter.prevent="addFirst()" placeholder="Cari obat, vaksin, tindakan... (F2)  Enter = tambah teratas" class="${inp} pl-10 py-2.5" autocomplete="off">
         </div>
-        <button type="button" @click="manualOpen=!manualOpen" class="${btnS}" title="Tambah item yang belum ada di katalog"><span class="ms text-[18px] align-middle">add</span> Item manual</button>
+        <button type="button" x-show="isManager" @click="manualOpen=!manualOpen" class="${btnS}" title="Tambah item yang belum ada di katalog"><span class="ms text-[18px] align-middle">add</span> Item manual</button>
       </div>
       <div x-show="manualOpen" x-cloak class="mt-3 grid grid-cols-2 sm:grid-cols-5 gap-2 p-3 rounded-xl bg-wash">
         <input type="text" x-model="manual.name" placeholder="Nama item / jasa" class="${inp} col-span-2">
@@ -690,10 +739,12 @@ function kasirHtml() {
                 <input type="number" min="1" step="any" x-model.number="l.qty" class="w-12 text-center text-sm border-0 focus:outline-none">
                 <button type="button" @click="inc(l,1)" class="px-2 py-1 text-muted">+</button>
               </div>
-              <input type="number" min="0" x-model.number="l.price" title="Harga satuan" class="w-[88px] px-2 py-1 border border-slate-200 rounded-lg text-sm text-right">
-              <input type="number" min="0" x-model.number="l.discount" title="Diskon baris (Rp)" placeholder="Disc" class="w-16 px-2 py-1 border border-slate-200 rounded-lg text-sm text-right">
+              <span x-show="!isOwner" class="text-sm text-muted whitespace-nowrap" x-text="'x ' + rp(l.price)"></span>
+              <input type="number" min="0" x-show="isOwner" x-model.number="l.price" title="Harga satuan" class="w-[88px] px-2 py-1 border border-slate-200 rounded-lg text-sm text-right">
+              <input type="number" min="0" x-show="isOwner && !l.discount_id" x-model.number="l.discount" title="Diskon baris (Rp)" placeholder="Disc" class="w-16 px-2 py-1 border border-slate-200 rounded-lg text-sm text-right">
               <span class="ml-auto text-sm font-bold text-ink whitespace-nowrap" x-text="rp(lineTotal(l))"></span>
             </div>
+            <select x-show="discountsFor(l.item_id).length && l.item_id" x-model="l.discount_id" aria-label="Diskon barang" class="mt-2 w-full px-2 py-1 border border-slate-200 rounded-lg text-xs bg-white"><option value="">Tanpa diskon</option><template x-for="d in (l.item_id ? discountsFor(l.item_id) : [])" :key="d.id"><option :value="d.id" x-text="d.name + ' (−' + rp(d.amount) + ')'"></option></template></select>
             <p x-show="l.track_stock && Number(l.qty) > Number(l.stock_qty)" class="text-[11px] text-amber-700 mt-1" x-text="'Stok di aplikasi tinggal ' + l.stock_qty"></p>
           </div>
         </template>
@@ -701,7 +752,9 @@ function kasirHtml() {
 
       <div class="mt-3 border-t border-slate-100 pt-3 text-sm space-y-1">
         <div class="flex justify-between text-muted"><span>Subtotal</span><span x-text="rp(totals().gross - totals().lineDisc)"></span></div>
-        <div class="flex justify-between items-center text-muted"><span>Diskon nota</span><input type="number" min="0" x-model.number="saleDiscount" class="w-28 px-2 py-1 border border-slate-200 rounded-lg text-sm text-right"></div>
+        <div class="flex justify-between items-center gap-2 text-muted" x-show="isOwner || discountsFor(null).length"><span>Diskon nota</span>
+          <select x-show="discountsFor(null).length" x-model="saleDiscountId" aria-label="Diskon nota" class="ml-auto px-2 py-1 border border-slate-200 rounded-lg text-xs bg-white max-w-[210px]"><option value="">Tanpa diskon</option><template x-for="d in discountsFor(null)" :key="d.id"><option :value="d.id" x-text="d.name + ' (−' + rp(d.amount) + ')'"></option></template></select>
+          <input type="number" min="0" x-show="isOwner && !saleDiscountId" x-model.number="saleDiscount" class="w-28 px-2 py-1 border border-slate-200 rounded-lg text-sm text-right"></div>
         <div class="flex justify-between text-xl font-extrabold text-ink pt-1"><span>Total</span><span x-text="rp(totals().total)"></span></div>
       </div>
 
@@ -710,7 +763,7 @@ function kasirHtml() {
           <div class="rounded-xl bg-wash p-2.5">
             <div class="flex gap-2">
               <select x-model="p.method" class="px-2 py-2 border border-slate-200 rounded-lg text-sm bg-white"><template x-for="m in methods" :key="m"><option :value="m" x-text="methodLabel[m]"></option></template></select>
-              <input type="number" min="0" x-model.number="p.amount" class="flex-1 px-3 py-2 border border-slate-200 rounded-lg text-sm text-right font-semibold" placeholder="Nominal">
+              <input type="number" min="0" x-model.number="p.amount" class="flex-1 min-w-0 px-3 py-2 border border-slate-200 rounded-lg text-sm text-right font-semibold" placeholder="Nominal">
               <button type="button" @click="setExact(p)" class="px-2 text-[11.5px] font-semibold text-brand-dark bg-white border border-slate-200 rounded-lg">Pas</button>
               <button type="button" x-show="payments.length>1" @click="removePayment(p)" class="ms text-[18px] text-faint">close</button>
             </div>
@@ -719,7 +772,7 @@ function kasirHtml() {
             </div>
             <div x-show="p.method==='bpjs' || p.method==='asuransi' || p.method==='transfer' || p.method==='qris' || p.method==='debit'" class="grid grid-cols-2 gap-2 mt-2">
               <input type="text" x-show="p.method==='asuransi'" x-model="p.insurer" placeholder="Nama asuransi" class="px-2 py-1.5 border border-slate-200 rounded-lg text-xs bg-white">
-              <input type="text" x-model="p.reference" :placeholder="p.method==='bpjs' ? 'No. SEP / kartu BPJS' : (p.method==='asuransi' ? 'No. polis / klaim' : 'No. referensi (opsional)')" class="px-2 py-1.5 border border-slate-200 rounded-lg text-xs bg-white" :class="p.method==='asuransi' ? '' : 'col-span-2'">
+              <input type="text" x-model="p.reference" :placeholder="p.method==='bpjs' ? 'No. SEP / kartu BPJS' : (p.method==='asuransi' ? 'No. polis / klaim' : 'Bukti bayar: no. mutasi / struk (wajib)')" class="px-2 py-1.5 border border-slate-200 rounded-lg text-xs bg-white" :class="p.method==='asuransi' ? '' : 'col-span-2'">
             </div>
           </div>
         </template>
@@ -767,6 +820,10 @@ function transaksiHtml() {
       <button type="button" @click="loadTx()" class="${btnP}">Tampilkan</button>
       <input type="text" x-model="txQ" placeholder="Cari no. nota, pasien, item..." class="${inp} max-w-xs ml-auto">
     </div>
+    <div x-show="voidQueue.length" x-cloak class="mb-3 p-3 rounded-xl bg-amber-50 border border-amber-200">
+      <p class="text-sm font-semibold text-amber-900" x-text="voidQueue.length + ' pembatalan menunggu persetujuan Owner'"></p>
+      <template x-for="s in voidQueue" :key="s.id"><button type="button" @click="txDetail=s; voidReason=''" class="mt-1.5 flex w-full flex-wrap justify-between gap-x-3 text-left text-sm text-amber-900 hover:underline"><span x-text="s.sale_no + ' · ' + (s.void_req_by || '') + ': ' + (s.void_req_reason || '')"></span><b x-text="rp(s.total)"></b></button></template>
+    </div>
     <div class="${card} overflow-x-auto">
       <table class="w-full text-sm">
         <thead><tr class="bg-wash text-left text-[11.5px] text-muted uppercase"><th class="px-3 py-2">No. Nota</th><th class="px-3 py-2">Waktu</th><th class="px-3 py-2">Pasien</th><th class="px-3 py-2">Bayar</th><th class="px-3 py-2">Kasir</th><th class="px-3 py-2 text-right">Total</th></tr></thead>
@@ -796,10 +853,10 @@ function transaksiHtml() {
             <p x-show="txDetail.status==='void'" class="mt-2 p-2 rounded-lg bg-red-50 text-red-700 text-sm" x-text="'DIBATALKAN oleh ' + (txDetail.voided_by||'-') + ': ' + (txDetail.void_reason||'')"></p>
             <p class="mt-2 text-sm"><b x-text="txDetail.customer_name || 'Umum'"></b> <span class="text-muted" x-text="txDetail.doctor_name ? ' · dr. ' + txDetail.doctor_name : ''"></span></p>
             <table class="w-full text-sm mt-3"><tbody class="divide-y divide-slate-50">
-              <template x-for="i in (txDetail.pos_sale_items||[])" :key="i.id"><tr><td class="py-1.5"><span x-text="i.name"></span><span x-show="i.with_service" class="text-[11px] text-green-700"> + tindakan</span><span class="block text-[11px] text-faint" x-text="Number(i.qty) + ' x ' + rp(i.price) + (Number(i.discount)>0 ? ' − ' + rp(i.discount) : '')"></span></td><td class="text-right font-semibold" x-text="rp(i.line_total)"></td></tr></template>
+              <template x-for="i in (txDetail.pos_sale_items||[])" :key="i.id"><tr><td class="py-1.5"><span x-text="i.name"></span><span x-show="i.with_service" class="text-[11px] text-green-700"> + tindakan</span><span class="block text-[11px] text-faint" x-text="Number(i.qty) + ' x ' + rp(i.price) + (Number(i.discount)>0 ? ' − ' + rp(i.discount) + (i.discount_name ? ' (' + i.discount_name + ')' : '') : '')"></span></td><td class="text-right font-semibold" x-text="rp(i.line_total)"></td></tr></template>
             </tbody></table>
             <div class="mt-2 border-t pt-2 text-sm space-y-0.5">
-              <div class="flex justify-between text-muted"><span>Diskon</span><span x-text="rp(txDetail.discount)"></span></div>
+              <div class="flex justify-between text-muted"><span x-text="'Diskon' + (txDetail.discount_name ? ' (' + txDetail.discount_name + ')' : '')"></span><span x-text="rp(txDetail.discount)"></span></div>
               <div class="flex justify-between font-bold text-ink"><span>Total</span><span x-text="rp(txDetail.total)"></span></div>
               <template x-for="p in (txDetail.pos_payments||[])" :key="p.id"><div class="flex justify-between text-muted"><span x-text="methodLabel[p.method] + (p.insurer ? ' ' + p.insurer : '') + (p.reference ? ' · ' + p.reference : '') + (!p.settled ? ' (belum cair)' : '')"></span><span x-text="rp(p.amount)"></span></div></template>
               <div class="flex justify-between text-muted" x-show="Number(txDetail.change_amount)>0"><span>Kembali</span><span x-text="rp(txDetail.change_amount)"></span></div>
@@ -808,10 +865,15 @@ function transaksiHtml() {
               <button type="button" @click="print(txDetail,'thermal')" class="${btnS}">Cetak struk</button>
               <button type="button" @click="print(txDetail,'a5')" class="${btnS}">Invoice A5</button>
             </div>
-            <div x-show="canVoid(txDetail)" class="mt-4 p-3 rounded-xl bg-red-50/60 border border-red-100">
-              <p class="text-xs font-semibold text-red-800 mb-1">Batalkan transaksi</p>
-              <p class="text-[11px] text-red-700 mb-2">Stok dikembalikan dan jurnal dibalik otomatis. Kasir hanya bisa membatalkan transaksinya sendiri di hari yang sama.</p>
-              <div class="flex gap-2"><input type="text" x-model="voidReason" placeholder="Alasan pembatalan" class="${inp}"><button type="button" @click="voidSale()" :disabled="voidBusy" class="px-3 py-2 rounded-lg text-sm font-semibold text-white bg-accent-600 disabled:opacity-50">Batalkan</button></div>
+            <p x-show="txDetail.status!=='void' && txDetail.void_req_at" class="mt-4 p-2 rounded-lg bg-amber-50 text-amber-900 text-sm" x-text="'Pembatalan diajukan ' + (txDetail.void_req_by||'') + ': ' + (txDetail.void_req_reason||'') + '. Menunggu persetujuan Owner.'"></p>
+            <div x-show="canVoid(txDetail)" class="mt-3 p-3 rounded-xl bg-red-50/60 border border-red-100">
+              <p class="text-xs font-semibold text-red-800 mb-1" x-text="isOwner ? 'Batalkan transaksi' : 'Ajukan pembatalan'"></p>
+              <p class="text-[11px] text-red-700 mb-2" x-text="isOwner ? 'Stok dikembalikan dan jurnal dibalik otomatis.' : 'Transaksi tetap berlaku sampai Owner menyetujui.'"></p>
+              <input type="text" x-model="voidReason" :placeholder="isOwner && txDetail.void_req_at ? 'Catatan (opsional)' : 'Alasan pembatalan'" class="${inp}">
+              <div class="flex gap-2 mt-2">
+                <button type="button" @click="voidSale()" :disabled="voidBusy" class="px-3 py-2 rounded-lg text-sm font-semibold text-white bg-accent-600 disabled:opacity-50" x-text="!isOwner ? 'Ajukan' : (txDetail.void_req_at ? 'Setujui pembatalan' : 'Batalkan')"></button>
+                <button type="button" x-show="isOwner && txDetail.void_req_at" @click="rejectVoid()" :disabled="voidBusy" class="${btnS}">Tolak</button>
+              </div>
             </div>
           </div>
         </template>
@@ -884,6 +946,21 @@ function katalogHtml() {
         </tbody>
       </table>
       <p x-show="!catFiltered().length" class="p-6 text-center text-sm text-faint">Belum ada barang.</p>
+    </div>
+
+    <div x-show="isOwner" class="${card} p-4 mt-4">
+      <p class="text-sm font-bold text-ink">Diskon yang boleh dipakai kasir</p>
+      <p class="text-[11.5px] text-muted mb-3">Hanya Owner yang melihat pengaturan ini. Kasir memilih dari daftar ini dan tidak bisa mengetik angka sendiri.</p>
+      <div class="flex flex-wrap items-end gap-2">
+        <div><label class="${lbl}">Nama diskon</label><input type="text" x-model="discForm.name" placeholder="mis. nama travel" class="${inp}"></div>
+        <div><label class="${lbl}">Untuk</label><select x-model="discForm.item_id" class="${inp} max-w-[260px]"><option value="">Seluruh nota</option><template x-for="i in items.filter(x=>x.active!==false)" :key="i.id"><option :value="i.id" x-text="i.name"></option></template></select></div>
+        <div><label class="${lbl}" x-text="discForm.item_id ? 'Potongan per satuan (Rp)' : 'Potongan per nota (Rp)'"></label><input type="number" min="0" x-model.number="discForm.amount" class="${inp}"></div>
+        <button type="button" @click="addDiscount()" :disabled="discBusy" class="${btnP}">Tambah diskon</button>
+      </div>
+      <p x-show="!discounts.length" class="mt-3 text-sm text-faint">Belum ada diskon. Kasir belum bisa memberi potongan apa pun.</p>
+      <div class="mt-3 divide-y divide-slate-50">
+        <template x-for="d in discounts" :key="d.id"><div class="flex flex-wrap items-center gap-3 py-2 text-sm" :class="d.active ? '' : 'opacity-50'"><b class="text-ink" x-text="d.name"></b><span class="text-muted" x-text="d.item_id ? itemName(d.item_id) : 'Seluruh nota'"></span><span class="ml-auto font-semibold" x-text="rp(d.amount)"></span><button type="button" @click="toggleDiscount(d)" class="text-xs font-semibold text-brand-dark" x-text="d.active ? 'Nonaktifkan' : 'Aktifkan'"></button></div></template>
+      </div>
     </div>
 
     <div x-show="form" x-cloak class="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">

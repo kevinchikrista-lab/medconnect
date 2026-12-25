@@ -275,6 +275,9 @@ RETURNS void LANGUAGE sql AS $fn$
 $fn$;
 
 -- ---- 7. Penjualan ------------------------------------------------------------
+-- pos_checkout dan pos_void_sale yang BERLAKU ada di supabase-pos-persetujuan.sql.
+-- Kalau berkas ini dijalankan ulang, jalankan juga supabase-role-manager.sql dan
+-- supabase-pos-persetujuan.sql sesudahnya.
 -- p = { patient_id, customer_name, customer_phone, doctor_id, discount, notes,
 --       items:    [{ item_id, qty, price, with_service, discount } | { name, kind, qty, price, discount }],
 --       payments: [{ method, amount, reference, insurer }] }
