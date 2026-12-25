@@ -54,12 +54,13 @@ export function umrohXData() {
     picked: [], reqBusy: false,
     impOpen: false, impBusy: false, impName: '', impErr: '', impPreview: null, impStats: null,
     rateOpen: false, rateTravel: '', rateAmount: 0, rateBusy: false,
-    waOpen: false, waTravel: '', waPhone: '', waUnpaidOnly: true, waText: '', waMarking: false,
+    waOpen: false, waTravel: '', waPhone: '', waUnpaidOnly: true, waText: '',
+    payout: null, payoutErr: '', payoutBusy: false, payouts: [],
 
     async load() {
       this.loading = true;
       try { await window.__store.loadUmrohSales(); } catch (e) {}
-      this.refresh();
+      this.refresh(); this.loadPayouts();
       // Rentang bawaan mengikuti DATANYA, bukan bulan berjalan. Laporan kasir
       // hampir selalu diunggah untuk periode yang sudah lewat; kalau bawaannya
       // bulan ini, travel yang hanya beroperasi bulan sebelumnya lenyap dari
@@ -215,12 +216,35 @@ export function umrohXData() {
 
     // ---- Panel ACC ----
     get requests() { return window.__store.getUmrohPaymentRequests(this.inRange); },
-    accReq(g) {
-      if (!confirm('ACC pembayaran cashback ' + g.travel + ' \u2014 ' + g.count + ' jemaah, ' + this.rupiah(g.total) + '? Dengan meng-ACC, seluruh jemaah ini ditandai SUDAH dibayar.')) return;
-      const res = window.__store.approveUmrohPayment(g.ids, window.__umrohUser);
+    // Semua jalan menandai lunas lewat satu formulir ini, supaya tiap
+    // pencairan punya tanggal, bukti, dan daftar jemaahnya.
+    accReq(g) { this.openPayout(g.ids); },
+    openPayout(ids) {
+      const rows = this.rows.filter(r => ids.indexOf(r.id) !== -1 && !r.paid && r.cashback > 0);
+      if (!rows.length) { window.__showToast && window.__showToast('Belum bisa dibayar', 'Nominal cashback-nya masih kosong.'); return; }
+      this.payout = { ids: rows.map(r => r.id), count: rows.length, total: rows.reduce((a, r) => a + r.cashback, 0),
+        travels: Array.from(new Set(rows.map(r => r.travel || '(tanpa travel)'))).join(', '), booked: rows.filter(r => r.from_pos).reduce((a, r) => a + r.cashback, 0),
+        method: 'bank', reference: '', date: window.__umrohToday };
+      this.payoutErr = '';
+    },
+    async savePayout() {
+      if (this.payoutBusy) return;
+      if (!String(this.payout.reference).trim()) { this.payoutErr = 'Isi bukti bayarnya'; return; }
+      this.payoutBusy = true; this.payoutErr = '';
+      const res = await window.__store.payUmrohCashback(this.payout.ids, window.__umrohUser, this.payout);
+      this.payoutBusy = false;
+      if (res && res.error) { this.payoutErr = res.error; return; }
+      this.payout = null; this.waOpen = false; this.refresh(); this.loadPayouts();
+      window.__showToast && window.__showToast('Pencairan tercatat', res.count + ' jemaah, ' + this.rupiah(res.total) + '.');
+    },
+    async loadPayouts() { this.payouts = await window.__store.getCashbackPayouts(); },
+    async voidPayout(p) {
+      const alasan = window.prompt('Alasan membatalkan pencairan ' + p.travel_name + ' ' + this.rupiah(p.amount) + '?', '');
+      if (alasan === null) return;
+      const res = await window.__store.voidCashbackPayout(p.id, alasan);
       if (res && res.error) { window.__showToast && window.__showToast('Gagal', res.error); return; }
-      this.refresh();
-      window.__showToast && window.__showToast('Sudah dibayar', g.count + ' jemaah ' + g.travel + ' ditandai lunas.');
+      this.refresh(); this.loadPayouts();
+      window.__showToast && window.__showToast('Dibatalkan', 'Cashback ' + p.travel_name + ' kembali belum dibayar.');
     },
     tolakReq(g) {
       const note = window.prompt('Apa yang perlu diperbaiki dari pengajuan ' + g.travel + '?', '');
@@ -298,7 +322,9 @@ export function umrohXData() {
     // ---- Tanda sudah / belum dibayar ----
     toggleCash(r) {
       if (!this.canCash) return;
-      const res = window.__store.setUmrohCashbackPaid([r.id], !r.paid, this.me);
+      if (!r.paid) { this.openPayout([r.id]); return; }
+      if (r.payout_id) { window.__showToast && window.__showToast('Bagian dari satu pencairan', 'Batalkan lewat Riwayat Pencairan di bawah tabel.'); return; }
+      const res = window.__store.setUmrohCashbackPaid([r.id], false, this.me);
       if (res && res.error) { window.__showToast && window.__showToast('Gagal', res.error); return; }
       this.refresh();
     },
@@ -325,15 +351,8 @@ export function umrohXData() {
       return window.__waHref(p, this.waText || '');
     },
     markWaPaid() {
-      if (!this.canCash || this.waMarking) return;
-      const rows = this.waRows.slice();
-      if (!rows.length) return;
-      if (!confirm('Tandai cashback ' + rows.length + ' jemaah dari ' + this.waTravel + ' sebagai SUDAH dibayar?')) return;
-      this.waMarking = true;
-      const res = window.__store.setUmrohCashbackPaid(rows.map(r => r.id), true, this.me);
-      this.waMarking = false;
-      this.refresh(); this.syncWaText();
-      window.__showToast && window.__showToast('Ditandai sudah', (res.count || 0) + ' jemaah ditandai sudah menerima cashback.');
+      if (!this.canCash) return;
+      this.openPayout(this.waRows.map(r => r.id));
     }`;
 }
 
@@ -590,7 +609,7 @@ export function umrohBody() {
     <p class="text-xs text-blue-800 leading-relaxed mt-1.5"><b>Cashback dihitung otomatis</b> dari selisih harga jual dengan harga dasar klinik: combo di atas Rp450.000 dan polio di atas Rp260.000 &mdash; jadi Rp500.000 &rarr; Rp50.000, Rp445.000 &rarr; Rp0, Rp600.000 &rarr; Rp150.000, polio Rp280.000 &rarr; Rp20.000. <b>Angkanya tetap bisa Anda ubah</b>, per baris lewat tombol <b>Nominal</b> atau sekaligus per travel lewat <b>Tarif Cashback</b>; yang diubah tangan ditandai <i>manual</i> dan tidak akan tertimpa hitungan otomatis maupun unggahan berikutnya. Tombol <b>Auto</b> mengembalikannya ke hitungan otomatis.</p>
     <p class="text-xs text-blue-800 leading-relaxed mt-1.5">Kolom <b>Sales (Travel)</b> bisa diklik dan diisi sendiri bila di kasir terlewat. Isian manual ditandai <i>diisi manual</i> dan <b>bertahan</b> saat berkasnya diunggah ulang &mdash; nilai asli dari kasir tetap disimpan, jadi mengosongkan isian manual akan mengembalikannya mengikuti kasir lagi.</p>
     <p class="text-xs text-blue-800 leading-relaxed mt-1.5">Selain itu yang diisi di sini hanya <b>nominal cashback</b> (kasir tidak mencatat itu) dan tandanya sudah / belum dibayar. Mengunggah ulang periode yang sama <b>tidak</b> menggandakan data &mdash; barisnya dikenali dari nomor faktur, dan tanda cashback yang sudah Anda beri <b>tidak</b> ikut tertimpa.</p>
-    <p class="text-xs text-blue-800 leading-relaxed mt-1.5"><b>Alur pembayaran:</b> centang jemaah yang mau dibayarkan &rarr; tekan <b>Ajukan Pembayaran</b>. Pengajuannya muncul di kotak kuning atas halaman ini, dan dr. Kevin tinggal menekan <b>ACC &amp; Tandai Dibayar</b> &mdash; ACC berarti uangnya sudah dibayarkan, jadi seluruh jemaah pada pengajuan itu langsung berubah jadi <b>Sudah</b>. Yang sudah dibayar tidak bisa dicentang lagi, supaya tidak terbayar dua kali.</p>
+    <p class="text-xs text-blue-800 leading-relaxed mt-1.5"><b>Alur pembayaran:</b> centang jemaah yang mau dibayarkan &rarr; tekan <b>Ajukan Pembayaran</b>. Pengajuannya muncul di kotak kuning atas halaman ini, dan dr. Kevin menekan <b>ACC &amp; Tandai Dibayar</b> lalu mengisi bukti bayarnya. Pencairannya tersimpan di <b>Riwayat Pencairan</b>, dan seluruh jemaah pada pengajuan itu berubah jadi <b>Sudah</b>. Jemaah dari tab Tagihan POS masuk ke tabel ini sendiri begitu lunas. Yang sudah dibayar tidak bisa dicentang lagi, supaya tidak terbayar dua kali.</p>
   </div>
 
 
@@ -604,6 +623,36 @@ export function umrohBody() {
       <span class="ms text-[16px]">send</span><span x-text="canCash ? 'Ajukan Pembayaran' : 'Ajukan ke dr. Kevin'"></span>
     </button>
     <button @click="clearPick()" class="px-3 py-2 rounded-xl text-xs font-medium bg-white/10 hover:bg-white/20 transition">Batal</button>
+  </div>
+
+  <!-- Riwayat pencairan -->
+  <div x-show="payouts.length" x-cloak class="mt-4 bg-white border border-slate-100 rounded-2xl overflow-hidden">
+    <p class="px-4 py-3 text-sm font-bold text-gray-800 border-b border-slate-100">Riwayat Pencairan Cashback</p>
+    <template x-for="p in payouts" :key="p.id"><details class="px-4 py-3 border-b border-slate-50 text-sm">
+      <summary class="cursor-pointer" :class="p.voided_at ? 'line-through text-slate-400' : 'text-gray-700'"><b x-text="p.travel_name"></b> <span x-text="rupiah(p.amount) + ', ' + (p.rows || []).length + ' jemaah, ' + fmtDate(p.paid_date)"></span></summary>
+      <p class="mt-2 text-xs text-slate-500" x-text="(p.method === 'tunai' ? 'Kas tunai' : 'Bank') + ', bukti ' + p.reference + (p.requested_by_name ? ', diajukan ' + p.requested_by_name : '') + ', disetujui ' + (p.approved_by_name || '-') + (p.voided_at ? '. Dibatalkan: ' + p.void_reason : '')"></p>
+      <template x-for="j in (p.rows || [])" :key="j.invoice_no"><p class="mt-1 text-xs text-slate-600 flex justify-between"><span x-text="j.patient_name + ' (' + j.invoice_no + ')'"></span><span x-text="rupiah(j.amount)"></span></p></template>
+      <button x-show="canCash && !p.voided_at" @click="voidPayout(p)" class="mt-2 text-xs font-semibold text-red-600">Batalkan pencairan</button>
+    </details></template>
+  </div>
+
+  <!-- Catat pencairan -->
+  <div x-show="payout" x-cloak class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/50">
+    <div class="bg-white rounded-2xl shadow-xl w-full max-w-md p-6"><template x-if="payout"><div>
+      <h3 class="text-lg font-bold text-gray-800">Cairkan cashback</h3>
+      <p class="text-sm text-gray-500" x-text="payout.travels + ', ' + payout.count + ' jemaah'"></p>
+      <p class="text-2xl font-bold text-gray-800 mt-2" x-text="rupiah(payout.total)"></p>
+      <label class="block text-xs text-gray-600 mt-3 mb-1">Dibayar dari</label>
+      <select x-model="payout.method" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white"><option value="bank">Bank (transfer)</option><option value="tunai">Kas tunai</option></select>
+      <label class="block text-xs text-gray-600 mt-3 mb-1">Bukti bayar (nomor transfer atau kuitansi)</label>
+      <input type="text" x-model="payout.reference" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm">
+      <label class="block text-xs text-gray-600 mt-3 mb-1">Tanggal dibayar</label>
+      <input type="date" x-model="payout.date" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm">
+      <p class="text-xs text-slate-500 mt-3" x-text="payout.booked ? rupiah(payout.booked) + ' dicatat sebagai Beban Cashback Travel di pembukuan POS.' : 'Tidak masuk pembukuan POS, karena penjualannya berasal dari berkas kasir lama.'"></p>
+      <p x-show="payoutErr" class="mt-3 p-2 rounded-lg bg-red-50 text-red-700 text-sm" x-text="payoutErr"></p>
+      <div class="flex justify-end gap-2 mt-5"><button @click="payout=null" class="px-4 py-2 rounded-lg text-sm text-gray-600 border border-gray-200">Tutup</button>
+      <button @click="savePayout()" :disabled="payoutBusy" class="px-4 py-2 rounded-lg text-sm font-semibold text-white bg-green-600 disabled:opacity-50" x-text="payoutBusy ? 'Menyimpan...' : 'ACC, sudah dibayar'"></button></div>
+    </div></template></div>
   </div>
 
   <!-- Unggah berkas -->
@@ -718,7 +767,7 @@ export function umrohBody() {
       </div>
 
       <div class="flex gap-2 justify-between items-center mt-5 flex-wrap">
-        <button x-show="canCash && waRows.length" x-cloak @click="markWaPaid()" :disabled="waMarking"
+        <button x-show="canCash && waRows.length" x-cloak @click="markWaPaid()"
           class="px-3 py-2 rounded-lg text-xs font-semibold text-green-700 bg-green-50 hover:bg-green-100 transition disabled:opacity-50">
           Tandai semuanya sudah dibayar
         </button>
