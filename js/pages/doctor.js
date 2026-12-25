@@ -14,7 +14,7 @@ import { saranPasienDropdown } from '../saran-pasien.js';
 import { kolomTanggalLahir } from '../usia.js';
 import { suaraXData, suaraCard } from '../rekam-suara.js';
 import { kfaBlok } from '../kfa.js';
-import { LAB_PANEL, KELOMPOK, teksRujukan, susunHasil, kalimatNarkoba, CATATAN_NARKOBA } from '../lab-panel.js';
+import { keAngka, LAB_PANEL, KELOMPOK, teksRujukan, susunHasil, kalimatNarkoba, CATATAN_NARKOBA } from '../lab-panel.js';
 
 function getDoctor() {
   const user = JSON.parse(sessionStorage.getItem('medconnect_user'));
@@ -838,6 +838,7 @@ export function doctorEMR(params) {
   window.__labKelompok = KELOMPOK;
   window.__labRujukan = (key, gender) => teksRujukan(LAB_PANEL.find(t => t.key === key), gender);
   window.__labSusun = (pilihan, gender) => susunHasil(pilihan, gender);
+  window.__labAngka = (nilai) => keAngka(nilai);
   window.__labKalimatNarkoba = (items) => kalimatNarkoba(items);
   window.__labCatatanNarkoba = CATATAN_NARKOBA;
 
@@ -957,15 +958,41 @@ export function doctorEMR(params) {
       setTimeout(() => this.loadSKD && this.loadSKD(), 600);
     },
     labList: [], labLoading: true, labOpen: false, labFile: null, labSaving: false,
-    lab: { category: 'lab', test_name: '', result_date: '${skdPrefill.today}', interpretation: '', notes: '', params: [{name:'',value:'',unit:'',ref:''}] },
+    labKosong() { return { category: 'lab', luar: false, source_name: '', test_name: '', result_date: '${skdPrefill.today}', interpretation: '', notes: '', params: [{name:'',value:'',unit:'',ref:''}], gula: 'gds', cepat: { gula: '', asam_urat: '', kolesterol: '' } }; },
+    lab: { category: 'lab', luar: false, source_name: '', test_name: '', result_date: '', interpretation: '', notes: '', params: [], gula: 'gds', cepat: {} },
+    // Tes strip yang dikerjakan di klinik: satuan dan nilai rujukannya dari
+    // katalog (js/lab-panel.js), bukan diketik ulang.
+    labTes: [['gula', 'Gula darah'], ['asam_urat', 'Asam urat'], ['kolesterol', 'Kolesterol total']],
+    labCepat(k) {
+      const isi = String(this.lab.cepat[k] || '').trim();
+      return isi ? (window.__labSusun([{ key: k === 'gula' ? this.lab.gula : k, hasil: isi }], '${q(patient.gender || '')}')[0] || null) : null;
+    },
+    labKet(k) {
+      const isi = String(this.lab.cepat[k] || '').trim();
+      if (!isi) return '';
+      if (window.__labAngka(isi) === null) return 'Isi dengan angka';
+      const r = this.labCepat(k);
+      if (!r || !r.status) return 'Isi jenis kelamin pasien untuk menilai';
+      return { normal: 'Normal', tinggi: 'Tinggi', rendah: 'Rendah' }[r.status] + ' (rujukan ' + r.rujukan + ')';
+    },
     async loadLab() { try { this.labList = await window.__store.getLabResults('${patient.id}'); } catch(e) { this.labList = []; } this.labLoading = false; },
     labAddParam() { this.lab.params.push({name:'',value:'',unit:'',ref:''}); },
-    resetLab() { this.lab = { category: 'lab', test_name: '', result_date: '${skdPrefill.today}', interpretation: '', notes: '', params: [{name:'',value:'',unit:'',ref:''}] }; this.labFile = null; },
+    resetLab() { this.lab = this.labKosong(); this.labFile = null; },
+    bukaTambahLab() { this.resetLab(); this.labOpen = true; },
     async submitLab() {
-      if (!this.lab.test_name.trim()) { alert('Isi nama pemeriksaan dulu.'); return; }
+      if (this.labSaving) return;
+      const pakaiCepat = !this.lab.luar && this.lab.category === 'lab';
+      const terisi = pakaiCepat ? this.labTes.filter(t => String(this.lab.cepat[t[0]] || '').trim()) : [];
+      const salah = terisi.find(t => window.__labAngka(this.lab.cepat[t[0]]) === null);
+      if (salah) { alert('Hasil ' + salah[1] + ' harus berupa angka.'); return; }
+      const params = terisi.map(t => { const r = this.labCepat(t[0]); return { name: r.nama, value: r.hasil, unit: r.satuan, ref: r.rujukan, flag: r.status }; })
+        .concat(this.lab.params.filter(p => (p.name||'').trim() || (p.value||'').trim()));
+      const nama = this.lab.test_name.trim() || terisi.map(t => t[1]).join(', ');
+      if (!nama) { alert(pakaiCepat ? 'Isi minimal satu hasil, atau nama pemeriksaannya.' : 'Isi nama pemeriksaan dulu.'); return; }
+      if (this.lab.luar && !this.lab.source_name.trim()) { alert('Isi nama klinik, rumah sakit, atau lab asalnya.'); return; }
+      if (!params.length && !this.labFile && !this.lab.interpretation.trim()) { alert('Isi hasilnya, atau unggah berkasnya.'); return; }
       this.labSaving = true;
-      const params = this.lab.params.filter(p => (p.name||'').trim() || (p.value||'').trim());
-      const res = await window.__store.addLabResult({ patient_id:'${patient.id}', doctor_id:'${doc?.id}', category:this.lab.category, test_name:this.lab.test_name, result_date:this.lab.result_date, parameters: params, interpretation:this.lab.interpretation, notes:this.lab.notes }, this.labFile);
+      const res = await window.__store.addLabResult({ patient_id:'${patient.id}', doctor_id:'${doc?.id}', category:this.lab.category, test_name: nama, source_name: this.lab.luar ? this.lab.source_name.trim() : null, result_date:this.lab.result_date, parameters: params, interpretation:this.lab.interpretation, notes:this.lab.notes }, this.labFile);
       this.labSaving = false;
       if (res.error) { alert('Gagal menyimpan: ' + res.error); return; }
       this.labOpen = false; this.resetLab(); this.loadLab();
@@ -1447,7 +1474,7 @@ export function doctorEMR(params) {
         <!-- PENUNJANG (Lab & Radiologi) -->
         <div x-show="activeTab==='penunjang'" x-cloak>
           <div class="flex justify-end mb-3">
-            <button @click="labOpen=true" class="px-4 py-2 rounded-lg text-sm font-medium text-white" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">+ Tambah Hasil Penunjang</button>
+            <button @click="bukaTambahLab()" class="px-4 py-2 rounded-lg text-sm font-medium text-white" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">+ Tambah Hasil Penunjang</button>
           </div>
           <div x-show="labLoading" class="bg-white rounded-3xl border border-slate-100 p-8 text-center text-gray-400 text-sm">Memuat...</div>
           <template x-if="!labLoading && labList.length===0"><div class="bg-white rounded-3xl border border-slate-100 p-8 text-center text-gray-400 text-sm">Belum ada hasil lab / radiologi</div></template>
@@ -1460,7 +1487,7 @@ export function doctorEMR(params) {
                       <span class="px-2 py-0.5 rounded-full text-xs font-medium" :class="item.category==='radiologi' ? 'bg-indigo-100 text-indigo-700' : 'bg-teal-100 text-teal-700'" x-text="item.category==='radiologi' ? 'Radiologi' : 'Laboratorium'"></span>
                       <span class="font-semibold text-gray-800" x-text="item.test_name"></span>
                     </div>
-                    <p class="text-xs text-gray-500 mt-0.5" x-text="item.result_date || ''"></p>
+                    <p class="text-xs text-gray-500 mt-0.5" x-text="(item.result_date || '') + ' · ' + (item.source_name ? 'Dari ' + item.source_name : 'Dites di klinik ini')"></p>
                     <p x-show="item.file_name" x-cloak class="text-[11px] text-blue-600 mt-0.5 flex items-center gap-1"><span class="ms text-[13px]">attach_file</span><span x-text="item.file_name"></span></p>
                   </div>
                   <div class="flex gap-2">
@@ -1473,7 +1500,7 @@ export function doctorEMR(params) {
                     <thead><tr class="text-xs text-gray-400 text-left"><th class="py-1 pr-3 font-medium">Parameter</th><th class="py-1 pr-3 font-medium">Hasil</th><th class="py-1 pr-3 font-medium">Satuan</th><th class="py-1 font-medium">Rujukan</th></tr></thead>
                     <tbody>
                       <template x-for="(p,pi) in item.parameters" :key="pi">
-                        <tr class="border-t border-gray-50"><td class="py-1 pr-3 text-gray-700" x-text="p.name"></td><td class="py-1 pr-3 font-semibold text-gray-800" x-text="p.value"></td><td class="py-1 pr-3 text-gray-500" x-text="p.unit"></td><td class="py-1 text-gray-500" x-text="p.ref"></td></tr>
+                        <tr class="border-t border-gray-50"><td class="py-1 pr-3 text-gray-700" x-text="p.name"></td><td class="py-1 pr-3 font-semibold" :class="p.flag==='tinggi' || p.flag==='rendah' ? 'text-red-600' : 'text-gray-800'" x-text="p.value + (p.flag==='tinggi' ? ' (Tinggi)' : (p.flag==='rendah' ? ' (Rendah)' : ''))"></td><td class="py-1 pr-3 text-gray-500" x-text="p.unit"></td><td class="py-1 text-gray-500" x-text="p.ref"></td></tr>
                       </template>
                     </tbody>
                   </table>
@@ -1548,13 +1575,29 @@ export function doctorEMR(params) {
         <div x-show="labOpen" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50" @click.self="labOpen=false">
           <div class="bg-white rounded-2xl shadow-xl w-full max-w-2xl p-6 max-h-[90vh] overflow-y-auto">
             <div class="flex items-center justify-between mb-4"><h3 class="text-lg font-bold text-gray-800">Tambah Hasil Penunjang</h3><button @click="labOpen=false" class="text-gray-400 hover:text-gray-600 text-xl leading-none">&times;</button></div>
+            <div class="grid grid-cols-2 gap-2 mb-3">
+              <button type="button" @click="lab.luar=false" :aria-pressed="!lab.luar" class="px-3 py-2 rounded-xl text-sm font-semibold border" :class="!lab.luar ? 'bg-teal-700 text-white border-teal-700' : 'bg-white text-gray-600 border-gray-200'">Dites di klinik ini</button>
+              <button type="button" @click="lab.luar=true" :aria-pressed="lab.luar" class="px-3 py-2 rounded-xl text-sm font-semibold border" :class="lab.luar ? 'bg-teal-700 text-white border-teal-700' : 'bg-white text-gray-600 border-gray-200'">Dari klinik / lab lain</button>
+            </div>
+            <div x-show="lab.luar" class="mb-3"><label class="block text-xs text-gray-600 mb-1">Asal hasil *</label><input type="text" x-model="lab.source_name" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="Nama klinik, rumah sakit, atau lab"></div>
+            <div x-show="!lab.luar && lab.category==='lab'" class="mb-4 p-3 rounded-xl bg-teal-50/50 border border-teal-100 space-y-2">
+              <p class="text-xs font-semibold text-gray-700">Tes cepat (mg/dL), isi yang diperiksa saja</p>
+              <template x-for="t in labTes" :key="t[0]">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="text-sm text-gray-700 w-32" x-text="t[1]"></span>
+                  <input type="text" inputmode="decimal" x-model="lab.cepat[t[0]]" :aria-label="t[1]" class="w-20 px-2 py-1.5 border border-gray-200 rounded text-sm bg-white focus:outline-none focus:ring-2 focus:ring-teal-400/50">
+                  <select x-show="t[0]==='gula'" x-model="lab.gula" aria-label="Jenis gula darah" class="px-2 py-1.5 border border-gray-200 rounded text-sm bg-white"><option value="gds">Sewaktu</option><option value="gdp">Puasa</option><option value="gd2pp">2 jam sesudah makan</option></select>
+                  <span class="text-xs font-semibold" :class="labKet(t[0]).startsWith('Normal') ? 'text-green-700' : 'text-red-600'" x-text="labKet(t[0])"></span>
+                </div>
+              </template>
+            </div>
             <div class="grid grid-cols-2 gap-3 mb-3">
-              <div><label class="block text-xs text-gray-600 mb-1">Jenis</label><select x-model="lab.category" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"><option value="lab">Laboratorium</option><option value="radiologi">Radiologi</option></select></div>
+              <div><label class="block text-xs text-gray-600 mb-1">Jenis</label><select x-model="lab.category" @change="if (lab.category === 'radiologi') lab.luar = true" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"><option value="lab">Laboratorium</option><option value="radiologi">Radiologi</option></select></div>
               <div><label class="block text-xs text-gray-600 mb-1">Tanggal</label><input type="date" x-model="lab.result_date" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
-              <div class="col-span-2"><label class="block text-xs text-gray-600 mb-1">Nama Pemeriksaan *</label><input type="text" x-model="lab.test_name" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="cth: Darah Lengkap, Rontgen Thorax PA"></div>
+              <div class="col-span-2"><label class="block text-xs text-gray-600 mb-1">Nama Pemeriksaan <span x-text="!lab.luar && lab.category==='lab' ? '(boleh kosong untuk tes cepat)' : '*'"></span></label><input type="text" x-model="lab.test_name" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="cth: Darah Lengkap, Rontgen Thorax PA"></div>
             </div>
             <div class="mb-3">
-              <div class="flex items-center justify-between mb-1"><label class="block text-xs text-gray-600">Parameter Hasil (isi manual sesuai yang diperiksa)</label><button type="button" @click="labAddParam()" class="text-xs text-teal-600 font-medium">+ Tambah baris</button></div>
+              <div class="flex items-center justify-between mb-1"><label class="block text-xs text-gray-600">Hasil lain (isi manual, opsional)</label><button type="button" @click="labAddParam()" class="text-xs text-teal-600 font-medium">+ Tambah baris</button></div>
               <div class="space-y-2">
                 <template x-for="(p,pi) in lab.params" :key="pi">
                   <div class="grid grid-cols-12 gap-2 items-center">

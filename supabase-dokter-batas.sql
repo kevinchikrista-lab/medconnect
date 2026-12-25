@@ -75,16 +75,17 @@ CREATE POLICY "dokter_batas" ON public.home_care_claim_items AS RESTRICTIVE FOR 
 
 -- Profil pasien lain memuat nama dan nomor HP. Profil yang belum terhubung ke
 -- pasien harus terlihat, karena pendaftaran membuat profil lebih dulu.
-CREATE OR REPLACE FUNCTION public.profil_pasien_lain(p_profile uuid)
-RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $fn$
-  SELECT EXISTS (SELECT 1 FROM public.patients WHERE profile_id = p_profile)
-     AND NOT EXISTS (SELECT 1 FROM public.patients WHERE profile_id = p_profile AND id IN (SELECT public.pasien_dokter()))
+CREATE OR REPLACE FUNCTION public.profil_pasien_lain()
+RETURNS SETOF uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $fn$
+  SELECT profile_id FROM public.patients WHERE profile_id IS NOT NULL
+  EXCEPT SELECT profile_id FROM public.patients WHERE id IN (SELECT public.pasien_dokter())
 $fn$;
-REVOKE ALL ON FUNCTION public.profil_pasien_lain(uuid) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.profil_pasien_lain(uuid) TO authenticated;
+REVOKE ALL ON FUNCTION public.profil_pasien_lain() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.profil_pasien_lain() TO authenticated;
 DROP POLICY IF EXISTS "dokter_batas" ON public.profiles;
 CREATE POLICY "dokter_batas" ON public.profiles AS RESTRICTIVE FOR ALL TO authenticated
-  USING ((SELECT NOT public.dokter_terbatas()) OR role <> 'patient' OR NOT public.profil_pasien_lain(id));
+  USING ((SELECT NOT public.dokter_terbatas()) OR role <> 'patient' OR id NOT IN (SELECT public.profil_pasien_lain()));
+DROP FUNCTION IF EXISTS public.profil_pasien_lain(uuid);
 DROP POLICY IF EXISTS "dokter_batas_ubah" ON public.profiles;
 CREATE POLICY "dokter_batas_ubah" ON public.profiles AS RESTRICTIVE FOR UPDATE TO authenticated
   USING ((SELECT NOT public.dokter_terbatas()) OR role = 'patient' OR id = (SELECT public.current_profile_id()));
