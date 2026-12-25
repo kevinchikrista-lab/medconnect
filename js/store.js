@@ -7378,7 +7378,13 @@ class Store {
     const m = meta || {};
     const byInvoice = new Map((this.data.umroh_sales || []).map(r => [String(r.invoice_no), r]));
     let baru = 0, diperbarui = 0, sama = 0;
+    const sudahDiPos = [];
     const nowIso = new Date().toISOString();
+    // Nomor nota POS dan kasir lama berbeda, jadi jemaah yang tercatat di
+    // keduanya dikenali dari nama dan tanggalnya. Tanpa ini cashback-nya
+    // terhitung dua kali.
+    const kunci = (nama, tgl) => String(nama || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + '|' + String(tgl || '').slice(0, 10);
+    const dariPos = new Set((this.data.umroh_sales || []).filter(r => r.pos_sale_id).map(r => kunci(r.patient_name, r.sold_date)));
 
     for (const e of list) {
       // Yang datang dari kasir hanya fakta penjualannya. Cashback sengaja
@@ -7400,6 +7406,7 @@ class Store {
         other_items: Array.isArray(e.other_items) ? e.other_items : [],
       };
       const ada = byInvoice.get(fakta.invoice_no);
+      if (!ada && dariPos.has(kunci(fakta.patient_name, fakta.sold_date))) { sudahDiPos.push(fakta.patient_name); continue; }
       if (ada) {
         // ISIAN MANUAL TIDAK PERNAH TERTIMPA UNGGAHAN ULANG.
         // Kalau tidak begini, travel yang sudah susah payah diisi tangan akan
@@ -7447,7 +7454,7 @@ class Store {
       }
     }
     this._save();
-    return { success: true, baru, diperbarui, sama, total: list.length };
+    return { success: true, baru, diperbarui, sama, sudahDiPos, total: list.length };
   }
 
   umrohKindLabel(key) {
