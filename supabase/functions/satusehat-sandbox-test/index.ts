@@ -68,9 +68,11 @@ Deno.serve(async (req) => {
     return json({ error: 'Tidak bisa memeriksa sesi login: ' + (e instanceof Error ? e.message : String(e)) }, 500);
   }
 
-  const clientId = Deno.env.get('SATUSEHAT_SANDBOX_CLIENT_ID');
-  const clientSecret = Deno.env.get('SATUSEHAT_SANDBOX_CLIENT_SECRET');
-  const orgId = Deno.env.get('SATUSEHAT_SANDBOX_ORG_ID');
+  // Spasi atau baris baru yang ikut tersalin dibuang: SATUSEHAT menganggapnya
+  // bagian dari kuncinya dan menolak.
+  const clientId = (Deno.env.get('SATUSEHAT_SANDBOX_CLIENT_ID') || '').trim();
+  const clientSecret = (Deno.env.get('SATUSEHAT_SANDBOX_CLIENT_SECRET') || '').trim();
+  const orgId = (Deno.env.get('SATUSEHAT_SANDBOX_ORG_ID') || '').trim();
   if (!clientId || !clientSecret || !orgId) {
     return json({
       error: 'Kredensial SATUSEHAT Sandbox belum diatur di Supabase. '
@@ -87,13 +89,23 @@ Deno.serve(async (req) => {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: `client_id=${encodeURIComponent(clientId)}&client_secret=${encodeURIComponent(clientSecret)}`,
     });
-    const tokenBody = await tokenRes.json().catch(() => ({}));
+    const teks = await tokenRes.text();
+    let tokenBody: Record<string, any> = {};
+    try { tokenBody = JSON.parse(teks) || {}; } catch { /* bukan JSON, mis. halaman blokir */ }
     if (!tokenRes.ok || !tokenBody.access_token) {
-      return json({
-        error: 'SATUSEHAT menolak client_id/client_secret Sandbox ini. '
-          + 'Cek lagi apakah nilainya sudah persis sama dengan yang di dashboard SATUSEHAT (tab Sandbox, tipe Fasyankes).',
-        detail: tokenBody.error_description || tokenBody.error || `HTTP ${tokenRes.status}`,
-      }, 502);
+      // Jawaban aslinya ikut ditampilkan: kunci salah, terlalu sering mencoba,
+      // dan server yang memblokir butuh tindakan yang berbeda. Kuncinya
+      // disamarkan kalau-kalau SATUSEHAT menyebutnya kembali.
+      const alasan = [tokenBody.issue?.[0]?.details?.text, tokenBody.issue?.[0]?.diagnostics, tokenBody.fault?.faultstring,
+        tokenBody.error_description, tokenBody.ErrorCode, tokenBody.Error, tokenBody.error, tokenBody.message]
+        .find((x) => typeof x === 'string' && x) || (teks ? 'jawaban tidak dikenal' : 'jawaban kosong');
+      const aman = String(alasan).split(clientSecret).join('***').split(clientId).join('***').slice(0, 200);
+      const saran = tokenRes.status === 429 ? 'Terlalu sering mencoba. Tunggu beberapa menit lalu coba lagi.'
+        : tokenRes.status >= 500 ? 'Server SATUSEHAT sedang bermasalah. Coba lagi nanti.'
+        : tokenRes.status === 403 && !Object.keys(tokenBody).length ? 'Kemungkinan koneksinya yang diblokir, bukan kuncinya.'
+        : clientId === clientSecret ? 'Client ID dan Client Secret di Supabase isinya sama; salah satunya keliru tersalin.'
+        : 'Kemungkinan kuncinya keliru, atau yang tersimpan adalah kunci Production, bukan Sandbox.';
+      return json({ error: `Login ke SATUSEHAT Sandbox gagal. ${saran} Jawaban SATUSEHAT: HTTP ${tokenRes.status}, ${aman}.` }, 502);
     }
     accessToken = tokenBody.access_token;
   } catch (e) {
