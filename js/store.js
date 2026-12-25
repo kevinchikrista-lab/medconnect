@@ -1114,6 +1114,10 @@ class Store {
     return certs;
   }
 
+  _peranSesi() {
+    try { return (JSON.parse(sessionStorage.getItem('medconnect_user') || 'null') || {}).role || ''; } catch (e) { return ''; }
+  }
+
   async loadFromSupabase() {
     if (CONFIG.DEMO_MODE) return;
     try {
@@ -1131,6 +1135,13 @@ class Store {
         supabase.select('consultation_messages'),
         supabase.select('articles'),
       ]);
+      // Akun yang aksesnya terbatas: daftar kosong berarti memang tidak boleh
+      // melihatnya, jadi salinan lama di perangkat ini harus ikut hilang.
+      // Tanpa profil sendiri berarti pemuatannya gagal, bukan kosong.
+      if (profiles.length && ['pharmacy', 'apoteker', 'kasir'].includes(this._peranSesi())) {
+        ['patients', 'medical_records', 'prescriptions', 'prescription_items', 'appointments', 'vaccinations', 'bookings', 'inventory', 'notifications',
+          'home_care_claims', 'home_care_claim_items', 'consultations', 'consultation_messages', 'lab_results', 'certificates', 'leads'].forEach(k => { if (this.data[k]) this.data[k] = []; });
+      }
       // Map Supabase data to local format
       // can_notes IKUT DISALIN. Tanpa itu izinnya hanya bertahan sampai
       // halaman dimuat ulang: tombolnya ditekan, menunya muncul, lalu lenyap
@@ -2450,6 +2461,17 @@ class Store {
       this.data.patients.push(baris);
       this._save();
       return { success: true, patient: baris };
+    }
+
+    // Akun apotek tidak membaca pasien lain, jadi pendaftarannya lewat fungsi
+    // server yang juga memeriksa data ganda.
+    if (this._peranSesi() === 'pharmacy') {
+      const n = await this.getNextRmNumber().catch(() => 0);
+      const r = await supabase.rpc('apotek_daftar_pasien', { p: { ...isi, rm_number: n ? String(n).padStart(6, '0') : '' } });
+      if (!r || !r.id) return { success: false, error: (r && (r.message || r.error)) || 'Gagal menyimpan data pasien.' };
+      const baru = { ...r, user_id: r.profile_id };
+      this.data.patients.push(baru); this._save();
+      return { success: true, patient: baru };
     }
 
     const profileRes = await supabase.insert('profiles', {
@@ -7249,6 +7271,10 @@ class Store {
     const notif = { id: generateId(), user_id: userId, title, message, type, is_read: false, created_at: new Date().toISOString() };
     this.data.notifications.push(notif);
     this._save();
+    if (!CONFIG.DEMO_MODE && this._peranSesi() === 'pharmacy') {
+      supabase.rpc('apotek_beri_tahu', { p_profile: userId, p_title: title, p_message: message, p_type: type }).catch(() => {});
+      return;
+    }
     this._syncInsert('notifications', notif, { id: notif.id, profile_id: userId, title, message, type, is_read: false, created_at: notif.created_at });
   }
 
