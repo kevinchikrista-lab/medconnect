@@ -1272,7 +1272,6 @@ function pharmacySidebar(active) {
   const items = [
     { id: 'dashboard', label: 'Dashboard', icon: 'grid_view', href: '#/pharmacy/dashboard' },
     { id: 'prescriptions', label: 'E-Resep', icon: 'prescriptions', href: '#/pharmacy/prescriptions' },
-    { id: 'pos', label: 'Kasir (POS)', icon: 'point_of_sale', href: '#/poscashier' },
     { id: 'certificates', label: 'Surat Keterangan', icon: 'description', href: '#/pharmacy/certificates' },
     // MENU INVENTARIS SENGAJA DISEMBUNYIKAN, bukan dihapus.
     //

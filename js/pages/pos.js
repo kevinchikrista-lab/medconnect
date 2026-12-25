@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
 // POS KASIR — myprima.id/poscashier (rute #/poscashier).
 //
-// Satu halaman layar penuh untuk kasir klinik & apotek: menjual obat, vaksin,
+// Satu halaman layar penuh untuk kasir klinik: menjual obat, vaksin,
 // tindakan, jasa dokter dan biaya administrasi; menerima tunai, QRIS,
 // transfer, debit, BPJS dan asuransi (boleh dipecah); mencetak struk thermal
 // atau invoice A5; laporan harian; dan bagi Owner, neraca & laba rugi yang
@@ -44,12 +44,13 @@ export const POS_EXPENSE_ACCOUNTS = [
 // Dibukukan otomatis dari pencairan cashback, jadi tidak bisa dipilih tangan.
 const ACCOUNT_NAMES = { ...Object.fromEntries(POS_EXPENSE_ACCOUNTS.map(a => [a.code, a.name])), 6109: 'Cashback Travel' };
 
-// Peran di POS: owner > manager (manager & superadmin) > cashier (kasir & apotek).
+// Peran di POS: owner > manager (manager & superadmin) > cashier (kasir).
+// Akun apotek tidak masuk POS: hanya menerima resep.
 export function posRole(user) {
   if (!user) return null;
   if (user.role === 'owner') return 'owner';
   if (user.role === 'superadmin' || user.role === 'manager') return 'manager';
-  if (user.role === 'kasir' || user.role === 'pharmacy') return 'cashier';
+  if (user.role === 'kasir') return 'cashier';
   return null;
 }
 export function canOpenPos(user) { return posRole(user) !== null; }
@@ -176,7 +177,6 @@ function me() { try { return JSON.parse(sessionStorage.getItem('medconnect_user'
 function homeFor(user) {
   const r = user && user.role;
   if (r === 'owner' || r === 'superadmin' || r === 'manager') return '#/admin/dashboard';
-  if (r === 'pharmacy') return '#/pharmacy/dashboard';
   return '';
 }
 

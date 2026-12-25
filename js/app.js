@@ -231,12 +231,12 @@ router.beforeEach = (path, meta) => {
     return false;
   }
 
-  // POS Kasir (myprima.id/poscashier): kasir, apotek, Super Admin (manajemen)
+  // POS Kasir (myprima.id/poscashier): kasir, manager, Super Admin (manajemen)
   // dan Owner. Pembatasan per menu di dalamnya ditegakkan lagi di server
   // (lihat supabase-pos.sql).
   if (path.startsWith('/poscashier')) {
     if (canOpenPos(user)) return true;
-    window.location.hash = '#/login';
+    window.location.hash = user.role === 'pharmacy' ? '#/pharmacy/dashboard' : '#/login';
     return false;
   }
   // Akun kasir hanya punya halaman POS.
