@@ -23,6 +23,9 @@
 const SANDBOX_OAUTH_URL = 'https://api-satusehat-stg.dto.kemkes.go.id/oauth2/v1/accesstoken?grant_type=client_credentials';
 const SANDBOX_FHIR_BASE = 'https://api-satusehat-stg.dto.kemkes.go.id/fhir-r4/v1';
 
+// Aplikasi menyebut dirinya apa adanya; tanpa ini yang terkirim nama bawaan Deno.
+const UA = 'MedConnect/1.0 (RME klinik)';
+
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, apikey, content-type',
@@ -86,7 +89,7 @@ Deno.serve(async (req) => {
   try {
     const tokenRes = await fetch(SANDBOX_OAUTH_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json', 'User-Agent': UA },
       body: `client_id=${encodeURIComponent(clientId)}&client_secret=${encodeURIComponent(clientSecret)}`,
     });
     const teks = await tokenRes.text();
@@ -98,7 +101,7 @@ Deno.serve(async (req) => {
       // disamarkan kalau-kalau SATUSEHAT menyebutnya kembali.
       const alasan = [tokenBody.issue?.[0]?.details?.text, tokenBody.issue?.[0]?.diagnostics, tokenBody.fault?.faultstring,
         tokenBody.error_description, tokenBody.ErrorCode, tokenBody.Error, tokenBody.error, tokenBody.message]
-        .find((x) => typeof x === 'string' && x) || (teks ? 'jawaban tidak dikenal' : 'jawaban kosong');
+        .find((x) => typeof x === 'string' && x) || teks.replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim() || 'jawaban kosong';
       const aman = String(alasan).split(clientSecret).join('***').split(clientId).join('***').slice(0, 200);
       const saran = tokenRes.status === 429 ? 'Terlalu sering mencoba. Tunggu beberapa menit lalu coba lagi.'
         : tokenRes.status >= 500 ? 'Server SATUSEHAT sedang bermasalah. Coba lagi nanti.'
@@ -117,7 +120,7 @@ Deno.serve(async (req) => {
   // bukan cuma "berhasil login" -- dan tidak menyentuh data pasien sama sekali.
   try {
     const orgRes = await fetch(`${SANDBOX_FHIR_BASE}/Organization/${encodeURIComponent(orgId)}`, {
-      headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
+      headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json', 'User-Agent': UA },
     });
     const orgBody = await orgRes.json().catch(() => ({}));
     if (!orgRes.ok) {
