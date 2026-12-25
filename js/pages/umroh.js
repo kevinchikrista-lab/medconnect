@@ -158,7 +158,8 @@ export function umrohXData() {
       this.impOpen = false; this.impPreview = null;
       this.refresh();
       window.__showToast && window.__showToast('Berkas terbaca',
-        res.baru + ' jemaah baru, ' + res.diperbarui + ' diperbarui, ' + res.sama + ' sudah sama.');
+        res.baru + ' jemaah baru, ' + res.diperbarui + ' diperbarui, ' + res.sama + ' sudah sama.'
+        + (res.sudahDiPos.length ? ' Dilewati karena sudah tercatat di POS: ' + res.sudahDiPos.join(', ') + '.' : ''));
     },
 
     // ---- Cashback otomatis ----
