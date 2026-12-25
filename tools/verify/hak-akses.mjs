@@ -59,6 +59,15 @@ ok('owner bisa mengatur akun', () => window.__bolehAturAkun === true);
 ok('manager masuk POS sebagai manajemen', () => pos.posRole(manager) === 'manager' && pos.posRole(kasir) === 'cashier');
 ok('manager muncul di daftar penerima tugas', () => store.getStaffList().some(s => s.id === 'm1' && s.role_label === 'Manager'));
 
+ok('Super Admin terakhir boleh ditutup selama ada Owner aktif', () => {
+  const semua = store.data.users;
+  const bebas = store.isLastSuperadmin(sa.id) === false;
+  store.data.users = semua.filter(u => u.role !== 'owner');
+  const dijaga = store.isLastSuperadmin(sa.id) === true;
+  store.data.users = semua;
+  return bebas && dijaga;
+});
+
 console.log('\n=== (4) MENGUBAH PERAN ===');
 const d = hak.hakAksesData();
 ok('pasien tidak ikut terdaftar', () => d.users.length > 0 && !d.users.some(u => u.role === 'patient'));

@@ -594,7 +594,7 @@ export function adminUsersData() {
     async deleteUser(user) {
       const name = user.profile?.full_name || user.profile?.name || user.email;
       if (user.role === 'owner' && store.getUsers('owner').length <= 1) { alert('Tidak bisa menghapus — minimal harus ada 1 akun Owner.'); return; }
-      if (user.role === 'superadmin' && store.getUsers('superadmin').length <= 1) { alert('Tidak bisa menghapus — minimal harus ada 1 akun Super Admin.'); return; }
+      if (store.isLastSuperadmin(user.id)) { alert('Tidak bisa menghapus — minimal harus ada 1 akun Super Admin.'); return; }
       const me = JSON.parse(sessionStorage.getItem('medconnect_user') || 'null');
       if (me && me.id === user.id) { alert('Tidak bisa menghapus akun Anda sendiri.'); return; }
       if (!confirm('Hapus user "' + name + '" (' + user.email + ')?\n\nSemua data terkait (rekam medis, resep, vaksinasi) juga akan terhapus. Tindakan ini TIDAK bisa dibatalkan.')) return;

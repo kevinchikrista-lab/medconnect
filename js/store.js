@@ -1297,11 +1297,12 @@ class Store {
     return users.map(u => ({ ...u, profile: this.getProfile(u) }));
   }
 
-  // Menonaktifkan atau menghapus Super Admin terakhir akan mengunci semua
-  // orang dari konsol admin, jadi ditolak.
+  // Super Admin terakhir hanya dijaga selama belum ada Owner aktif: Owner bisa
+  // membuka semua menu admin, jadi akun Super Admin boleh ditutup seluruhnya.
   isLastSuperadmin(userId) {
     const u = this.data.users.find(x => x.id === userId);
     if (!u || u.role !== 'superadmin') return false;
+    if (this.data.users.some(o => o.role === 'owner' && o.is_active !== false)) return false;
     return this.data.users.filter(x => x.role === 'superadmin' && x.is_active !== false).length <= 1;
   }
 
