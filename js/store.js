@@ -205,7 +205,7 @@ function tambahBulan(tgl, n) {
 // vaksinasinya tetap sampai ke server — lihat _syncInsert.
 const KOLOM_VAX_BARU = ['off_schedule', 'off_schedule_reason', 'off_schedule_note'];
 
-// Kolom yang baru ditambahkan supabase-satusehat-pondasi.sql. Sama seperti di
+// Kolom yang baru ditambahkan supabase-satusehat-isian.sql. Sama seperti di
 // atas: kalau migrasinya belum dijalankan, baris tetap tersimpan tanpa kolom
 // ini — bukan gagal seluruhnya.
 const KOLOM_RM_BARU = ['diagnosis_code', 'payment_type', 'location_detail'];
@@ -1211,6 +1211,9 @@ class Store {
     // Pasien yang sama tidak boleh terdaftar dua kali (lihat checkPatientDuplicate).
     const ganda = this.patientDuplicateError(userData);
     if (ganda) return ganda;
+    const salahBpjs = this.salahNomorBpjs(userData.bpjs_number);
+    if (salahBpjs) return { error: salahBpjs };
+    const bpjs = this.rapikanNomorBpjs(userData.bpjs_number);
 
     if (!CONFIG.DEMO_MODE) {
       try {
@@ -1244,7 +1247,8 @@ class Store {
           blood_type: userData.blood_type || '', allergies: userData.allergies || '-',
           emergency_contact: userData.emergency_contact || '',
           family_name: userData.family_name || '', family_phone: userData.family_phone || '',
-          family_relation: userData.family_relation || ''
+          family_relation: userData.family_relation || '',
+          ...(bpjs ? { bpjs_number: bpjs } : {})
         };
         try { const n = await this.getNextRmNumber(); if (n) patientPayload.rm_number = String(n).padStart(6, '0'); } catch (e) { /* assigned lazily later */ }
         await this.insertPatientRow(patientPayload);
@@ -1262,7 +1266,7 @@ class Store {
     const userId = generateId();
     const user = { id: userId, email, password: userData.password, role: 'patient', is_active: true, created_at: new Date().toISOString().split('T')[0] };
     this.data.users.push(user);
-    const patient = { id: generateId(), user_id: userId, full_name: userData.full_name, nik: userData.nik, birth_date: userData.birth_date, birth_date_estimated: !!(userData.birth_date && userData.birth_date_estimated), gender: userData.gender, phone: userData.phone, address: userData.address, blood_type: userData.blood_type || '', allergies: userData.allergies || '-', emergency_contact: userData.emergency_contact || '' };
+    const patient = { id: generateId(), user_id: userId, full_name: userData.full_name, nik: userData.nik, birth_date: userData.birth_date, birth_date_estimated: !!(userData.birth_date && userData.birth_date_estimated), gender: userData.gender, phone: userData.phone, address: userData.address, blood_type: userData.blood_type || '', allergies: userData.allergies || '-', emergency_contact: userData.emergency_contact || '', bpjs_number: bpjs };
     this.data.patients.push(patient);
     this._save();
     return { user, profile: patient };
@@ -1489,10 +1493,28 @@ class Store {
 
   getPatientByUserId(userId) { return this.data.patients.find(p => p.user_id === userId); }
 
+  // Nomor kartu JKN (13 angka). Kolomnya baru ada setelah
+  // supabase-satusehat-isian.sql dijalankan; sebelum itu isiannya tidak
+  // ditampilkan, supaya tidak ada nomor yang diketik lalu hilang.
+  kolomBpjsAktif() {
+    return CONFIG.DEMO_MODE || (this.data.patients || []).some(p => 'bpjs_number' in p);
+  }
+  rapikanNomorBpjs(v) { return String(v || '').replace(/[\s.-]/g, '') || null; }
+  salahNomorBpjs(v) {
+    const n = this.rapikanNomorBpjs(v);
+    return n && !/^[0-9]{13}$/.test(n) ? 'Nomor BPJS harus 13 angka.' : '';
+  }
+
   updatePatientProfile(patientId, updates) {
     const p = this.data.patients.find(x => x.id === patientId);
     if (!p) return { error: 'Pasien tidak ditemukan' };
     const allowed = ['full_name', 'nik', 'birth_date', 'gender', 'phone', 'address', 'blood_type', 'allergies', 'emergency_contact', 'rm_number', 'family_name', 'family_phone', 'family_relation'];
+    if (this.kolomBpjsAktif() && updates.bpjs_number !== undefined) {
+      const salah = this.salahNomorBpjs(updates.bpjs_number);
+      if (salah) return { error: salah };
+      updates = { ...updates, bpjs_number: this.rapikanNomorBpjs(updates.bpjs_number) };
+      allowed.push('bpjs_number');
+    }
     const patch = {};
     // Tanda 'tanggal lahir perkiraan'. Formulir yang tidak mengenal tanda ini
     // (surat keterangan) mengirim tanggalnya saja: tanggal yang sama berarti
@@ -4077,6 +4099,64 @@ class Store {
     return keluar.sort((a, b) => a.nik.localeCompare(b.nik));
   }
 
+  // Isian SATUSEHAT: NIK nakes (staff_identities) dan kode KFA per nama obat
+  // (drug_kfa), lihat supabase-satusehat-isian.sql. Disimpan di luar this.data
+  // supaya NIK nakes tidak ikut tertulis ke localStorage peramban.
+  isianSatusehat = { dimuat: false, aktif: false, error: '', nik: {}, kfa: {}, baris: {} };
+
+  async muatIsianSatusehat() {
+    const isi = { dimuat: true, aktif: true, error: '', nik: {}, kfa: {}, baris: {} };
+    if (CONFIG.DEMO_MODE) { this.isianSatusehat = { ...this.isianSatusehat, dimuat: true, aktif: true }; return; }
+    const [nakes, obat] = await Promise.all([supabase.selectStrict('staff_identities', {}), supabase.selectStrict('drug_kfa', {})]);
+    const gagal = [nakes, obat].find(r => r.error);
+    if (gagal) {
+      isi.aktif = false;
+      isi.error = nakes.missingTable || obat.missingTable
+        ? 'Isian NIK nakes, kode obat, dan kode lokasi belum aktif di database (jalankan supabase-satusehat-isian.sql).'
+        : 'Data NIK nakes dan kode obat gagal dimuat, jadi angkanya di bawah belum benar. Muat ulang halaman ini.';
+    } else {
+      nakes.rows.forEach(r => { isi.nik[r.doctor_id] = r.nik || ''; isi.baris['nik:' + r.doctor_id] = r.id; });
+      obat.rows.forEach(r => { isi.kfa[r.drug_key] = r.kfa_code || ''; isi.baris['kfa:' + r.drug_key] = r.id; });
+    }
+    this.isianSatusehat = isi;
+  }
+
+  // jenis: 'nik' (kunci = id dokter), 'kfa' (kunci = nama obat), 'lokasi' (id
+  // tempat). Nilai kosong berarti dikosongkan. Hasil server ditunggu.
+  async simpanIsianSatusehat(jenis, kunci, nilai) {
+    const v = String(nilai || '').trim();
+    const pola = { nik: [/^[0-9]{16}$/, 'NIK harus 16 angka.'], kfa: [/^9[0-9]{7}$/, 'Kode KFA terdiri dari 8 angka dan diawali 9.'], lokasi: [/^[A-Za-z0-9-]+$/, 'Kode lokasi hanya berisi huruf, angka, dan tanda hubung.'] }[jenis];
+    if (!pola) return { error: 'Isian tidak dikenal.' };
+    if (v && !pola[0].test(v)) return { error: pola[1] };
+    const tolak = (r) => (!r || r.error || !r.id) ? { error: 'Belum tersimpan: ' + ((r && r.error) || 'ditolak server') } : null;
+
+    if (jenis === 'lokasi') {
+      const t = (this.data.practice_locations || []).find(x => x.id === kunci);
+      if (!t) return { error: 'Tempat praktik tidak ditemukan.' };
+      if (!CONFIG.DEMO_MODE) {
+        const salah = tolak(await supabase.update('practice_locations', kunci, { ihs_id: v || null }));
+        if (salah) return salah;
+      }
+      t.ihs_id = v;
+      this._save();
+      return { success: true };
+    }
+
+    const k = jenis === 'kfa' ? String(kunci || '').trim().toLowerCase() : kunci;
+    if (!CONFIG.DEMO_MODE) {
+      const tabel = jenis === 'nik' ? 'staff_identities' : 'drug_kfa';
+      const isi = { [jenis === 'nik' ? 'nik' : 'kfa_code']: v || null, updated_at: new Date().toISOString() };
+      const id = this.isianSatusehat.baris[jenis + ':' + k];
+      const r = id ? await supabase.update(tabel, id, isi)
+        : await supabase.insert(tabel, { ...isi, ...(jenis === 'nik' ? { doctor_id: k } : { drug_key: k, drug_name: String(kunci).trim() }) });
+      const salah = tolak(r);
+      if (salah) return salah;
+      this.isianSatusehat.baris[jenis + ':' + k] = r.id;
+    }
+    this.isianSatusehat[jenis][k] = v;
+    return { success: true };
+  }
+
   kesiapanSatusehat() {
     const pasien = this.data.patients || [];
     const rekam = this.data.medical_records || [];
@@ -4087,7 +4167,7 @@ class Store {
     const pasienKurang = pasien.filter(p => !this.nikSah(p.nik));
     const ganda = this.nikGanda();
     const rekamKurang = rekam.filter(r => String(r.diagnosis || '').trim() && !this.kodeDiagnosis(r));
-    const dokterKurang = dokter.filter(d => !this.nikSah(d.nik));
+    const dokterKurang = dokter.filter(d => !this.nikSah(this.isianSatusehat.nik[d.id]));
     const tempatKurang = tempat.filter(t => !String(t.ihs_id || '').trim());
 
     // Nama obat dihitung sebagai NAMA BERBEDA, bukan per baris resep: yang
@@ -4102,7 +4182,7 @@ class Store {
       const e = namaObat.get(k);
       e.jumlah++;
       if (o.is_compound) e.racikan = true;
-      if (!e.kfa && String(o.kfa_code || '').trim()) e.kfa = String(o.kfa_code).trim();
+      e.kfa = this.isianSatusehat.kfa[k] || '';
     });
     const obatSemua = Array.from(namaObat.values()).sort((a, b) => b.jumlah - a.jumlah);
     const obatKurang = obatSemua.filter(o => !o.kfa);
@@ -4119,16 +4199,16 @@ class Store {
         rincian: pasienKurang },
       { key: 'dokter_nik', judul: 'NIK dokter & nakes', total: dokter.length, kurang: dokterKurang.length,
         pesan: 'Nakes juga perlu IHS Number, dan itu didapat dari NIK-nya.',
-        rincian: dokterKurang },
+        rincian: dokterKurang, semua: dokter },
       { key: 'diagnosis', judul: 'Kode ICD-10 pada diagnosis', total: rekam.length, kurang: rekamKurang.length,
         pesan: 'Diagnosis yang diketik tangan tidak punya kode ICD-10, jadi tidak bisa jadi resource Condition. Buka rekam medisnya dan pilih ulang diagnosisnya dari kotak pencarian.',
         rincian: rekamKurang },
       { key: 'obat_kfa', judul: 'Kode KFA obat', total: obatSemua.length, kurang: obatKurang.length,
         pesan: 'Tiap nama obat perlu dipetakan sekali ke kode KFA (Kamus Farmasi dan Alat Kesehatan). Sekali dipetakan, berlaku untuk seluruh resep berikutnya.',
-        rincian: obatKurang },
+        rincian: obatKurang, semua: obatSemua },
       { key: 'tempat', judul: 'Kode lokasi (IHS Location)', total: tempat.length, kurang: tempatKurang.length,
         pesan: 'Tiap tempat praktik perlu didaftarkan ke SATUSEHAT dan kode IHS-nya disimpan di sini.',
-        rincian: tempatKurang },
+        rincian: tempatKurang, semua: tempat },
     ];
 
     const kurangTotal = bagian.reduce((s, b) => s + b.kurang, 0);

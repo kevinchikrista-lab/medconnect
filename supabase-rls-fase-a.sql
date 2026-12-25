@@ -65,7 +65,8 @@ DO $$ DECLARE r RECORD; BEGIN
     EXECUTE format('DROP POLICY %I ON public.health_services', r.policyname); END LOOP; END $$;
 ALTER TABLE public.health_services ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "public_read_active" ON public.health_services FOR SELECT TO anon, authenticated USING (is_active = true);
-CREATE POLICY "authenticated_all"  ON public.health_services FOR ALL TO authenticated USING (true) WITH CHECK (true);
+-- Hak mengubah dipasang supabase-layanan-artikel-tulis.sql; jalankan lagi sesudah berkas ini.
+CREATE POLICY "login_baca" ON public.health_services FOR SELECT TO authenticated USING (true);
 
 -- doctors: publik hanya baca dokter yang tampil di beranda; staf semua.
 DO $$ DECLARE r RECORD; BEGIN
@@ -73,7 +74,8 @@ DO $$ DECLARE r RECORD; BEGIN
     EXECUTE format('DROP POLICY %I ON public.doctors', r.policyname); END LOOP; END $$;
 ALTER TABLE public.doctors ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "public_read_listed" ON public.doctors FOR SELECT TO anon USING (is_public_listed = true);
-CREATE POLICY "authenticated_all"  ON public.doctors FOR ALL TO authenticated USING (true) WITH CHECK (true);
+-- Hak mengubah (Owner / Super Admin) dipasang supabase-doctors-tulis.sql; jalankan lagi sesudah berkas ini.
+CREATE POLICY "login_baca" ON public.doctors FOR SELECT TO authenticated USING (true);
 
 -- articles: publik boleh baca; staf tulis.
 DO $$ DECLARE r RECORD; BEGIN
@@ -83,7 +85,8 @@ DO $$ DECLARE r RECORD; BEGIN
   END IF; END $$;
 ALTER TABLE public.articles ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "public_read"       ON public.articles FOR SELECT TO anon, authenticated USING (true);
-CREATE POLICY "authenticated_all" ON public.articles FOR ALL TO authenticated USING (true) WITH CHECK (true);
+-- Hak mengubah dipasang supabase-layanan-artikel-tulis.sql; jalankan lagi sesudah berkas ini.
+CREATE POLICY "login_baca" ON public.articles FOR SELECT TO authenticated USING (true);
 
 -- bookings: tamu boleh MEMBUAT (insert); baca/kelola hanya staf.
 DO $$ DECLARE r RECORD; BEGIN
