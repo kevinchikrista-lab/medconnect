@@ -20,8 +20,18 @@
 // (SUPABASE_URL & SUPABASE_SERVICE_ROLE_KEY sudah otomatis tersedia di tiap
 // Edge Function -- tidak perlu diisi manual.)
 
-const SANDBOX_OAUTH_URL = 'https://api-satusehat-stg.dto.kemkes.go.id/oauth2/v1/accesstoken?grant_type=client_credentials';
-const SANDBOX_FHIR_BASE = 'https://api-satusehat-stg.dto.kemkes.go.id/fhir-r4/v1';
+// SATUSEHAT menolak koneksi dari luar Indonesia, sedangkan Supabase ada di
+// Singapura. Kalau dua secret ini diisi, permintaan lewat perantara di
+// Indonesia (server/perantara-satusehat); kalau kosong, langsung.
+//   SATUSEHAT_PERANTARA_URL    mis. https://satusehat.myprima.id
+//   SATUSEHAT_PERANTARA_KUNCI
+const PERANTARA_URL = (Deno.env.get('SATUSEHAT_PERANTARA_URL') || '').trim().replace(/\/+$/, '');
+const PERANTARA_KUNCI = (Deno.env.get('SATUSEHAT_PERANTARA_KUNCI') || '').trim();
+const LEWAT_PERANTARA = PERANTARA_URL.startsWith('https://') && !!PERANTARA_KUNCI;
+const SANDBOX = LEWAT_PERANTARA ? `${PERANTARA_URL}/sandbox` : 'https://api-satusehat-stg.dto.kemkes.go.id';
+const HEADER_PERANTARA: Record<string, string> = LEWAT_PERANTARA ? { 'X-Perantara-Kunci': PERANTARA_KUNCI } : {};
+const SANDBOX_OAUTH_URL = `${SANDBOX}/oauth2/v1/accesstoken?grant_type=client_credentials`;
+const SANDBOX_FHIR_BASE = `${SANDBOX}/fhir-r4/v1`;
 
 // Aplikasi menyebut dirinya apa adanya; tanpa ini yang terkirim nama bawaan Deno.
 const UA = 'MedConnect/1.0 (RME klinik)';
@@ -89,7 +99,7 @@ Deno.serve(async (req) => {
   try {
     const tokenRes = await fetch(SANDBOX_OAUTH_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json', 'User-Agent': UA },
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json', 'User-Agent': UA, ...HEADER_PERANTARA },
       body: `client_id=${encodeURIComponent(clientId)}&client_secret=${encodeURIComponent(clientSecret)}`,
     });
     const teks = await tokenRes.text();
@@ -105,7 +115,7 @@ Deno.serve(async (req) => {
       const aman = String(alasan).split(clientSecret).join('***').split(clientId).join('***').slice(0, 200);
       const saran = tokenRes.status === 429 ? 'Terlalu sering mencoba. Tunggu beberapa menit lalu coba lagi.'
         : tokenRes.status >= 500 ? 'Server SATUSEHAT sedang bermasalah. Coba lagi nanti.'
-        : tokenRes.status === 403 && !Object.keys(tokenBody).length ? 'Kemungkinan koneksinya yang diblokir, bukan kuncinya.'
+        : tokenRes.status === 403 && !Object.keys(tokenBody).length ? (LEWAT_PERANTARA ? 'Ditolak perantara atau SATUSEHAT; periksa SATUSEHAT_PERANTARA_KUNCI.' : 'Koneksinya yang ditolak, bukan kuncinya: Supabase ada di luar Indonesia dan perantaranya belum diatur.')
         : clientId === clientSecret ? 'Client ID dan Client Secret di Supabase isinya sama; salah satunya keliru tersalin.'
         : 'Kemungkinan kuncinya keliru, atau yang tersimpan adalah kunci Production, bukan Sandbox.';
       return json({ error: `Login ke SATUSEHAT Sandbox gagal. ${saran} Jawaban SATUSEHAT: HTTP ${tokenRes.status}, ${aman}.` }, 502);
@@ -120,7 +130,7 @@ Deno.serve(async (req) => {
   // bukan cuma "berhasil login" -- dan tidak menyentuh data pasien sama sekali.
   try {
     const orgRes = await fetch(`${SANDBOX_FHIR_BASE}/Organization/${encodeURIComponent(orgId)}`, {
-      headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json', 'User-Agent': UA },
+      headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json', 'User-Agent': UA, ...HEADER_PERANTARA },
     });
     const orgBody = await orgRes.json().catch(() => ({}));
     if (!orgRes.ok) {
