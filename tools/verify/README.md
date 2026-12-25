@@ -32,3 +32,16 @@ Direktori itu terhapus, dan bersamanya hilang pula seluruh riwayat
 pemeriksaan yang sudah dikerjakan — sehingga tidak ada lagi cara membuktikan
 bahwa perubahan berikutnya tidak merusak yang sudah jalan. Yang tidak ikut
 tersimpan bersama kodenya tidak bisa diandalkan menjaga kodenya.
+
+## Aturan server POS: `stok-keuangan.sql`
+
+Uji ini berjalan di Postgres KOSONG milik sendiri, jangan pernah di production.
+Siapkan dulu peran `anon`/`authenticated`, fungsi `auth.uid()` yang membaca
+`app.uid`, dan tabel dasar (`profiles`, `doctors`, `patients`, `vaccinations`,
+`notifications`, `tasks`), lalu jalankan berturut-turut `supabase-pos.sql`,
+`supabase-umroh-sales.sql`, `supabase-role-manager.sql`,
+`supabase-pos-persetujuan.sql`, `supabase-stok-keuangan.sql`, dan terakhir
+
+    psql -d uji -f tools/verify/stok-keuangan.sql    # berakhir "SEMUA LOLOS"
+
+Semuanya di dalam satu transaksi yang dibatalkan di akhir.

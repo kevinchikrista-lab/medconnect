@@ -3,13 +3,22 @@
 // low-stock items are flagged. Rendered inside the admin shell via a wrapper.
 // x-data below uses SINGLE QUOTES ONLY (a double-quote would truncate the attr).
 
+import { bacaAngka } from '../angka.js';
+if (typeof window !== 'undefined') {
+  window.__bacaAngka = bacaAngka;
+  // Tanggal setempat. toISOString memakai UTC, jadi sebelum pukul 07.00 WIB
+  // stok pagi ini akan tersimpan sebagai stok kemarin.
+  window.__hariIni = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+}
+
 export function stockXData() {
-  return `tab: 'upload', today: new Date().toISOString().split('T')[0],
-    openingDate: new Date().toISOString().split('T')[0], filename: '', parsing: false, headers: [], rows: [],
+  return `tab: 'upload', today: window.__hariIni(),
+    openingDate: window.__hariIni(), filename: '', parsing: false, headers: [], rows: [],
     nameCol: '', stockCol: '', threshold: 10, saving: false, uploadMsg: '',
     loading: true, snapshots: [],
+    applyOpen: false, applyCost: '', applyPrice: '', applyUnit: '', applyBusy: false, applyMsg: '',
     detail: null, detailSearch: '', onlyLow: false, loadingDetail: false,
-    toNum(v) { const n = parseInt(String(v == null ? '' : v).replace(/[^0-9-]/g, ''), 10); return isNaN(n) ? 0 : n; },
+    toNum(v) { return window.__bacaAngka(v); },
     guessCols() { const h = this.headers; const find = (pats) => h.find(c => pats.some(p => String(c).toLowerCase().includes(p))) || '';
       this.nameCol = find(['nama','barang','item','produk','obat','deskripsi']);
       this.stockCol = find(['stok','stock','qty','jumlah','sisa','saldo','kuantitas','quantity']); },
@@ -33,8 +42,20 @@ export function stockXData() {
       this.tab = 'list'; await this.loadList();
       window.__showToast && window.__showToast('Tersimpan', 'Stok opening tersimpan.'); },
     async loadList() { this.loading = true; try { this.snapshots = await window.__store.getStockOpenings(); } catch (e) { this.snapshots = []; } this.loading = false; },
-    async openDetail(s) { this.tab = 'detail'; this.loadingDetail = true; this.detail = null; this.detailSearch = ''; this.onlyLow = false;
+    async openDetail(s) { this.applyOpen = false; this.applyMsg = ''; this.tab = 'detail'; this.loadingDetail = true; this.detail = null; this.detailSearch = ''; this.onlyLow = false;
       try { this.detail = await window.__store.getStockOpeningById(s.id); } catch (e) { this.detail = null; } this.loadingDetail = false; },
+    startApply() { const h = (this.detail && this.detail.columns) || []; const find = (pats) => h.find(c => pats.some(p => String(c).toLowerCase().includes(p))) || '';
+      this.applyCost = find(['hpp','modal','harga beli','beli','cost']); this.applyPrice = find(['harga jual','jual','price']); this.applyUnit = find(['satuan','unit','kemasan']); this.applyMsg = ''; this.applyOpen = true; },
+    async applyToPos() { const d = this.detail; if (!d || this.applyBusy) return;
+      if (!d.name_col || !d.stock_col) { this.applyMsg = 'Kolom nama atau stok belum dipilih saat berkas ini disimpan. Unggah ulang berkasnya.'; return; }
+      const rows = (d.rows || []).map(r => ({ name: String(r[d.name_col] || '').trim(), qty: this.toNum(r[d.stock_col]), cost: this.applyCost ? this.toNum(r[this.applyCost]) : 0, price: this.applyPrice ? this.toNum(r[this.applyPrice]) : 0, unit: this.applyUnit ? String(r[this.applyUnit] || '').trim() : '' })).filter(r => r.name);
+      if (!confirm('Samakan stok kasir dengan ' + rows.length + ' barang di berkas ini?')) return;
+      this.applyBusy = true; this.applyMsg = '';
+      const r = await window.__store.applyStockOpening(d.id, rows);
+      this.applyBusy = false;
+      if (r.error) { this.applyMsg = r.error; return; }
+      d.applied_at = new Date().toISOString();
+      this.applyMsg = r.baru + ' barang baru, ' + r.disesuaikan + ' disesuaikan, ' + r.menunggu + ' menunggu persetujuan Owner, ' + r.sama + ' sudah sama.' + (r.dilewati.length ? ' Dilewati (nama ganda di katalog atau stok minus): ' + r.dilewati.slice(0, 10).join(', ') + (r.dilewati.length > 10 ? ' dan ' + (r.dilewati.length - 10) + ' lainnya' : '') + '.' : ''); },
     isLow(r) { const sc = this.detail && this.detail.stock_col; const th = (this.detail && this.detail.low_threshold) || 0; return sc ? this.toNum(r[sc]) <= th : false; },
     detailLowCount() { if (!this.detail || !this.detail.stock_col) return 0; return (this.detail.rows || []).filter(r => this.isLow(r)).length; },
     detailRows() { if (!this.detail) return []; const q = (this.detailSearch || '').toLowerCase();
@@ -133,6 +154,20 @@ export function stockBody() {
             <label class="flex items-center gap-1.5 text-sm text-gray-600"><input type="checkbox" x-model="onlyLow"> Hanya yang mau habis</label>
             <input type="text" x-model="detailSearch" placeholder="Cari barang..." class="px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50">
           </div>
+        </div>
+        <div class="mb-3 bg-white border border-slate-100 rounded-2xl p-4">
+          <div class="flex items-center justify-between gap-3 flex-wrap">
+            <p class="text-sm text-gray-600" x-text="detail.applied_at ? 'Sudah diterapkan ke stok kasir.' : 'Belum diterapkan ke stok kasir (POS).'"></p>
+            <button x-show="!applyOpen" @click="startApply()" class="px-4 py-2 rounded-lg text-sm font-medium text-white bg-blue-600">Terapkan ke stok kasir</button>
+          </div>
+          <div x-show="applyOpen" x-cloak class="mt-3">
+            <div class="grid sm:grid-cols-3 gap-3">
+              ${['applyCost:Kolom harga modal (HPP)', 'applyPrice:Kolom harga jual', 'applyUnit:Kolom satuan'].map(x => x.split(':')).map(([m, l]) => `<div><label class="block text-xs text-gray-600 mb-1">${l}</label><select x-model="${m}" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm"><option value="">(tidak ada)</option><template x-for="h in (detail.columns||[])" :key="h"><option :value="h" :selected="h===${m}" x-text="h"></option></template></select></div>`).join('')}
+            </div>
+            <p class="mt-2 text-xs text-gray-500">Barang dicocokkan lewat nama. Barang baru dimasukkan ke katalog; harga barang yang sudah ada tidak diubah. Penjualan sejak tanggal berkas ini ikut diperhitungkan.</p>
+            <div class="flex gap-2 mt-3"><button @click="applyToPos()" :disabled="applyBusy" class="px-4 py-2 rounded-lg text-sm font-medium text-white bg-blue-600 disabled:opacity-50" x-text="applyBusy ? 'Menyamakan...' : 'Samakan stok'"></button><button @click="applyOpen=false" class="px-4 py-2 rounded-lg text-sm text-gray-600 border border-gray-200">Tutup</button></div>
+          </div>
+          <p x-show="applyMsg" x-cloak class="mt-3 p-2 rounded-lg bg-blue-50 text-blue-800 text-sm" x-text="applyMsg"></p>
         </div>
         <div class="bg-white border border-slate-100 rounded-3xl overflow-hidden">
           <div class="overflow-x-auto max-h-[70vh]">

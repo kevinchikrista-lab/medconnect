@@ -20,6 +20,8 @@ import { supabase } from '../supabase.js';
 import { CONFIG } from '../config.js';
 import { waHref } from '../wa.js';
 import { METHOD_LABEL, rp, openPrintWindow, printSale, printDaily, printFinance } from '../pos-print.js';
+import { bacaAngka } from '../angka.js';
+import { tagihanState, tagihanHtml, stokAjuanHtml, tutupKasHtml, sesuaiUangMuka } from './pos-tagihan.js';
 
 export const POS_KINDS = [
   { key: 'obat', label: 'Obat', icon: 'medication' },
@@ -39,6 +41,8 @@ export const POS_EXPENSE_ACCOUNTS = [
   { code: '6106', name: 'Pemasaran' },
   { code: '6199', name: 'Lain-lain' },
 ];
+// Dibukukan otomatis dari pencairan cashback, jadi tidak bisa dipilih tangan.
+const ACCOUNT_NAMES = { ...Object.fromEntries(POS_EXPENSE_ACCOUNTS.map(a => [a.code, a.name])), 6109: 'Cashback Travel' };
 
 // Peran di POS: owner > manager (manager & superadmin) > cashier (kasir & apotek).
 export function posRole(user) {
@@ -82,7 +86,7 @@ export function calcPayment(total, payments) {
 }
 
 // Ringkasan laporan harian dari baris penjualan + kas.
-export function summarizeDay(sales, entries) {
+export function summarizeDay(sales, entries, depositByMethod) {
   const kindLabel = Object.fromEntries(POS_KINDS.map(k => [k.key, k.label]));
   const ok = (sales || []).filter(s => s.status !== 'void');
   const voids = (sales || []).filter(s => s.status === 'void');
@@ -111,23 +115,24 @@ export function summarizeDay(sales, entries) {
     byCashier[c] = byCashier[c] || { name: c, count: 0, amount: 0 };
     byCashier[c].count++; byCashier[c].amount = r2(byCashier[c].amount + Number(s.total || 0));
   });
+  const deposits = Object.entries(depositByMethod || {}).map(([method, amount]) => ({ method, amount }));
+  deposits.forEach(d => { byMethod[d.method] = r2((byMethod[d.method] || 0) + d.amount); });
   cashIn = byMethod.tunai || 0;
   // Stok awal dari modal pemilik bukan uang yang bergerak; tidak ikut laporan kas.
   const ent = (entries || []).filter(e => e.method !== 'modal');
   const cashOut = sum(ent.filter(e => e.method === 'tunai' && ['expense', 'purchase', 'withdraw', 'pay_debt'].includes(e.kind)), e => e.amount);
   const cashCapital = sum(ent.filter(e => e.method === 'tunai' && e.kind === 'capital'), e => e.amount);
   const deposit = sum(ent.filter(e => e.kind === 'deposit'), e => e.amount);
-  const accName = Object.fromEntries(POS_EXPENSE_ACCOUNTS.map(a => [a.code, a.name]));
   return {
     count: ok.length, voidCount: voids.length, voidTotal: sum(voids, s => s.total),
     gross: sum(ok, s => s.gross), discount: sum(ok, s => s.discount), total: sum(ok, s => s.total),
-    receivable: sum(ok, s => s.receivable),
+    receivable: sum(ok, s => s.receivable), deposits, depositTotal: sum(deposits, d => d.amount),
     byMethod: POS_METHODS.filter(m => byMethod[m]).map(m => ({ method: m, amount: byMethod[m] })),
     byKind: Object.keys(byKind).map(k => ({ kind: k, label: kindLabel[k] || k, amount: byKind[k] })).sort((a, b) => b.amount - a.amount),
     byCashier: Object.values(byCashier),
     topItems: Object.values(items).sort((a, b) => b.amount - a.amount),
     cashIn: r2(cashIn + cashCapital), cashOut, deposit,
-    expenses: ent.filter(e => e.kind === 'expense').map(e => ({ ...e, account_name: accName[e.account] || e.account })),
+    expenses: ent.filter(e => e.kind === 'expense').map(e => ({ ...e, account_name: ACCOUNT_NAMES[e.account] || e.account })),
   };
 }
 
@@ -181,7 +186,10 @@ window.posApp = function () {
   const user = me();
   const role = posRole(user);
   const prof = (user && store.getProfile(user)) || {};
+  const isManager = role === 'manager' || role === 'owner';
   return {
+    // Tagihan memuat nama jamaah; peran apotek dipakai juga oleh apotek rekanan.
+    ...tagihanState({ rpc, today: todayStr, monthStart, isManager, isBilling: isManager || (user && user.role) === 'kasir' }),
     role, isManager: role === 'manager' || role === 'owner', isOwner: role === 'owner',
     myName: prof.full_name || prof.name || (user && user.full_name) || (user && user.email) || '',
     home: homeFor(user),
@@ -244,7 +252,9 @@ window.posApp = function () {
       this.tab = t;
       if (t === 'transaksi') { this.loadVoidQueue(); if (!this.txList.length) this.loadTx(); }
       if (t === 'harian') this.loadDay();
-      if (t === 'kas') this.loadCash();
+      if (t === 'tagihan') this.loadBills();
+      if (t === 'katalog') this.loadStockReqs();
+      if (t === 'kas') { this.loadCash(); this.loadCounts(); }
       if (t === 'piutang') this.loadRecv();
       if (t === 'keuangan' && !this.fin) this.loadFin();
     },
@@ -268,6 +278,9 @@ window.posApp = function () {
       return this.items.filter(i => i.active !== false && (!this.kindFilter || i.kind === this.kindFilter) &&
         (!q || i.name.toLowerCase().includes(q) || String(i.sku || '').toLowerCase().includes(q))).slice(0, 120);
     },
+    // Kedaluwarsa dalam 90 hari, atau sudah lewat.
+    expiring(i) { return !!i.expiry_date && i.track_stock && Number(i.stock_qty) > 0 && (new Date(i.expiry_date) - new Date(todayStr())) / 864e5 <= 90; },
+    needsCare(i) { return i.active !== false && (this.lowStock(i) || this.expiring(i)); },
     lowStock(i) { return i.track_stock && Number(i.stock_qty) <= Number(i.min_stock || 0); },
 
     // ---- keranjang ----
@@ -461,13 +474,16 @@ window.posApp = function () {
     // ---- harian ----
     async loadDay() {
       this.dayLoading = true;
-      const [sales, entries] = await Promise.all([
+      const [sales, entries, dpIn, dpUsed] = await Promise.all([
         supabase.select('pos_sales', { select: '*,pos_sale_items(*),pos_payments(*)', eq: { sale_date: this.dayDate }, order: 'created_at.asc', limit: 5000 }),
         supabase.select('pos_cash_entries', { eq: { entry_date: this.dayDate }, order: 'created_at.asc' }),
+        supabase.select('pos_bill_payments', { eq: { paid_date: this.dayDate }, limit: 5000 }),
+        supabase.select('pos_bill_payments', { eq: { applied_date: this.dayDate }, limit: 5000 }),
       ]);
+      const dp = new Map([...(Array.isArray(dpIn) ? dpIn : []), ...(Array.isArray(dpUsed) ? dpUsed : [])].map(x => [x.id, x]));
       this.daySales = Array.isArray(sales) ? sales : [];
       this.dayEntries = Array.isArray(entries) ? entries : [];
-      this.day = summarizeDay(this.daySales, this.dayEntries);
+      this.day = summarizeDay(this.daySales, this.dayEntries, sesuaiUangMuka(Array.from(dp.values()), this.dayDate));
       this.dayLoading = false;
     },
     printDay(width) { if (!this.day) return; printDaily(openPrintWindow(), this.dayDate, this.day, width); },
@@ -475,10 +491,10 @@ window.posApp = function () {
     // ---- katalog (kelola) ----
     catFiltered() {
       const q = this.catQ.trim().toLowerCase();
-      return this.items.filter(i => (!this.catKind || i.kind === this.catKind) && (!q || i.name.toLowerCase().includes(q) || String(i.sku || '').toLowerCase().includes(q)));
+      return this.items.filter(i => (this.catKind === '!' ? this.needsCare(i) : (!this.catKind || i.kind === this.catKind)) && (!q || i.name.toLowerCase().includes(q) || String(i.sku || '').toLowerCase().includes(q)));
     },
-    newItem() { this.formErr = ''; this.form = { id: null, kind: 'obat', name: '', sku: '', unit: 'pcs', price: 0, service_price: '', cost: 0, track_stock: true, min_stock: 0, initial_stock: 0, active: true }; },
-    editItem(i) { this.formErr = ''; this.form = { ...i, service_price: i.service_price == null ? '' : Number(i.service_price), initial_stock: 0 }; },
+    newItem() { this.formErr = ''; this.form = { id: null, kind: 'obat', name: '', sku: '', unit: 'pcs', price: 0, service_price: '', cost: 0, track_stock: true, min_stock: 0, initial_stock: 0, expiry_date: '', active: true }; },
+    editItem(i) { this.formErr = ''; this.form = { ...i, service_price: i.service_price == null ? '' : Number(i.service_price), initial_stock: 0, expiry_date: i.expiry_date || '' }; },
     async saveItem() {
       const f = this.form;
       if (!String(f.name).trim()) { this.formErr = 'Nama wajib diisi'; return; }
@@ -487,7 +503,7 @@ window.posApp = function () {
       if (sp != null && sp < Number(f.price)) { this.formErr = 'Harga + tindakan tidak boleh lebih kecil dari harga jual'; return; }
       this.formBusy = true; this.formErr = '';
       const row = { kind: f.kind, name: String(f.name).trim(), sku: f.sku || null, unit: f.unit || 'pcs', price: Number(f.price) || 0,
-        service_price: sp, cost: Number(f.cost) || 0, track_stock: !!f.track_stock, min_stock: Number(f.min_stock) || 0, active: f.active !== false,
+        service_price: sp, cost: Number(f.cost) || 0, track_stock: !!f.track_stock, min_stock: Number(f.min_stock) || 0, expiry_date: f.expiry_date || null, active: f.active !== false,
         updated_at: new Date().toISOString() };
       let res;
       if (f.id) res = await supabase.update('pos_items', f.id, row);
@@ -509,7 +525,7 @@ window.posApp = function () {
       const r = await rpc('pos_stock_adjust', { p_item_id: o.item.id, p_actual: Number(o.actual), p_reason: o.reason });
       this.opnameBusy = false;
       if (r.error) { this.flash(r.error, true); return; }
-      this.opname = null; this.flash('Stok disesuaikan'); await this.loadItems();
+      this.opname = null; this.flash(r.data && r.data.pending ? 'Menunggu persetujuan Owner. Stok belum berubah.' : 'Stok disesuaikan'); this.loadStockReqs(); await this.loadItems();
     },
     async importFile(ev) {
       const file = ev.target.files && ev.target.files[0]; if (!file) return;
@@ -519,7 +535,7 @@ window.posApp = function () {
         const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
         const json = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
         const col = (row, names) => { const k = Object.keys(row).find(c => names.some(n => String(c).toLowerCase().replace(/[^a-z]/g, '').includes(n))); return k ? row[k] : ''; };
-        const toN = (v) => { const n = Number(String(v).replace(/[^0-9.,-]/g, '').replace(/\./g, '').replace(',', '.')); return isNaN(n) ? 0 : n; };
+        const toN = bacaAngka;
         const kindOf = (v) => { const s = String(v).toLowerCase(); return (POS_KINDS.find(k => s.includes(k.key.replace('_', ' ')) || s.includes(k.label.toLowerCase())) || { key: 'obat' }).key; };
         const existing = new Set(this.items.map(i => i.name.toLowerCase()));
         const rows = json.map(r => ({
@@ -582,7 +598,7 @@ window.posApp = function () {
       this.cashList = Array.isArray(rows) ? rows : [];
     },
     cashKindLabel(k) { return ({ expense: 'Pengeluaran', deposit: 'Setor ke bank', purchase: 'Pembelian stok', pay_debt: 'Bayar hutang', capital: 'Modal', withdraw: 'Prive' })[k] || k; },
-    accountName(code) { const a = POS_EXPENSE_ACCOUNTS.find(x => x.code === code); return a ? a.name : (code || ''); },
+    accountName(code) { return ACCOUNT_NAMES[code] || code || ''; },
 
     // ---- piutang ----
     async loadRecv() {
@@ -648,6 +664,7 @@ function tabsHtml() {
   const t = [
     ['kasir', 'Kasir', 'point_of_sale', ''],
     ['transaksi', 'Transaksi', 'receipt_long', ''],
+    ['tagihan', 'Tagihan', 'request_page', 'isBilling'],
     ['harian', 'Laporan Harian', 'today', ''],
     ['katalog', 'Katalog & Stok', 'inventory_2', ''],
     ['kas', 'Kas & Pengeluaran', 'account_balance_wallet', ''],
@@ -902,7 +919,7 @@ function harianHtml() {
           <div class="${card} p-4"><p class="text-[11.5px] font-semibold text-muted uppercase">Diskon &amp; batal</p><p class="text-2xl font-extrabold text-ink mt-1" x-text="rp(day.discount)"></p><p class="text-xs text-faint" x-text="day.voidCount + ' dibatalkan (' + rp(day.voidTotal) + ')'"></p></div>
         </div>
         <div class="grid lg:grid-cols-3 gap-3 mt-3">
-          <div class="${card} p-4"><p class="font-bold text-ink mb-2">Per metode bayar</p><template x-for="m in day.byMethod" :key="m.method"><div class="flex justify-between text-sm py-1"><span x-text="methodLabel[m.method]"></span><span class="font-semibold" x-text="rp(m.amount)"></span></div></template><p x-show="!day.byMethod.length" class="text-sm text-faint">-</p></div>
+          <div class="${card} p-4"><p class="font-bold text-ink mb-2">Per metode bayar</p><template x-for="m in day.byMethod" :key="m.method"><div class="flex justify-between text-sm py-1"><span x-text="methodLabel[m.method]"></span><span class="font-semibold" x-text="rp(m.amount)"></span></div></template><p x-show="!day.byMethod.length" class="text-sm text-faint">-</p><p x-show="day.depositTotal" class="mt-1 text-[11px] text-muted" x-text="'Termasuk uang muka tagihan ' + rp(day.depositTotal)"></p></div>
           <div class="${card} p-4"><p class="font-bold text-ink mb-2">Per kategori</p><template x-for="k in day.byKind" :key="k.kind"><div class="flex justify-between text-sm py-1"><span x-text="k.label"></span><span class="font-semibold" x-text="rp(k.amount)"></span></div></template><p x-show="!day.byKind.length" class="text-sm text-faint">-</p></div>
           <div class="${card} p-4"><p class="font-bold text-ink mb-2">Per kasir</p><template x-for="c in day.byCashier" :key="c.name"><div class="flex justify-between text-sm py-1"><span x-text="c.name + ' (' + c.count + ')'"></span><span class="font-semibold" x-text="rp(c.amount)"></span></div></template><p x-show="!day.byCashier.length" class="text-sm text-faint">-</p></div>
         </div>
@@ -920,12 +937,14 @@ function katalogHtml() {
   <div x-show="tab==='katalog'" x-cloak>
     <div class="flex flex-wrap items-center gap-2 mb-3">
       <input type="text" x-model="catQ" placeholder="Cari di katalog..." class="${inp} max-w-xs">
-      <select x-model="catKind" class="${inp} max-w-[160px]"><option value="">Semua jenis</option><template x-for="k in kinds" :key="k.key"><option :value="k.key" x-text="k.label"></option></template></select>
+      <select x-model="catKind" class="${inp} max-w-[160px]"><option value="">Semua jenis</option><option value="!">Perlu perhatian</option><template x-for="k in kinds" :key="k.key"><option :value="k.key" x-text="k.label"></option></template></select>
       <div class="ml-auto flex gap-2" x-show="isManager">
         <label class="${btnS} cursor-pointer" :class="impBusy ? 'opacity-50 pointer-events-none' : ''"><span class="ms text-[18px] align-middle">upload_file</span> Impor Excel<input type="file" accept=".xlsx,.xls,.csv" class="hidden" @change="importFile($event)"></label>
         <button type="button" @click="newItem()" class="${btnP}">+ Barang / jasa</button>
       </div>
     </div>
+    ${stokAjuanHtml({ inp, btnS, card })}
+    <button type="button" x-show="catKind!=='!' && items.some(i=>needsCare(i))" x-cloak @click="catKind='!'" class="mb-3 block w-full text-left p-3 rounded-xl bg-amber-50 border border-amber-200 text-sm font-semibold text-amber-900" x-text="items.filter(i=>i.active!==false && lowStock(i)).length + ' barang di bawah stok minimum, ' + items.filter(i=>i.active!==false && expiring(i)).length + ' mendekati kedaluwarsa. Lihat daftarnya.'"></button>
     <p x-show="impMsg" x-cloak class="mb-3 p-2 rounded-lg bg-tint text-sm text-brand-dark" x-text="impMsg"></p>
     <p x-show="isManager" class="text-[11.5px] text-muted mb-3">Impor Excel: kolom <b>Nama</b> wajib; kolom lain yang dikenali: Jenis, Satuan, Harga Jual, Harga Tindakan, HPP, Stok. Nama yang sudah ada dilewati.</p>
     <div class="${card} overflow-x-auto">
@@ -939,7 +958,7 @@ function katalogHtml() {
               <td class="px-3 py-2 text-right" x-text="rp(i.price)"></td>
               <td class="px-3 py-2 text-right text-muted" x-text="i.service_price != null ? rp(i.service_price) : '-'"></td>
               <td class="px-3 py-2 text-right text-muted" x-text="rp(i.cost)"></td>
-              <td class="px-3 py-2 text-right" :class="lowStock(i) ? 'text-accent-600 font-bold' : ''" x-text="i.track_stock ? Number(i.stock_qty) + ' ' + i.unit : '-'"></td>
+              <td class="px-3 py-2 text-right" :class="lowStock(i) ? 'text-accent-600 font-bold' : ''" ><span x-text="i.track_stock ? Number(i.stock_qty) + ' ' + i.unit : '-'"></span><span x-show="i.expiry_date && i.track_stock" class="block text-[11px] font-normal" :class="expiring(i) ? 'text-accent-600' : 'text-faint'" x-text="'ED ' + i.expiry_date"></span></td>
               <td class="px-3 py-2 text-right whitespace-nowrap"><template x-if="isManager"><span><button type="button" @click="editItem(i)" class="text-xs font-semibold text-brand-dark mr-2">Ubah</button><button type="button" x-show="i.track_stock" @click="startOpname(i)" class="text-xs font-semibold text-slate-600">Opname</button></span></template></td>
             </tr>
           </template>
@@ -980,6 +999,7 @@ function katalogHtml() {
               <label class="col-span-2 flex items-center gap-2 text-sm"><input type="checkbox" x-model="form.track_stock"> Hitung stok barang ini</label>
               <div x-show="form.track_stock"><label class="${lbl}">Peringatan bila stok ≤</label><input type="number" min="0" x-model.number="form.min_stock" class="${inp}"></div>
               <div x-show="form.track_stock && !form.id"><label class="${lbl}">Stok awal</label><input type="number" min="0" x-model.number="form.initial_stock" class="${inp}"></div>
+              <div x-show="form.track_stock"><label class="${lbl}">Kedaluwarsa terdekat</label><input type="date" x-model="form.expiry_date" class="${inp}"></div>
               <label x-show="form.id" class="col-span-2 flex items-center gap-2 text-sm"><input type="checkbox" x-model="form.active"> Aktif (tampil di kasir)</label>
             </div>
             <p x-show="form.id && form.track_stock" class="mt-2 text-[11px] text-muted">Stok tidak diubah di sini. Pakai tombol Opname, atau catat Pembelian stok di tab Kas.</p>
@@ -998,7 +1018,7 @@ function katalogHtml() {
             <p class="text-sm text-muted" x-text="opname.item.name + ' · di aplikasi ' + Number(opname.item.stock_qty) + ' ' + opname.item.unit"></p>
             <label class="${lbl} mt-3">Hitungan fisik</label><input type="number" min="0" x-model.number="opname.actual" class="${inp}">
             <label class="${lbl} mt-2">Keterangan</label><input type="text" x-model="opname.reason" placeholder="mis. kedaluwarsa, pecah" class="${inp}">
-            <p class="text-[11px] text-muted mt-2">Selisihnya dibukukan otomatis ke Selisih Stok Opname.</p>
+            <p class="text-[11px] text-muted mt-2"><span x-show="!isOwner">Menunggu persetujuan Owner bila nilainya di atas batas. </span>Selisihnya dibukukan ke Selisih Stok Opname.</p>
             <div class="flex justify-end gap-2 mt-4"><button type="button" @click="opname=null" class="${btnS}">Batal</button><button type="button" @click="saveOpname()" :disabled="opnameBusy" class="${btnP}">Simpan</button></div>
           </div>
         </template>
@@ -1010,7 +1030,7 @@ function katalogHtml() {
 function kasHtml() {
   return `
   <div x-show="tab==='kas'" x-cloak class="grid lg:grid-cols-[380px_1fr] gap-4 items-start">
-    <div class="${card} p-4">
+    <div><div class="${card} p-4">
       <p class="font-bold text-ink mb-3">Catat kas keluar / masuk</p>
       <label class="${lbl}">Jenis</label>
       <select x-model="cash.kind" @change="cash.method='tunai'" class="${inp}"><template x-for="k in cashKinds()" :key="k.key"><option :value="k.key" x-text="k.label"></option></template></select>
@@ -1025,7 +1045,7 @@ function kasHtml() {
       <div class="mt-2"><label class="${lbl}">Keterangan</label><input type="text" x-model="cash.description" placeholder="mis. beli galon, bayar listrik" class="${inp}"></div>
       <p x-show="cashErr" class="mt-2 p-2 rounded-lg bg-red-50 text-red-700 text-sm" x-text="cashErr"></p>
       <button type="button" @click="saveCash()" :disabled="cashBusy" class="${btnP} w-full mt-3" x-text="cashBusy ? 'Menyimpan...' : 'Simpan'"></button>
-    </div>
+    </div>${tutupKasHtml({ inp, lbl, btnP, card })}</div>
     <div>
       <div class="flex flex-wrap items-end gap-2 mb-3">
         <div><label class="${lbl}">Dari</label><input type="date" x-model="cashFrom" class="${inp}"></div>
@@ -1166,6 +1186,7 @@ export function posPage() {
     <main class="p-4 max-w-[1500px] mx-auto">
       ${kasirHtml()}
       ${transaksiHtml()}
+      ${tagihanHtml({ inp, lbl, btnP, btnS, card })}
       ${harianHtml()}
       ${katalogHtml()}
       ${kasHtml()}

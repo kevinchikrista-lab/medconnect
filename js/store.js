@@ -1005,6 +1005,19 @@ class Store {
     return (this.data.stock_openings || []).find(s => s.id === id) || null;
   }
 
+  async applyStockOpening(id, rows) {
+    if (CONFIG.DEMO_MODE) return { error: 'Stok kasir hanya tersedia di aplikasi yang tersambung ke server.' };
+    return this._rpcKeuangan('pos_stock_sync', { p_opening_id: id, p_rows: rows });
+  }
+
+  // supabase.rpc mengembalikan isi galatnya apa adanya; di sini diseragamkan
+  // menjadi { error } supaya kegagalan menyangkut uang tidak terbaca berhasil.
+  async _rpcKeuangan(fn, params) {
+    const r = await supabase.rpc(fn, params);
+    if (!r || r.error || r.code || (r.message && !r.ok)) return { error: (r && (r.message || r.error)) || 'Server tidak menjawab. Periksa dulu apakah sudah tersimpan sebelum mencoba lagi.' };
+    return r;
+  }
+
   async deleteStockOpening(id) {
     this.data.stock_openings = (this.data.stock_openings || []).filter(s => s.id !== id);
     this._save();
@@ -7151,7 +7164,12 @@ class Store {
       const rows = await supabase.select('umroh_sales', { order: 'sold_date.desc' });
       if (Array.isArray(rows) && rows.length) {
         this.data.umroh_sales = rows;
+        // Baris dari tagihan POS datang tanpa nominal cashback; dihitung dengan
+        // rumus yang sama seperti baris unggahan.
+        const baru = rows.filter(r => r.cashback_amount == null);
+        baru.forEach(r => { r.cashback_amount = this.umrohAutoCashback(r).amount; });
         this._save();
+        await Promise.all(baru.map(r => supabase.update('umroh_sales', r.id, { cashback_amount: r.cashback_amount })));
       } else if (Array.isArray(rows)) {
         // select() mengembalikan [] baik saat tabelnya belum dibuat maupun saat
         // memang kosong — tidak bisa dibedakan. Hanya baris ber-UUID yang pasti
@@ -7289,6 +7307,7 @@ class Store {
         requested_by: r.cashback_requested_by || null,
         requested_by_name: r.cashback_requested_by ? this.staffName(r.cashback_requested_by) : '',
         reject_note: r.cashback_reject_note || '',
+        payout_id: r.cashback_payout_id || '', from_pos: !!r.pos_sale_id,
         items: Array.isArray(r.items) ? r.items : [],
         // Barang di luar vaksin umroh ikut menaikkan total faktur, jadi
         // ditandai — supaya harga yang berbeda sendiri tidak dikira salah catat.
@@ -7564,24 +7583,36 @@ class Store {
     return { success: true, count: n };
   }
 
-  // ACC = sudah dibayar. Hanya pemilik klinik.
-  approveUmrohPayment(ids, user) {
-    if (!this.canMarkCashback(user)) {
-      return { error: 'Hanya dr. Kevin Chikrista yang bisa meng-ACC pembayaran cashback.' };
+  // Pencairan cashback. Hanya pemilik klinik. Server yang mencatat pencairannya
+  // (tanggal, travel, jumlah, daftar jemaah, bukti) dan menandai jemaahnya, dalam
+  // satu langkah; di sini baru dimuat ulang sesudah berhasil.
+  async payUmrohCashback(ids, user, o) {
+    if (!this.canMarkCashback(user)) return { error: 'Hanya dr. Kevin Chikrista yang bisa mencairkan cashback.' };
+    const rows = (this.data.umroh_sales || []).filter(r => (ids || []).includes(r.id) && !r.cashback_paid && Number(r.cashback_amount) > 0);
+    if (!rows.length) return { error: 'Tidak ada cashback bernominal yang bisa dibayar pada pilihan ini.' };
+    if (rows.some(r => !String(r.travel_name || '').trim())) return { error: 'Ada jemaah yang travelnya masih kosong.' };
+    const total = rows.reduce((a, r) => a + Number(r.cashback_amount), 0);
+    if (CONFIG.DEMO_MODE) this.setUmrohCashbackPaid(rows.map(r => r.id), true, user && user.id);
+    else {
+      const r = await this._rpcKeuangan('cashback_pay', { p_ids: rows.map(x => x.id), p_expected: total, p_method: o.method, p_reference: o.reference, p_date: o.date || null });
+      if (r.error) return r;
+      await this.loadUmrohSales();
     }
-    const list = (ids || []).filter(Boolean);
-    if (!list.length) return { error: 'Tidak ada pengajuan yang dipilih' };
-    const res = this.setUmrohCashbackPaid(list, true, (user && user.id) || null);
-    if (res && res.error) return res;
-    // Kabari yang mengajukan bahwa uangnya sudah keluar.
-    const pengaju = new Set();
-    list.forEach(id => {
-      const r = (this.data.umroh_sales || []).find(x => x.id === id);
-      if (r && r.cashback_requested_by && r.cashback_requested_by !== (user && user.id)) pengaju.add(r.cashback_requested_by);
-    });
-    pengaju.forEach(pid => this.addNotification(pid, 'Cashback Sudah Dibayar',
-      `Pengajuan pembayaran cashback Anda sudah di-ACC dan dibayarkan (${res.count} jemaah).`, 'system'));
-    return res;
+    new Set(rows.map(r => r.cashback_requested_by).filter(p => p && p !== (user && user.id))).forEach(pid =>
+      this.addNotification(pid, 'Cashback Sudah Dibayar', `Pengajuan pembayaran cashback Anda sudah di-ACC dan dibayarkan (${rows.length} jemaah).`, 'system'));
+    return { success: true, count: rows.length, total };
+  }
+
+  async getCashbackPayouts() {
+    if (CONFIG.DEMO_MODE) return [];
+    const rows = await supabase.select('cashback_payouts', { order: 'created_at.desc', limit: 200 });
+    return Array.isArray(rows) ? rows : [];
+  }
+
+  async voidCashbackPayout(id, reason) {
+    const r = await this._rpcKeuangan('cashback_void', { p_id: id, p_reason: reason });
+    if (!r.error) await this.loadUmrohSales();
+    return r;
   }
 
   // Dikembalikan ke pengaju untuk diperbaiki. Alasannya wajib — dikembalikan
