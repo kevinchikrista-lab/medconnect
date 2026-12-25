@@ -40,11 +40,11 @@ export const POS_EXPENSE_ACCOUNTS = [
   { code: '6199', name: 'Lain-lain' },
 ];
 
-// Peran di POS: owner > manager (superadmin) > cashier (kasir & apotek).
+// Peran di POS: owner > manager (manager & superadmin) > cashier (kasir & apotek).
 export function posRole(user) {
   if (!user) return null;
   if (user.role === 'owner') return 'owner';
-  if (user.role === 'superadmin') return 'manager';
+  if (user.role === 'superadmin' || user.role === 'manager') return 'manager';
   if (user.role === 'kasir' || user.role === 'pharmacy') return 'cashier';
   return null;
 }
@@ -170,7 +170,7 @@ function me() { try { return JSON.parse(sessionStorage.getItem('medconnect_user'
 
 function homeFor(user) {
   const r = user && user.role;
-  if (r === 'owner' || r === 'superadmin') return '#/admin/dashboard';
+  if (r === 'owner' || r === 'superadmin' || r === 'manager') return '#/admin/dashboard';
   if (r === 'pharmacy') return '#/pharmacy/dashboard';
   return '';
 }

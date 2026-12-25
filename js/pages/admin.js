@@ -34,30 +34,32 @@ export function adminDashboard() {
   const stats = store.getStats();
   const users = store.getUsers();
   const recentUsers = users.slice(-5).reverse();
+  const me = JSON.parse(sessionStorage.getItem('medconnect_user') || 'null');
+  const bolehUsers = store.canOpenAdminPath(me, '/admin/users');
   return `
   <div x-data="{ sideOpen: window.innerWidth > 1024 }" class="min-h-screen bg-wash">
     ${adminSidebar('dashboard')}
     <div class="transition-all duration-300" :class="sideOpen ? 'lg:ml-64' : 'ml-0'">
       ${adminHeader()}
       <main class="p-4 lg:p-6 max-w-7xl mx-auto">
-        <h2 class="text-2xl font-bold text-gray-800 mb-6">Dashboard SuperAdmin</h2>
+        <h2 class="text-2xl font-bold text-gray-800 mb-6">Dashboard ${{ owner: 'Owner', manager: 'Manager' }[me?.role] || 'SuperAdmin'}</h2>
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
           <div class="bg-white rounded-xl p-4 border border-slate-100 shadow-sm"><div class="flex items-center gap-3"><div class="w-10 h-10 rounded-lg bg-brand flex items-center justify-center"><span class="ms text-[22px] text-white">group</span></div><div><p class="text-2xl font-bold text-ink">${stats.totalPatients}</p><p class="text-xs text-faint">Total Pasien</p></div></div></div>
           <div class="bg-white rounded-xl p-4 border border-slate-100 shadow-sm"><div class="flex items-center gap-3"><div class="w-10 h-10 rounded-lg flex items-center justify-center" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)"><span class="ms text-[22px] text-white">stethoscope</span></div><div><p class="text-2xl font-bold text-ink">${stats.totalDoctors}</p><p class="text-xs text-faint">Dokter Aktif</p></div></div></div>
           <div class="bg-white rounded-xl p-4 border border-slate-100 shadow-sm"><div class="flex items-center gap-3"><div class="w-10 h-10 rounded-lg flex items-center justify-center" style="background:#7b52c4"><span class="ms text-[22px] text-white">local_pharmacy</span></div><div><p class="text-2xl font-bold text-ink">${stats.totalPharmacies}</p><p class="text-xs text-faint">Apotek Mitra</p></div></div></div>
           <div class="bg-white rounded-xl p-4 border border-slate-100 shadow-sm"><div class="flex items-center gap-3"><div class="w-10 h-10 rounded-lg flex items-center justify-center" style="background:#e0a112"><span class="ms text-[22px] text-white">clinical_notes</span></div><div><p class="text-2xl font-bold text-ink">${stats.totalRecords}</p><p class="text-xs text-faint">Rekam Medis</p></div></div></div>
         </div>
-        <div class="bg-white border border-slate-100 rounded-3xl">
+        ${!bolehUsers ? '' : `<div class="bg-white border border-slate-100 rounded-3xl">
           <div class="p-4 border-b border-gray-100 flex justify-between items-center"><h3 class="font-semibold text-gray-800">User Terbaru</h3><a href="#/admin/users" class="text-xs text-teal-600 hover:text-teal-700">Lihat Semua</a></div>
           <div class="divide-y divide-gray-50">${recentUsers.map(u => {
-            const roleLabels = { superadmin: 'Super Admin', doctor: 'Dokter', owner: 'Owner', patient: 'Pasien', pharmacy: 'Apotek' };
-            const roleColors = { superadmin: 'bg-slate-800 text-white', doctor: 'bg-teal-100 text-teal-700', owner: 'bg-amber-100 text-amber-700', patient: 'bg-blue-100 text-blue-700', pharmacy: 'bg-purple-100 text-purple-700' };
+            const roleLabels = { superadmin: 'Super Admin', doctor: 'Dokter', owner: 'Owner', patient: 'Pasien', pharmacy: 'Apotek', manager: 'Manager', kasir: 'Kasir' };
+            const roleColors = { superadmin: 'bg-slate-800 text-white', doctor: 'bg-teal-100 text-teal-700', owner: 'bg-amber-100 text-amber-700', patient: 'bg-blue-100 text-blue-700', pharmacy: 'bg-purple-100 text-purple-700', manager: 'bg-indigo-100 text-indigo-700', kasir: 'bg-green-100 text-green-700' };
             return `<div class="p-4 flex items-center justify-between hover:bg-gray-50 transition">
               <div class="flex items-center gap-3"><div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">${(u.profile?.full_name || u.profile?.name || u.email).charAt(0).toUpperCase()}</div><div><p class="text-sm font-medium text-gray-800">${u.profile?.full_name || u.profile?.name || u.email}</p><p class="text-xs text-gray-500">${u.email}</p></div></div>
               <div class="flex items-center gap-2"><span class="px-2 py-1 rounded-full text-xs font-medium ${roleColors[u.role] || 'bg-gray-100'}">${roleLabels[u.role] || u.role}</span><span class="w-2 h-2 rounded-full ${u.is_active ? 'bg-green-500' : 'bg-red-500'}"></span></div>
             </div>`;
           }).join('')}</div>
-        </div>
+        </div>`}
       </main>
     </div>
   </div>`;
@@ -74,6 +76,11 @@ export function adminUsers() {
   // Owner can create another.
   const ownerExists = store.getUsers('owner').length > 0;
   const canCreateOwner = currentUser?.role === 'owner' || !ownerExists;
+  // Email, password, status, dan akun staf hanya diatur owner (server juga
+  // menolak selain owner). Super Admin di sini tinggal melihat dan
+  // mendaftarkan pasien.
+  const aturAkun = store.canManageAccess(currentUser) || !ownerExists;
+  window.__bolehAturAkun = aturAkun;
   // Daftar tempat praktik untuk menautkan akun apotek — lihat bukaTempatApotek.
   window.__lokasiPraktik = (store.data.practice_locations || [])
     .filter(l => l.is_active !== false)
@@ -96,6 +103,7 @@ export function adminUsers() {
           <button @click="filter='patient'" :class="filter==='patient' ? 'bg-teal-600 text-white' : 'bg-white text-gray-600 border border-gray-200'" class="px-3 py-1.5 rounded-lg text-sm font-medium transition">Pasien</button>
           <button @click="filter='pharmacy'" :class="filter==='pharmacy' ? 'bg-teal-600 text-white' : 'bg-white text-gray-600 border border-gray-200'" class="px-3 py-1.5 rounded-lg text-sm font-medium transition">Apotek</button>
           <button @click="filter='kasir'" :class="filter==='kasir' ? 'bg-teal-600 text-white' : 'bg-white text-gray-600 border border-gray-200'" class="px-3 py-1.5 rounded-lg text-sm font-medium transition">Kasir</button>
+          <button @click="filter='manager'" :class="filter==='manager' ? 'bg-teal-600 text-white' : 'bg-white text-gray-600 border border-gray-200'" class="px-3 py-1.5 rounded-lg text-sm font-medium transition">Manager</button>
           <div class="relative flex-1 min-w-[200px]"><svg class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg><input type="text" x-model="search" class="w-full pl-9 pr-4 py-1.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="Cari..."></div>
         </div>
         <!-- Create User Modal -->
@@ -107,13 +115,13 @@ export function adminUsers() {
               <a x-show="createKembarId" x-cloak :href="'#/admin/patients/' + createKembarId" @click="showCreate=false" class="ml-1 font-semibold underline">Buka profil pasien yang sudah ada &rarr;</a>
             </div>
             <form @submit.prevent="createUser">
-              <div class="mb-3"><label class="block text-xs text-gray-600 mb-1">Role *</label><select x-model="newUser.role" @change="cariSaran(false)" required class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"><option value="">Pilih Role</option><option value="superadmin">Super Admin</option><option value="doctor">Dokter</option>${canCreateOwner ? `<option value="owner">Owner (SuperAdmin + Dokter)</option>` : ''}<option value="patient">Pasien</option><option value="pharmacy">Apotek Mitra</option><option value="kasir">Kasir (hanya menu POS)</option></select><p x-show="newUser.role==='superadmin'" x-cloak class="text-[11px] text-gray-400 mt-1">Super Admin bisa lebih dari satu. Setiap Super Admin punya akses penuh ke konsol admin, termasuk panel To-Do &amp; Tugas.</p><p x-show="newUser.role==='kasir'" x-cloak class="text-[11px] text-gray-400 mt-1">Kasir hanya bisa membuka menu POS (myprima.id/poscashier): berjualan, cetak struk, laporan harian, dan catat pengeluaran kas kecil. Katalog harga, pembelian stok, dan pencairan klaim dipegang Super Admin; neraca &amp; laba rugi hanya Owner.</p></div>
+              <div class="mb-3"><label class="block text-xs text-gray-600 mb-1">Role *</label><select x-model="newUser.role" @change="cariSaran(false)" required class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"><option value="">Pilih Role</option>${aturAkun ? '<option value="superadmin">Super Admin</option><option value="manager">Manager (operasional)</option><option value="doctor">Dokter</option>' : ''}${canCreateOwner ? `<option value="owner">Owner (SuperAdmin + Dokter)</option>` : ''}<option value="patient">Pasien</option>${aturAkun ? '<option value="pharmacy">Apotek Mitra</option><option value="kasir">Kasir (hanya menu POS)</option>' : ''}</select><p x-show="newUser.role==='superadmin'" x-cloak class="text-[11px] text-gray-400 mt-1">Super Admin bisa lebih dari satu. Setiap Super Admin punya akses penuh ke konsol admin, termasuk panel To-Do &amp; Tugas.</p><p x-show="newUser.role==='kasir'" x-cloak class="text-[11px] text-gray-400 mt-1">Kasir hanya bisa membuka menu POS (myprima.id/poscashier): berjualan, cetak struk, laporan harian, dan catat pengeluaran kas kecil. Katalog harga, pembelian stok, dan pencairan klaim dipegang Super Admin; neraca &amp; laba rugi hanya Owner.</p></div>
               <div class="grid grid-cols-2 gap-3 mb-3">
                 <div class="col-span-2 relative"><label class="block text-xs text-gray-600 mb-1" x-text="newUser.role==='pharmacy' ? 'Nama Apotek *' : 'Nama Lengkap *'"></label><input type="text" x-model="newUser.full_name" @input.debounce.250ms="cariSaran(true)" @focus="saranOpen = saran.length > 0" @keydown.escape="saranOpen=false" autocomplete="off" required class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50">${saranPasienDropdown('#/admin/patients/')}
                   <div x-show="saranUser.length" x-cloak class="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5">
                     <p class="text-[11px] font-semibold text-amber-900">Sudah ada akun dengan nama serupa:</p>
                     <template x-for="u in saranUser" :key="u.id">
-                      <p class="text-[11.5px] text-amber-900"><span class="font-semibold" x-text="u.full_name"></span> <span class="text-amber-700" x-text="'· ' + ({superadmin:'Super Admin',doctor:'Dokter',owner:'Owner',pharmacy:'Apotek'}[u.role] || u.role) + (u.email ? ' · ' + u.email : ' · tanpa email')"></span></p>
+                      <p class="text-[11.5px] text-amber-900"><span class="font-semibold" x-text="u.full_name"></span> <span class="text-amber-700" x-text="'· ' + ({superadmin:'Super Admin',manager:'Manager',kasir:'Kasir',doctor:'Dokter',owner:'Owner',pharmacy:'Apotek'}[u.role] || u.role) + (u.email ? ' · ' + u.email : ' · tanpa email')"></span></p>
                     </template>
                   </div>
                 </div>
@@ -254,21 +262,21 @@ export function adminUsers() {
           <tbody class="divide-y divide-gray-50">
             <template x-for="user in filteredUsers" :key="user.id">
               <tr class="hover:bg-gray-50 transition">
-                <td class="px-4 py-3"><span class="px-2 py-1 rounded-full text-xs font-medium" :class="{'bg-teal-100 text-teal-700': user.role==='doctor', 'bg-amber-100 text-amber-700': user.role==='owner', 'bg-blue-100 text-blue-700': user.role==='patient', 'bg-purple-100 text-purple-700': user.role==='pharmacy', 'bg-slate-800 text-white': user.role==='superadmin', 'bg-green-100 text-green-700': user.role==='kasir'}" x-text="user.role==='superadmin'?'Super Admin':user.role==='doctor'?'Dokter':user.role==='owner'?'Owner':user.role==='patient'?'Pasien':user.role==='kasir'?'Kasir':'Apotek'"></span></td>
+                <td class="px-4 py-3"><span class="px-2 py-1 rounded-full text-xs font-medium" :class="{'bg-teal-100 text-teal-700': user.role==='doctor', 'bg-amber-100 text-amber-700': user.role==='owner', 'bg-blue-100 text-blue-700': user.role==='patient', 'bg-purple-100 text-purple-700': user.role==='pharmacy', 'bg-slate-800 text-white': user.role==='superadmin', 'bg-green-100 text-green-700': user.role==='kasir', 'bg-indigo-100 text-indigo-700': user.role==='manager'}" x-text="user.role==='superadmin'?'Super Admin':user.role==='doctor'?'Dokter':user.role==='owner'?'Owner':user.role==='patient'?'Pasien':user.role==='kasir'?'Kasir':user.role==='manager'?'Manager':'Apotek'"></span></td>
                 <td class="px-4 py-3 text-sm font-medium text-gray-800" x-text="user.profile?.full_name || user.profile?.name || '-'"></td>
                 <td class="px-4 py-3 text-sm hidden sm:table-cell"><span x-show="!user.no_email" class="text-gray-600" x-text="user.email"></span><span x-show="user.no_email" x-cloak class="text-xs px-2 py-0.5 rounded-full bg-amber-50 text-amber-600">Tanpa email — belum bisa login</span></td>
                 <td class="px-4 py-3 hidden md:table-cell"><span class="w-2 h-2 rounded-full inline-block" :class="user.is_active ? 'bg-green-500' : 'bg-red-500'"></span><span class="text-xs ml-1" x-text="user.is_active ? 'Aktif' : 'Nonaktif'"></span></td>
                 <td class="px-4 py-3"><div class="flex gap-1">
-                  <button @click="editingUser=user; newEmail=user.email; editMsg=''" class="px-2 py-1 rounded text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 transition">Email</button>
-                  <button @click="toggleActive(user.id)" class="px-2 py-1 rounded text-xs font-medium" :class="user.is_active ? 'text-red-700 bg-red-50 hover:bg-red-100' : 'text-green-700 bg-green-50 hover:bg-green-100'" x-text="user.is_active ? 'Nonaktifkan' : 'Aktifkan'"></button>
-                  <button @click="resetUser=user; resetNewPass=''; resetMsg=''" class="px-2 py-1 rounded text-xs font-medium text-amber-700 bg-amber-50 hover:bg-amber-100 transition">Reset Pass</button>
+                  <button x-show="bolehAturAkun" @click="editingUser=user; newEmail=user.email; editMsg=''" class="px-2 py-1 rounded text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 transition">Email</button>
+                  <button x-show="bolehAturAkun" @click="toggleActive(user.id)" class="px-2 py-1 rounded text-xs font-medium" :class="user.is_active ? 'text-red-700 bg-red-50 hover:bg-red-100' : 'text-green-700 bg-green-50 hover:bg-green-100'" x-text="user.is_active ? 'Nonaktifkan' : 'Aktifkan'"></button>
+                  <button x-show="bolehAturAkun" @click="resetUser=user; resetNewPass=''; resetMsg=''" class="px-2 py-1 rounded text-xs font-medium text-amber-700 bg-amber-50 hover:bg-amber-100 transition">Reset Pass</button>
                   <template x-if="user.role==='patient'"><button @click="certUser=user" class="px-2 py-1 rounded text-xs font-medium text-purple-700 bg-purple-50 hover:bg-purple-100 transition">Sertifikat</button></template>
                   <template x-if="user.role==='doctor' || user.role==='owner'"><button @click="openEditDoc(user)" class="px-2 py-1 rounded text-xs font-medium text-indigo-700 bg-indigo-50 hover:bg-indigo-100 transition">Edit Dokter/SIP</button></template>
                   <template x-if="user.role==='pharmacy'"><button @click="bukaTempatApotek(user)" title="Tautkan apotek ini ke tempat praktik — menentukan dokter mana yang boleh dijadikan penanggung jawab surat keterangannya" class="px-2 py-1 rounded text-xs font-medium" :class="tempatApotek(user) ? 'text-blue-700 bg-blue-50 hover:bg-blue-100' : 'text-amber-700 bg-amber-50 hover:bg-amber-100'" x-text="tempatApotek(user) || 'Tempat Praktik: belum diatur'"></button></template>
                   <template x-if="bolehAturCatatan && user.role !== 'patient'"><button @click="toggleCatatan(user)" :title="punyaCatatan(user) ? 'Tutup akses Catatan Bisnis' : 'Beri akses Catatan Bisnis sendiri'" class="px-2 py-1 rounded text-xs font-medium" :class="punyaCatatan(user) ? 'text-emerald-700 bg-emerald-100 hover:bg-emerald-200' : 'text-slate-600 bg-slate-100 hover:bg-slate-200'" x-text="punyaCatatan(user) ? 'Punya Catatan' : 'Tanpa Catatan'"></button></template>
                   <template x-if="user.role==='pharmacy'"><button @click="toggleRxIzin(user)" :title="user.profile?.can_prescribe ? 'Cabut izin menyusun resep' : 'Izinkan apotek ini menyusun resep (tetap harus di-ACC dokter)'" class="px-2 py-1 rounded text-xs font-medium" :class="user.profile?.can_prescribe ? 'text-purple-700 bg-purple-100 hover:bg-purple-200' : 'text-slate-600 bg-slate-100 hover:bg-slate-200'" x-text="user.profile?.can_prescribe ? 'Boleh Tulis Resep' : 'Tidak Boleh Tulis Resep'"></button></template>
                   <template x-if="user.role==='doctor'"><button @click="toggleDoctorListing(user)" class="px-2 py-1 rounded text-xs font-medium" :class="user.profile?.is_public_listed ? 'text-red-700 bg-red-50 hover:bg-red-100' : 'text-green-700 bg-green-50 hover:bg-green-100'" x-text="user.profile?.is_public_listed ? 'Sembunyikan dari Beranda' : 'Tampilkan di Beranda'"></button></template>
-                  <button @click="deleteUser(user)" class="px-2 py-1 rounded text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 transition">Hapus</button>
+                  <button x-show="bolehAturAkun" @click="deleteUser(user)" class="px-2 py-1 rounded text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 transition">Hapus</button>
                 </div></td>
               </tr>
             </template>
@@ -391,6 +399,7 @@ export function adminUsersData() {
     // yang bisa menekannya, karena Catatan Bisnis memang lebih tertutup
     // daripada panel tugas.
     bolehAturCatatan: window.__bolehAturCatatan === true,
+    bolehAturAkun: window.__bolehAturAkun === true,
     punyaCatatan(user) { return !!(user && (user.can_notes === true || (user.profile && user.profile.can_notes === true))); },
     async toggleCatatan(user) {
       const nyala = this.punyaCatatan(user);
@@ -438,6 +447,9 @@ export function adminUsersData() {
       // Only Role and Nama Lengkap are mandatory now — email (and everything
       // else) is optional. A blank email means a login-less account.
       if (!this.newUser.role || !this.newUser.full_name) { this.createMsg = 'Role dan Nama Lengkap wajib diisi'; this.creating = false; return; }
+      // Dicek sebelum akun login dibuat, supaya tidak tertinggal akun login
+      // tanpa profil ketika server menolak profilnya.
+      if (this.newUser.role !== 'patient' && !this.bolehAturAkun) { this.createMsg = 'Hanya Owner yang boleh membuat akun staf'; this.creating = false; return; }
       const hasEmail = !!(this.newUser.email && this.newUser.email.trim());
       const email = hasEmail ? this.newUser.email.trim() : store.makePlaceholderEmail();
       // Defense in depth: the role dropdown already hides "Owner" for non-Owner
@@ -550,12 +562,11 @@ export function adminUsersData() {
       setTimeout(() => window.location.hash = '/admin/users', 50);
     },
     async toggleActive(userId) {
-      const result = store.toggleUserActive(userId);
-      if (result?.error) { alert(result.error); return; }
-      if (!CONFIG.DEMO_MODE) {
-        const user = store.data.users.find(u => u.id === userId);
-        await supabase.update('profiles', userId, { is_active: user?.is_active ?? false });
-      }
+      const user = store.data.users.find(u => u.id === userId);
+      if (user && user.is_active !== false && store.isLastSuperadmin(userId)) { alert('Tidak bisa menonaktifkan \u2014 minimal harus ada 1 akun Super Admin yang aktif'); return; }
+      const r = await store.updateUserAccess(userId, { is_active: !(user && user.is_active !== false) });
+      if (r.error) { alert(r.error); return; }
+      window.__rerender && window.__rerender();
     },
     async doResetPassword() {
       this.resetMsg = '';
@@ -583,7 +594,7 @@ export function adminUsersData() {
     async deleteUser(user) {
       const name = user.profile?.full_name || user.profile?.name || user.email;
       if (user.role === 'owner' && store.getUsers('owner').length <= 1) { alert('Tidak bisa menghapus — minimal harus ada 1 akun Owner.'); return; }
-      if (user.role === 'superadmin' && store.getUsers('superadmin').length <= 1) { alert('Tidak bisa menghapus — minimal harus ada 1 akun Super Admin.'); return; }
+      if (store.isLastSuperadmin(user.id)) { alert('Tidak bisa menghapus — minimal harus ada 1 akun Super Admin.'); return; }
       const me = JSON.parse(sessionStorage.getItem('medconnect_user') || 'null');
       if (me && me.id === user.id) { alert('Tidak bisa menghapus akun Anda sendiri.'); return; }
       if (!confirm('Hapus user "' + name + '" (' + user.email + ')?\n\nSemua data terkait (rekam medis, resep, vaksinasi) juga akan terhapus. Tindakan ini TIDAK bisa dibatalkan.')) return;
@@ -1208,6 +1219,7 @@ export function adminHomeCareEdit(params) {
 // the ability to issue a Surat Keterangan on a doctor's behalf.
 export function adminPatients() {
   const patients = store.getPatients();
+  const bolehDetail = store.canOpenAdminPath(JSON.parse(sessionStorage.getItem('medconnect_user') || 'null'), '/admin/patients/x');
   const q = (s) => String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;').replace(/[\r\n]+/g, ' ');
   // Editable snapshot keyed by id — the modal looks patients up by id (safe:
   // no free-text embedded in attributes), same pattern as the doctor panel.
@@ -1247,7 +1259,7 @@ export function adminPatients() {
                   <td class="px-4 py-3 text-sm text-gray-600 hidden sm:table-cell">${p.rm_number || '-'}</td>
                   <td class="px-4 py-3 text-sm text-gray-600 hidden md:table-cell">${p.nik || '-'}</td>
                   <td class="px-4 py-3 text-sm text-gray-600 hidden lg:table-cell">${p.phone || '-'}</td>
-                  <td class="px-4 py-3"><div class="flex gap-1 items-center flex-wrap"><a href="#/admin/patients/${p.id}" class="px-3 py-1.5 rounded-lg text-xs font-medium text-teal-700 bg-teal-50 hover:bg-teal-100 transition">Lihat Rekam Medis</a><button @click="startEdit('${p.id}')" class="px-3 py-1.5 rounded-lg text-xs font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 transition">Edit</button>${waButton(p.phone, waSapaMsg(p.full_name), 'WA', { patientId: p.id })}</div></td>
+                  <td class="px-4 py-3"><div class="flex gap-1 items-center flex-wrap">${bolehDetail ? `<a href="#/admin/patients/${p.id}" class="px-3 py-1.5 rounded-lg text-xs font-medium text-teal-700 bg-teal-50 hover:bg-teal-100 transition">Lihat Rekam Medis</a>` : ''}<button @click="startEdit('${p.id}')" class="px-3 py-1.5 rounded-lg text-xs font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 transition">Edit</button>${waButton(p.phone, waSapaMsg(p.full_name), 'WA', { patientId: p.id })}</div></td>
                 </tr>
               </template>`).join('')}
             </tbody>
@@ -2698,7 +2710,7 @@ export function adminSatusehat() {
   </div>`;
 }
 
-function adminSidebar(active) {
+export function adminSidebar(active) {
   const user = JSON.parse(sessionStorage.getItem('medconnect_user') || 'null');
   const items = [
     { id: 'dashboard', label: 'Dashboard', icon: 'insights' },
@@ -2709,6 +2721,7 @@ function adminSidebar(active) {
     ...((store.canManageNotes(user) || store.canViewSharedNotes(user)) ? [{ id: 'catatan', label: 'Catatan Bisnis', icon: 'menu_book', href: '#/catatan' }] : []),
     { id: 'pos', label: 'Kasir (POS)', icon: 'point_of_sale', href: '#/poscashier' },
     { id: 'users', label: 'Manajemen User', icon: 'group' },
+    ...(store.canManageAccess(user) ? [{ id: 'hakakses', label: 'Hak Akses', icon: 'admin_panel_settings', href: '#/admin/hak-akses' }] : []),
     { id: 'patients', label: 'Rekam Medis Pasien', icon: 'clinical_notes', href: '#/admin/patients' },
     { id: 'kunjungan', label: 'Kunjungan Hari Ini', icon: 'how_to_reg', href: '#/admin/kunjungan' },
     { id: 'jadwal', label: 'Jadwal 1 Bulan', icon: 'event_upcoming', href: '#/admin/jadwal' },
@@ -2728,7 +2741,10 @@ function adminSidebar(active) {
     { id: 'homecare', label: 'BMHP & Jasa', icon: 'home_health', href: '#/admin/homecare/history' },
     { id: 'satusehat', label: 'Kesiapan SATUSEHAT', icon: 'cloud_sync', href: '#/admin/satusehat' },
     { id: 'bugs', label: 'Laporan Bug', icon: 'bug_report', href: '#/admin/bugs' },
-  ].map(i => ({ ...i, href: i.href || `#/admin/${i.id === 'dashboard' ? 'dashboard' : i.id}` }));
+  ].map(i => ({ ...i, href: i.href || `#/admin/${i.id === 'dashboard' ? 'dashboard' : i.id}` }))
+    // Menu mengikuti aturan yang sama dengan penjaga rute, jadi manager tidak
+    // melihat menu yang akan menolaknya.
+    .filter(i => !i.href.startsWith('#/admin') || store.canOpenAdminPath(user, i.href.slice(1)));
   return `
   <aside class="fixed top-0 left-0 h-full w-[236px] bg-night z-40 transform transition-transform duration-300 flex flex-col" :class="sideOpen ? 'translate-x-0' : '-translate-x-full'">
     <div class="p-4 border-b border-white/10 flex items-center justify-between" style="flex-shrink:0"><div class="flex items-center gap-2"><img src="assets/logos/medconnect-logo.svg" alt="MedConnect" class="h-7 w-auto"><div><span class="font-extrabold text-[13.5px] text-white block leading-none">MedConnect</span><span class="block text-[10.5px] text-[#7b8ba8] font-semibold mt-0.5">Admin Console</span></div></div><button @click="sideOpen=false" class="lg:hidden text-[#7b8ba8] hover:text-white"><span class="ms text-[20px]">close</span></button></div>
@@ -2739,9 +2755,9 @@ function adminSidebar(active) {
   </aside>`;
 }
 
-function adminHeader() {
+export function adminHeader() {
   const user = JSON.parse(sessionStorage.getItem('medconnect_user') || 'null');
-  const roleLabel = user?.role === 'owner' ? 'Owner' : 'Super Admin';
+  const roleLabel = { owner: 'Owner', manager: 'Manager' }[user?.role] || 'Super Admin';
   // Nama pemakainya ikut ditampilkan. Dengan beberapa Super Admin memakai
   // konsol yang sama, label 'Super Admin' saja tidak memberi tahu siapa yang
   // sedang login — dan itu penting justru saat ada yang keliru menekan sesuatu.

@@ -727,7 +727,7 @@ export function notesPage() {
   const user = JSON.parse(sessionStorage.getItem('medconnect_user') || 'null');
   // Pemilik boleh menulis & mengatur; penerima berbagi hanya membaca.
   const canEdit = store.canManageNotes(user);
-  const backHref = { doctor: '#/doctor/dashboard', owner: '#/doctor/dashboard', superadmin: '#/admin/dashboard' }[user?.role] || '#/login';
+  const backHref = { doctor: '#/doctor/dashboard', owner: '#/doctor/dashboard', superadmin: '#/admin/dashboard', manager: '#/admin/dashboard' }[user?.role] || '#/login';
 
   const toolbar = TOOLS.map(t => `<button type="button" @click="insert(${JSON.stringify(t.snip).replace(/"/g, '&quot;')})"
     title="${escHtml(t.title)}" class="px-2.5 py-1 rounded-lg text-[11.5px] font-semibold text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 transition ${t.cls || ''}">${escHtml(t.label)}</button>`).join('');

@@ -1362,7 +1362,7 @@ export function tasksPage() {
   const user = JSON.parse(sessionStorage.getItem('medconnect_user') || 'null');
   const manage = store.canManageTasks(user);
   const mode = manage ? 'all' : 'mine';
-  const backHref = { doctor: '#/doctor/dashboard', owner: '#/doctor/dashboard', pharmacy: '#/pharmacy/dashboard', superadmin: '#/admin/dashboard' }[user?.role] || '#/login';
+  const backHref = { doctor: '#/doctor/dashboard', owner: '#/doctor/dashboard', pharmacy: '#/pharmacy/dashboard', superadmin: '#/admin/dashboard', manager: '#/admin/dashboard' }[user?.role] || '#/login';
   const me = store.getStaff(user?.id) || {};
   return `
   <div x-data="{ ${tasksXData(mode)} }" x-init="load()" class="min-h-screen bg-wash">

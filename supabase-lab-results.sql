@@ -23,10 +23,12 @@ CREATE TABLE IF NOT EXISTS public.lab_results (
 
 ALTER TABLE public.lab_results ENABLE ROW LEVEL SECURITY;
 
--- Catatan: kebijakan ini masih permisif (mengikuti pola tabel lain saat ini);
--- akan diperketat pada tahap perbaikan RLS.
-CREATE POLICY "Authenticated full access lab_results" ON public.lab_results
-  FOR ALL USING (true) WITH CHECK (true);
+-- Owner, Super Admin, dan dokter diatur supabase-rm-akses-dokter.sql. Di sini
+-- hanya pasien yang membaca hasilnya sendiri.
+DROP POLICY IF EXISTS "Authenticated full access lab_results" ON public.lab_results;
+DROP POLICY IF EXISTS "patient_read_own" ON public.lab_results;
+CREATE POLICY "patient_read_own" ON public.lab_results
+  FOR SELECT TO authenticated USING (patient_id = public.current_patient_id());
 
 CREATE INDEX IF NOT EXISTS idx_lab_results_patient ON public.lab_results(patient_id);
 
