@@ -1,7 +1,7 @@
 // Mencari obat di KFA (Kamus Farmasi dan Alat Kesehatan) lewat API SATUSEHAT.
 // Data rujukan saja: yang dikirim hanya nama obat, tidak ada data pasien.
 //
-// Hanya Owner dan Super Admin, karena hanya mereka yang bisa menyimpan kodenya.
+// Owner, Super Admin, dan dokter yang tersambung SATUSEHAT (satusehat_boleh()).
 // Secrets sama dengan satusehat-produksi. Deploy dengan verify_jwt mati: sesi
 // dan perannya diperiksa sendiri di sini.
 
@@ -24,13 +24,6 @@ const json = (body: unknown, status = 200) =>
 
 type Isi = Record<string, any>;
 class Gagal extends Error {}
-
-async function db(jalur: string): Promise<Isi[]> {
-  const res = await fetch(`${DB}/rest/v1/${jalur}`, { headers: { apikey: DB_KUNCI, Authorization: `Bearer ${DB_KUNCI}` } });
-  const isi = await res.json().catch(() => null);
-  if (!res.ok || !Array.isArray(isi)) throw new Gagal(`Database menolak (${res.status}).`);
-  return isi;
-}
 
 async function panggil(langkah: string, url: string, opsi: { method?: string; headers?: Record<string, string>; body?: string } = {}): Promise<Isi> {
   let res: Response, teks: string;
@@ -60,11 +53,12 @@ Deno.serve(async (req) => {
   const TANPA_SESI = 'Sesi login tidak valid. Coba muat ulang halaman dan login lagi.';
   if (!token || !DB || !DB_KUNCI) return json({ error: TANPA_SESI }, 401);
   try {
-    const meRes = await fetch(`${DB}/auth/v1/user`, { headers: { apikey: DB_KUNCI, Authorization: `Bearer ${token}` } });
-    if (!meRes.ok) return json({ error: TANPA_SESI }, 401);
-    const me = await meRes.json();
-    const [saya] = await db(`profiles?auth_id=eq.${me.id}&select=role,is_active`);
-    if (!saya || saya.is_active === false || !['owner', 'superadmin'].includes(saya.role)) return json({ error: 'Hanya Owner dan Super Admin.' }, 403);
+    // Aturannya ada di database, dipanggil dengan sesi si pemakai sendiri.
+    const cek = await fetch(`${DB}/rest/v1/rpc/satusehat_boleh`, {
+      method: 'POST', headers: { apikey: DB_KUNCI, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: '{}',
+    });
+    if (cek.status === 401) return json({ error: TANPA_SESI }, 401);
+    if (!cek.ok || (await cek.json()) !== true) return json({ error: 'Akun ini tidak disambungkan ke SATUSEHAT.' }, 403);
 
     const minta: Isi = (await req.json().catch(() => null)) || {};
     const kata = String(minta.kata || '').replace(/\s+/g, ' ').trim().slice(0, 60);

@@ -59,7 +59,6 @@ window.kfaObat = () => ({
   async muat() { this.aktif = await muatIzin(); },
   kode(nama) { void this.versi; return store.isianSatusehat.kfa[String(nama || '').trim().toLowerCase()] || ''; },
   perlu(item) { return this.aktif && !item.is_compound && String(item.drug_name || '').trim().length >= 3 && !this.kode(item.drug_name); },
-  bisaSimpan() { return store.bolehSimpanKfa(); },
   async cari(item) {
     const nama = String(item.drug_name).trim();
     this.buka = true; this.sibuk = true; this.galat = ''; this.saran = null; this.pilihan = null; this.dicari = nama;
@@ -92,7 +91,7 @@ export function kfaBlok(itemExpr) {
   return `<div x-data="kfaObat()" x-init="muat()" data-kfa class="mt-1 text-xs">
     <div x-show="perlu(${i})" x-cloak class="text-amber-800">
       <span>Belum punya kode KFA.</span>
-      <button type="button" x-show="bisaSimpan()" @click="cari(${i})" :disabled="sibuk" class="ml-1 font-semibold text-teal-700 underline disabled:opacity-50" x-text="sibuk ? 'Mencari...' : 'Cari di KFA'"></button>
+      <button type="button" @click="cari(${i})" :disabled="sibuk" class="ml-1 font-semibold text-teal-700 underline disabled:opacity-50" x-text="sibuk ? 'Mencari...' : 'Cari di KFA'"></button>
       <p x-show="galat" class="mt-1 text-red-700" x-text="galat"></p>
       <template x-if="buka && saran && dicari === String(${i}.drug_name).trim()">
         <div class="mt-1 rounded-lg border border-gray-200 bg-white p-2 text-gray-700">

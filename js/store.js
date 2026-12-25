@@ -4273,7 +4273,7 @@ class Store {
     return !CONFIG.DEMO_MODE && await supabase.rpc('satusehat_boleh') === true;
   }
 
-  // Sama dengan aturan tulis tabel drug_kfa.
+  // Yang bisa membuka halaman Kesiapan SATUSEHAT.
   bolehSimpanKfa() {
     return ['owner', 'superadmin'].includes(this._peranSesi());
   }
