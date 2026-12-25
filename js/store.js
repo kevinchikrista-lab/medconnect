@@ -1,6 +1,7 @@
 import { teksUsia } from './usia.js';
 import { CONFIG } from './config.js';
 import { supabase } from './supabase.js';
+import { kodeVaksin } from './icd10.js';
 import { IDAI_META, IDAI_SEED, AMBANG_TELAT_HARI, KOLOM_USIA, tambahUsia, selisihHari as selisihHariIdai, umurLabel, usiaKeBulan, kolomUntukBulan } from './idai.js';
 
 function generateId() {
@@ -4079,7 +4080,10 @@ class Store {
     if (!rec) return '';
     const tersimpan = String(rec.diagnosis_code || '').trim().toUpperCase();
     if (tersimpan) return tersimpan;
-    return this.pisahDiagnosis(rec.diagnosis).code;
+    const tertulis = this.pisahDiagnosis(rec.diagnosis).code;
+    if (tertulis || rec.visit_type !== 'vaccination') return tertulis;
+    // Rekam vaksinasi dibuat otomatis dengan diagnosis "Vaksinasi <nama>".
+    return /^vaksinasi\s/i.test(String(rec.diagnosis || '')) ? kodeVaksin(rec.diagnosis) : '';
   }
 
   // Pasien yang NIK-nya sama. Dua baris pasien dengan NIK sama berarti satu
@@ -4102,10 +4106,10 @@ class Store {
   // Isian SATUSEHAT: NIK nakes (staff_identities) dan kode KFA per nama obat
   // (drug_kfa), lihat supabase-satusehat-isian.sql. Disimpan di luar this.data
   // supaya NIK nakes tidak ikut tertulis ke localStorage peramban.
-  isianSatusehat = { dimuat: false, aktif: false, error: '', nik: {}, kfa: {}, baris: {} };
+  isianSatusehat = { dimuat: false, aktif: false, error: '', nik: {}, kfa: {}, baris: {}, dokter: {} };
 
   async muatIsianSatusehat() {
-    const isi = { dimuat: true, aktif: true, error: '', nik: {}, kfa: {}, baris: {} };
+    const isi = { dimuat: true, aktif: true, error: '', nik: {}, kfa: {}, baris: {}, dokter: {} };
     if (CONFIG.DEMO_MODE) { this.isianSatusehat = { ...this.isianSatusehat, dimuat: true, aktif: true }; return; }
     const [nakes, obat] = await Promise.all([supabase.selectStrict('staff_identities', {}), supabase.selectStrict('drug_kfa', {})]);
     const gagal = [nakes, obat].find(r => r.error);
@@ -4115,7 +4119,7 @@ class Store {
         ? 'Isian NIK nakes, kode obat, dan kode lokasi belum aktif di database (jalankan supabase-satusehat-isian.sql).'
         : 'Data NIK nakes dan kode obat gagal dimuat, jadi angkanya di bawah belum benar. Muat ulang halaman ini.';
     } else {
-      nakes.rows.forEach(r => { isi.nik[r.doctor_id] = r.nik || ''; isi.baris['nik:' + r.doctor_id] = r.id; });
+      nakes.rows.forEach(r => { isi.nik[r.doctor_id] = r.nik || ''; isi.baris['nik:' + r.doctor_id] = r.id; isi.dokter[r.doctor_id] = r.satusehat === true; });
       obat.rows.forEach(r => { isi.kfa[r.drug_key] = r.kfa_code || ''; isi.baris['kfa:' + r.drug_key] = r.id; });
     }
     this.isianSatusehat = isi;
@@ -4159,10 +4163,14 @@ class Store {
 
   kesiapanSatusehat() {
     const pasien = this.data.patients || [];
-    const rekam = this.data.medical_records || [];
-    const dokter = this.data.doctors || [];
+    // Hanya dokter yang disambungkan pemilik klinik (staff_identities.satusehat)
+    // yang dihitung; kunjungan dan resep dokter lain tidak akan dikirim.
+    const disambungkan = (id) => this.isianSatusehat.dokter[id] === true;
+    const rekam = (this.data.medical_records || []).filter(r => disambungkan(r.doctor_id));
+    const dokter = (this.data.doctors || []).filter(d => disambungkan(d.id));
     const tempat = this.data.practice_locations || [];
-    const obat = this.data.prescription_items || [];
+    const resepIkut = new Set((this.data.prescriptions || []).filter(x => disambungkan(x.doctor_id)).map(x => x.id));
+    const obat = (this.data.prescription_items || []).filter(o => resepIkut.has(o.prescription_id));
 
     const pasienKurang = pasien.filter(p => !this.nikSah(p.nik));
     const ganda = this.nikGanda();
@@ -4197,8 +4205,8 @@ class Store {
       { key: 'pasien_nik', judul: 'NIK pasien', total: pasien.length, kurang: pasienKurang.length,
         pesan: 'Pasien tanpa NIK 16 digit tidak mendapat IHS Number, dan kunjungannya tidak bisa dikirim sama sekali.',
         rincian: pasienKurang },
-      { key: 'dokter_nik', judul: 'NIK dokter & nakes', total: dokter.length, kurang: dokterKurang.length,
-        pesan: 'Nakes juga perlu IHS Number, dan itu didapat dari NIK-nya.',
+      { key: 'dokter_nik', judul: 'NIK dokter', total: dokter.length, kurang: dokterKurang.length,
+        pesan: 'Hanya dokter yang disambungkan ke SATUSEHAT yang tampil di sini. Kunjungan dokter lain tidak dikirim.',
         rincian: dokterKurang, semua: dokter },
       { key: 'diagnosis', judul: 'Kode ICD-10 pada diagnosis', total: rekam.length, kurang: rekamKurang.length,
         pesan: 'Diagnosis yang diketik tangan tidak punya kode ICD-10, jadi tidak bisa jadi resource Condition. Buka rekam medisnya dan pilih ulang diagnosisnya dari kotak pencarian.',
@@ -4225,7 +4233,8 @@ class Store {
 
     return {
       bagian, kurangTotal,
-      siap: kurangTotal === 0 && ganda.length === 0,
+      siap: dokter.length > 0 && kurangTotal === 0 && ganda.length === 0,
+      dokter: dokter.map(d => d.full_name || 'Tanpa nama'),
       kunjungan: { total: rekam.length, siap: siapKirim },
       obatSemua,
     };
@@ -4238,6 +4247,13 @@ class Store {
   // tersimpan di Supabase, dibaca oleh Edge Function-nya sendiri.
   async tesSatusehatSandbox() {
     return supabase.invoke('satusehat-sandbox-test');
+  }
+
+  // Mengirim satu kunjungan contoh ke Sandbox. Isinya data uji Kemenkes yang
+  // ditulis tetap di Edge Function-nya; dari sini tidak ada data yang ikut.
+  async kirimContohSatusehat() {
+    const r = await supabase.invoke('satusehat-kirim-contoh', {}, { timeoutMs: 60000 });
+    return r?.status === 404 ? { error: 'Fungsi satusehat-kirim-contoh belum dipasang di Supabase.' } : r;
   }
 
   getUpcomingAppointments(patientId) {
