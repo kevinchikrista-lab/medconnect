@@ -89,7 +89,7 @@ ok('prive mengurangi ekuitas dan neraca seimbang', () => f.bs.totalEquity === 25
 ok('neraca yang tidak seimbang terdeteksi', () => !pos.buildFinance(pl, bs.map(r => r.code === '1101' ? { ...r, balance: 1 } : r)).bs.balanced);
 
 console.log('\n=== (4) HAK AKSES ===');
-ok('kasir & apotek = kasir', () => pos.posRole({ role: 'kasir' }) === 'cashier' && pos.posRole({ role: 'pharmacy' }) === 'cashier');
+ok('kasir masuk POS, apotek tidak', () => pos.posRole({ role: 'kasir' }) === 'cashier' && pos.canOpenPos({ role: 'pharmacy' }) === false);
 ok('superadmin = manajemen, owner = owner', () => pos.posRole({ role: 'superadmin' }) === 'manager' && pos.posRole({ role: 'owner' }) === 'owner');
 ok('dokter & pasien tidak bisa membuka POS', () => !pos.canOpenPos({ role: 'doctor' }) && !pos.canOpenPos({ role: 'patient' }));
 

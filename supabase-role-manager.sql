@@ -30,7 +30,7 @@ $fn$;
 
 CREATE OR REPLACE FUNCTION public.is_pos_cashier()
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $fn$
-  SELECT coalesce(public.pos_my_role() IN ('owner','superadmin','manager','pharmacy','kasir'), false)
+  SELECT coalesce(public.pos_my_role() IN ('owner','superadmin','manager','kasir'), false)
 $fn$;
 
 -- ---- 2. Akun staf hanya diatur owner -------------------------------------------
