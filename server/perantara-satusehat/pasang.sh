@@ -3,8 +3,8 @@
 #
 # SATUSEHAT menolak koneksi dari Supabase (Singapura). Perantara ini menerima
 # permintaan MedConnect lewat HTTPS, memeriksa kuncinya, lalu meneruskannya ke
-# SATUSEHAT Sandbox. Isinya tidak disimpan dan tidak dicatat, dan alamat lain
-# tidak bisa dituju lewat sini.
+# SATUSEHAT: /sandbox ke sistem uji coba, /produksi ke sistem asli. Isinya tidak
+# disimpan dan tidak dicatat, dan alamat lain tidak bisa dituju lewat sini.
 #
 # Pakai (sebagai root), sesudah DNS nama ini diarahkan ke alamat IP VPS:
 #   bash pasang.sh satusehat.myprima.id
@@ -25,6 +25,17 @@ umask 077
 KUNCI="$(cat "$BERKAS_KUNCI")"
 
 [[ -f /etc/caddy/Caddyfile.asli || ! -f /etc/caddy/Caddyfile ]] || cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.asli
+teruskan() {
+	cat <<BLOK
+			reverse_proxy $1 {
+				header_up Host {upstream_hostport}
+				header_up -X-Perantara-Kunci
+				header_up -X-Forwarded-For
+				header_up -X-Forwarded-Host
+				header_up -X-Forwarded-Proto
+			}
+BLOK
+}
 cat > /etc/caddy/Caddyfile <<CADDY
 {
 	# Catatan kesalahan Caddy memuat alamat dan header permintaan, jadi bisa
@@ -37,13 +48,10 @@ $NAMA {
 	@sah header X-Perantara-Kunci $KUNCI
 	handle @sah {
 		handle_path /sandbox/* {
-			reverse_proxy https://api-satusehat-stg.dto.kemkes.go.id {
-				header_up Host {upstream_hostport}
-				header_up -X-Perantara-Kunci
-				header_up -X-Forwarded-For
-				header_up -X-Forwarded-Host
-				header_up -X-Forwarded-Proto
-			}
+$(teruskan https://api-satusehat-stg.dto.kemkes.go.id)
+		}
+		handle_path /produksi/* {
+$(teruskan https://api-satusehat.kemkes.go.id)
 		}
 		respond "Alamat tidak dikenal" 404
 	}
