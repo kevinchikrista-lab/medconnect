@@ -1223,7 +1223,7 @@ export function adminPatients() {
   const q = (s) => String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;').replace(/[\r\n]+/g, ' ');
   // Editable snapshot keyed by id — the modal looks patients up by id (safe:
   // no free-text embedded in attributes), same pattern as the doctor panel.
-  window.__patientsForEdit = patients.map(p => ({ id: p.id, full_name: p.full_name || '', nik: p.nik || '', birth_date: p.birth_date || '', birth_date_estimated: !!p.birth_date_estimated, gender: p.gender || '', phone: p.phone || '', address: p.address || '', blood_type: p.blood_type || '', allergies: p.allergies || '', family_name: p.family_name || '', family_phone: p.family_phone || '', family_relation: p.family_relation || '' }));
+  window.__patientsForEdit = patients.map(p => ({ id: p.id, full_name: p.full_name || '', nik: p.nik || '', bpjs_number: p.bpjs_number || '', birth_date: p.birth_date || '', birth_date_estimated: !!p.birth_date_estimated, gender: p.gender || '', phone: p.phone || '', address: p.address || '', blood_type: p.blood_type || '', allergies: p.allergies || '', family_name: p.family_name || '', family_phone: p.family_phone || '', family_relation: p.family_relation || '' }));
   return `
   <div x-data="{ sideOpen: window.innerWidth > 1024, search: '',
     editPatient: null, savingEdit: false, editMsg: '',
@@ -1279,6 +1279,7 @@ export function adminPatients() {
                 <div class="grid grid-cols-2 gap-3">
                   <div class="col-span-2"><label class="block text-xs text-gray-600 mb-1">Nama Lengkap *</label><input type="text" x-model="editPatient.full_name" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
                   <div><label class="block text-xs text-gray-600 mb-1">NIK</label><input type="text" x-model="editPatient.nik" maxlength="16" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
+                  ${store.kolomBpjsAktif() ? `<div><label class="block text-xs text-gray-600 mb-1">Nomor BPJS</label><input type="text" inputmode="numeric" x-model="editPatient.bpjs_number" maxlength="16" placeholder="13 angka" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>` : ''}
                   ${kolomTanggalLahir('editPatient')}
                   <div><label class="block text-xs text-gray-600 mb-1">Jenis Kelamin</label><select x-model="editPatient.gender" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"><option value="">Pilih</option><option>Laki-laki</option><option>Perempuan</option></select></div>
                   <div><label class="block text-xs text-gray-600 mb-1">Telepon</label><input type="tel" x-model="editPatient.phone" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
@@ -1395,7 +1396,7 @@ export function adminPatientDetail(params) {
       alert('Draft surat dibuat & dikirim ke ' + doc.full_name + ' untuk persetujuan (ACC).\\n\\nSurat baru SAH setelah dokter menyetujui. Sementara ini yang tercetak adalah draft bertanda air.');
     },
     editOpen: false, savingEdit: false, editMsg: '',
-    editPatient: { full_name: '${q(patient.full_name)}', nik: '${q(patient.nik||'')}', birth_date: '${patient.birth_date || ''}', birth_date_estimated: ${!!patient.birth_date_estimated}, gender: '${q(patient.gender||'')}', phone: '${q(patient.phone||'')}', address: '${q(patient.address||'')}', blood_type: '${q(patient.blood_type||'')}', allergies: '${q(patient.allergies||'')}', family_name: '${q(patient.family_name||'')}', family_phone: '${q(patient.family_phone||'')}', family_relation: '${q(patient.family_relation||'')}' },
+    editPatient: { full_name: '${q(patient.full_name)}', nik: '${q(patient.nik||'')}', bpjs_number: '${q(patient.bpjs_number||'')}', birth_date: '${patient.birth_date || ''}', birth_date_estimated: ${!!patient.birth_date_estimated}, gender: '${q(patient.gender||'')}', phone: '${q(patient.phone||'')}', address: '${q(patient.address||'')}', blood_type: '${q(patient.blood_type||'')}', allergies: '${q(patient.allergies||'')}', family_name: '${q(patient.family_name||'')}', family_phone: '${q(patient.family_phone||'')}', family_relation: '${q(patient.family_relation||'')}' },
     async saveEditPatient() {
       if (!this.editPatient.full_name.trim()) { this.editMsg='Nama lengkap wajib diisi.'; return; }
       this.savingEdit = true;
@@ -1439,6 +1440,7 @@ export function adminPatientDetail(params) {
             <div class="grid grid-cols-2 gap-3">
               <div class="col-span-2"><label class="block text-xs text-gray-600 mb-1">Nama Lengkap *</label><input type="text" x-model="editPatient.full_name" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
               <div><label class="block text-xs text-gray-600 mb-1">NIK</label><input type="text" x-model="editPatient.nik" maxlength="16" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
+              ${store.kolomBpjsAktif() ? `<div><label class="block text-xs text-gray-600 mb-1">Nomor BPJS</label><input type="text" inputmode="numeric" x-model="editPatient.bpjs_number" maxlength="16" placeholder="13 angka" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>` : ''}
               ${kolomTanggalLahir('editPatient')}
               <div><label class="block text-xs text-gray-600 mb-1">Jenis Kelamin</label><select x-model="editPatient.gender" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"><option value="">Pilih</option><option>Laki-laki</option><option>Perempuan</option></select></div>
               <div><label class="block text-xs text-gray-600 mb-1">Telepon</label><input type="tel" x-model="editPatient.phone" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
@@ -2595,13 +2597,38 @@ export function adminKunjunganHariIni() {
   </div>`;
 }
 
+window.isianSatusehat = (el) => ({
+  nilai: el.dataset.nilai, asal: el.dataset.nilai, sibuk: false, pesan: '', gagal: false,
+  async simpan() {
+    this.sibuk = true;
+    const r = await store.simpanIsianSatusehat(el.dataset.jenis, el.dataset.kunci, this.nilai);
+    this.sibuk = false;
+    this.gagal = !!r.error;
+    this.pesan = r.error || 'Tersimpan';
+    if (!r.error) this.asal = this.nilai.trim();
+  },
+});
+
 export function adminSatusehat() {
   const k = store.kesiapanSatusehat();
   const namaPasien = (id) => (store.getPatient(id) || {}).full_name || 'Pasien';
 
+  const isian = store.isianSatusehat;
+  const atribut = (v) => escHtml(v).replace(/"/g, '&quot;');
+  // Yang belum terisi di atas; yang sudah terisi tetap tampil supaya salah
+  // ketik masih bisa dibetulkan.
+  const urut = (b, nilai) => [...b.semua].sort((x, y) => (nilai(x) ? 1 : 0) - (nilai(y) ? 1 : 0));
+  const barisIsian = (jenis, kunci, nilai, contoh, judul) => `<li class="py-2 flex items-center justify-between gap-2 flex-wrap">
+      <span class="min-w-0 flex-1 basis-40">${judul}</span>
+      ${isian.aktif ? `<form x-data="isianSatusehat($el)" data-jenis="${jenis}" data-kunci="${atribut(kunci)}" data-nilai="${atribut(nilai || '')}" @submit.prevent="simpan()" class="flex items-center gap-1.5 flex-wrap justify-end">
+        <input type="text" x-model="nilai" @input="pesan = ''" ${jenis === 'lokasi' ? '' : 'inputmode="numeric"'} maxlength="${{ nik: 16, kfa: 8, lokasi: 64 }[jenis]}" placeholder="${contoh}" aria-label="${contoh}" class="w-40 px-2.5 py-1.5 border border-slate-200 rounded-lg text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-teal-400/50">
+        <button type="submit" :disabled="sibuk || nilai.trim() === asal" class="px-2.5 py-1.5 rounded-lg text-[11.5px] font-semibold text-white bg-brand-dark disabled:opacity-40">Simpan</button>
+        <span x-show="pesan" x-cloak class="w-full text-right text-[11px]" :class="gagal ? 'text-red-700' : 'text-green-700'" x-text="pesan"></span>
+      </form>` : ''}</li>`;
+
   // Isi rincian tiap bagian, dalam bentuk yang bisa langsung ditindak.
   const rincian = (b) => {
-    if (!b.kurang) return '';
+    if (!b.kurang && !b.semua) return '';
     const baris = [];
     if (b.key === 'nik_ganda') {
       b.rincian.slice(0, 20).forEach(g => baris.push(
@@ -2614,23 +2641,20 @@ export function adminSatusehat() {
            <span>${escHtml(p.full_name || 'Tanpa nama')} <span class="text-slate-400 text-[11px]">${escHtml(p.rm_number || '')}</span></span>
            <a href="#/doctor/emr/${p.id}" class="text-[11.5px] font-semibold text-brand-dark hover:underline shrink-0">Lengkapi</a></li>`));
     } else if (b.key === 'dokter_nik') {
-      b.rincian.slice(0, 40).forEach(d => baris.push(
-        `<li class="py-1.5">${escHtml(d.full_name || 'Tanpa nama')} <span class="text-slate-400 text-[11px]">${escHtml(d.sip_number || 'tanpa SIP')}</span></li>`));
+      urut(b, d => isian.nik[d.id]).forEach(d => baris.push(barisIsian('nik', d.id, isian.nik[d.id], '16 angka',
+        `${escHtml(d.full_name || 'Tanpa nama')} <span class="text-slate-400 text-[11px]">${escHtml(d.sip_number || 'tanpa SIP')}</span>`)));
     } else if (b.key === 'diagnosis') {
       b.rincian.slice(0, 40).forEach(r => baris.push(
         `<li class="py-1.5 flex items-center justify-between gap-2">
            <span class="min-w-0"><span class="text-slate-500 text-[11px]">${escHtml(formatDate(r.visit_date))} &middot; ${escHtml(namaPasien(r.patient_id))}</span><br>${escHtml(r.diagnosis || '')}</span>
            <a href="#/doctor/emr/edit/${r.id}" class="text-[11.5px] font-semibold text-brand-dark hover:underline shrink-0">Beri kode</a></li>`));
     } else if (b.key === 'obat_kfa') {
-      b.rincian.slice(0, 60).forEach(o => baris.push(
-        `<li class="py-1.5 flex items-center justify-between gap-2">
-           <span>${escHtml(o.nama)}${o.racikan ? ' <span class="text-[10.5px] text-amber-700">(racikan)</span>' : ''}</span>
-           <span class="text-[11px] text-slate-400 shrink-0">${o.jumlah}&times; dipakai</span></li>`));
+      urut(b, o => o.kfa).forEach(o => baris.push(barisIsian('kfa', o.nama, o.kfa, '8 angka',
+        `${escHtml(o.nama)}${o.racikan ? ' <span class="text-[10.5px] text-amber-700">(racikan)</span>' : ''} <span class="text-[11px] text-slate-400">${o.jumlah}&times; dipakai</span>`)));
     } else if (b.key === 'tempat') {
-      b.rincian.slice(0, 20).forEach(t => baris.push(
-        `<li class="py-1.5">${escHtml(t.name || 'Tanpa nama')}</li>`));
+      urut(b, t => t.ihs_id).forEach(t => baris.push(barisIsian('lokasi', t.id, t.ihs_id, 'Kode lokasi', escHtml(t.name || 'Tanpa nama'))));
     }
-    const sisa = b.kurang - baris.length;
+    const sisa = b.semua ? 0 : b.kurang - baris.length;
     return `<ul class="mt-2 divide-y divide-slate-100 text-[12.5px] text-slate-700">${baris.join('')}</ul>`
       + (sisa > 0 ? `<p class="mt-2 text-[11.5px] text-slate-400">&hellip; dan ${sisa} lagi.</p>` : '');
   };
@@ -2652,19 +2676,20 @@ export function adminSatusehat() {
         </span>
         <span class="ms text-[18px] text-slate-300 mt-0.5" x-text="buka === ${i} ? 'expand_less' : 'expand_more'"></span>
       </button>
-      ${b.kurang ? `<div x-show="buka === ${i}" x-cloak class="px-4 pb-4 -mt-1">${rincian(b)}</div>` : ''}
+      ${b.kurang || (b.semua && b.semua.length) ? `<div x-show="buka === ${i}" x-cloak class="px-4 pb-4 -mt-1">${rincian(b)}</div>` : ''}
     </div>`).join('');
 
   const persen = k.kunjungan.total ? Math.round((k.kunjungan.siap / k.kunjungan.total) * 100) : 0;
 
   return `
-  <div x-data="{ sideOpen: window.innerWidth > 1024, buka: ${k.bagian.findIndex(b => b.kurang > 0)}, tesLoading: false, tesHasil: null, tesError: '', async tesSandbox() { this.tesLoading = true; this.tesError = ''; this.tesHasil = null; const r = await window.__store.tesSatusehatSandbox(); this.tesLoading = false; if (r && r.error) { this.tesError = r.error + (r.detail ? ' (' + r.detail + ')' : ''); } else { this.tesHasil = r; } } }" class="min-h-screen bg-wash">
+  <div x-data="{ sideOpen: window.innerWidth > 1024, buka: ${k.bagian.findIndex(b => b.kurang > 0)}, tesLoading: false, tesHasil: null, tesError: '', async tesSandbox() { this.tesLoading = true; this.tesError = ''; this.tesHasil = null; const r = await window.__store.tesSatusehatSandbox(); this.tesLoading = false; if (r && r.error) { this.tesError = r.error + (r.detail ? ' (' + r.detail + ')' : ''); } else { this.tesHasil = r; } } }" ${isian.dimuat ? '' : 'x-init="window.__store.muatIsianSatusehat().then(() => window.__rerender())"'} class="min-h-screen bg-wash">
     ${adminSidebar('satusehat')}
     <div class="transition-all duration-300" :class="sideOpen ? 'lg:ml-64' : 'ml-0'">
       ${adminHeader()}
       <main class="p-4 lg:p-6 max-w-4xl mx-auto">
         <h2 class="text-xl font-bold text-gray-800">Kesiapan SATUSEHAT</h2>
         <p class="text-[12.5px] text-muted mt-0.5 leading-relaxed">Yang harus lengkap sebelum rekam medis bisa dikirim ke SATUSEHAT. Tiap baris menunjuk tempat memperbaikinya.</p>
+        ${isian.error ? `<p class="mt-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-[12.5px] text-amber-800">${escHtml(isian.error)}</p>` : ''}
 
         <!-- Angka yang paling jujur. Persentase per bagian bisa terlihat bagus
              sementara tidak ada satu pun kunjungan yang utuh: pasiennya punya
