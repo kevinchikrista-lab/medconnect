@@ -566,6 +566,7 @@ window.posApp = function () {
     },
 
     // ---- kas ----
+    beliAjuan: [],
     cashKinds() {
       const k = [{ key: 'expense', label: 'Pengeluaran / beban' }, { key: 'deposit', label: 'Setor tunai ke bank' }];
       if (this.isManager) k.push({ key: 'purchase', label: 'Pembelian stok' }, { key: 'pay_debt', label: 'Bayar hutang supplier' });
@@ -589,14 +590,21 @@ window.posApp = function () {
       const r = await rpc('pos_cash_entry', { p });
       this.cashBusy = false;
       if (r.error) { this.cashErr = r.error; return; }
-      this.flash('Tercatat');
+      this.flash(r.data && r.data.pending ? 'Menunggu persetujuan apoteker. Stok dan kas belum berubah.' : 'Tercatat');
       this.cash = { ...this.cash, amount: 0, description: '', item_id: '', qty: 1 };
       this.loadCash(); if (c.kind === 'purchase') this.loadItems();
     },
     async loadCash() {
       const rows = await supabase.select('pos_cash_entries', { gte: { entry_date: this.cashFrom }, lte: { entry_date: this.cashTo }, order: 'created_at.desc', limit: 1000 });
       this.cashList = Array.isArray(rows) ? rows : [];
+      if (!this.isManager) return;
+      const ajuan = await supabase.select('pos_purchase_requests', { order: 'created_at.desc', limit: 300 });
+      const mingguLalu = new Date(Date.now() - 7 * 864e5).toISOString();
+      this.beliAjuan = (Array.isArray(ajuan) ? ajuan : []).filter(a => a.status === 'pending' || (a.status === 'rejected' && a.decided_at > mingguLalu));
     },
+    // Dicatat apoteker sendiri, jadi tidak ada orang kedua yang memeriksanya.
+    beliSendiri(e) { return e.kind === 'purchase' && !!e.approved_by && e.approved_by === e.created_by; },
+    tunaiTertunda() { return this.beliAjuan.filter(a => a.status === 'pending' && a.method === 'tunai').reduce((n, a) => n + Number(a.amount), 0); },
     cashKindLabel(k) { return ({ expense: 'Pengeluaran', deposit: 'Setor ke bank', purchase: 'Pembelian stok', pay_debt: 'Bayar hutang', capital: 'Modal', withdraw: 'Prive' })[k] || k; },
     accountName(code) { return ACCOUNT_NAMES[code] || code || ''; },
 
@@ -1043,6 +1051,7 @@ function kasHtml() {
       <div class="mt-2" x-show="cash.kind!=='deposit'"><label class="${lbl}">Dibayar dari</label><select x-model="cash.method" class="${inp}"><template x-for="m in cashMethods()" :key="m.key"><option :value="m.key" x-text="m.label"></option></template></select></div>
       <div class="mt-2" x-show="isManager"><label class="${lbl}">Tanggal</label><input type="date" x-model="cash.entry_date" class="${inp}"></div>
       <div class="mt-2"><label class="${lbl}">Keterangan</label><input type="text" x-model="cash.description" placeholder="mis. beli galon, bayar listrik" class="${inp}"></div>
+      <p x-show="cash.kind==='purchase'" class="mt-2 text-[11.5px] text-muted">Stok dan kas berubah sesudah apoteker menyetujui.</p>
       <p x-show="cashErr" class="mt-2 p-2 rounded-lg bg-red-50 text-red-700 text-sm" x-text="cashErr"></p>
       <button type="button" @click="saveCash()" :disabled="cashBusy" class="${btnP} w-full mt-3" x-text="cashBusy ? 'Menyimpan...' : 'Simpan'"></button>
     </div>${tutupKasHtml({ inp, lbl, btnP, card })}</div>
@@ -1052,6 +1061,15 @@ function kasHtml() {
         <div><label class="${lbl}">Sampai</label><input type="date" x-model="cashTo" class="${inp}"></div>
         <button type="button" @click="loadCash()" class="${btnS}">Tampilkan</button>
       </div>
+      <div x-show="beliAjuan.length" x-cloak class="${card} p-4 mb-3">
+        <p class="font-bold text-ink">Pembelian yang belum disetujui</p>
+        <p x-show="tunaiTertunda()" class="text-[11.5px] text-muted" x-text="rp(tunaiTertunda()) + ' dibayar tunai dan belum mengurangi saldo kas di sistem.'"></p>
+        <template x-for="a in beliAjuan" :key="a.id"><div class="flex flex-wrap justify-between gap-x-3 py-2 border-t border-slate-50 text-sm">
+          <span class="flex-1 min-w-[200px]"><b class="text-ink" x-text="a.item_name"></b> <span x-text="Number(a.qty) + ' ' + (a.unit || '') + ', ' + a.entry_date + ', dicatat ' + (a.requested_by_name || '-')"></span><span class="block text-[11.5px]" :class="a.status==='rejected' ? 'text-accent-600 font-semibold' : 'text-muted'" x-text="a.status==='rejected' ? 'Ditolak ' + a.decided_by_name + ': ' + a.note : 'Menunggu apoteker'"></span></span>
+          <span class="font-semibold" x-text="rp(a.amount)"></span>
+        </div></template>
+      </div>
+      <p x-show="isOwner && cashList.some(e=>beliSendiri(e))" x-cloak class="mb-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-900" x-text="cashList.filter(e=>beliSendiri(e)).length + ' pembelian dicatat apoteker sendiri tanpa pemeriksa kedua, total ' + rp(cashList.filter(e=>beliSendiri(e)).reduce((n,e)=>n+Number(e.amount),0)) + '.'"></p>
       <div class="${card} overflow-x-auto">
         <table class="w-full text-sm">
           <thead><tr class="bg-wash text-left text-[11.5px] text-muted uppercase"><th class="px-3 py-2">Tanggal</th><th class="px-3 py-2">Jenis</th><th class="px-3 py-2">Keterangan</th><th class="px-3 py-2">Dari</th><th class="px-3 py-2">Oleh</th><th class="px-3 py-2 text-right">Nominal</th></tr></thead>
@@ -1061,7 +1079,7 @@ function kasHtml() {
               <td class="px-3 py-2" x-text="cashKindLabel(e.kind) + (e.account ? ' · ' + accountName(e.account) : '')"></td>
               <td class="px-3 py-2" x-text="e.description || '-'"></td>
               <td class="px-3 py-2 text-muted" x-text="e.method"></td>
-              <td class="px-3 py-2 text-muted" x-text="e.created_by_name || '-'"></td>
+              <td class="px-3 py-2 text-muted"><span x-text="e.created_by_name || '-'"></span><span x-show="e.approved_by" class="block text-[11.5px]" :class="beliSendiri(e) ? 'text-amber-800 font-semibold' : ''" x-text="beliSendiri(e) ? 'Dicatat apoteker sendiri' : 'Disetujui ' + e.approved_by_name"></span></td>
               <td class="px-3 py-2 text-right font-semibold" x-text="rp(e.amount)"></td>
             </tr></template>
           </tbody>
