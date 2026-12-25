@@ -1,4 +1,5 @@
--- Uji supabase-apotek-batas.sql di database UJI (jangan di production) yang
+-- Uji supabase-apotek-batas.sql di database UJI (jangan di production), sebelum
+-- supabase-dokter-batas.sql dijalankan di sana, yang
 -- memuat tabel klinik beserta kebijakannya.
 \set ON_ERROR_STOP 1
 SET client_min_messages = warning;
