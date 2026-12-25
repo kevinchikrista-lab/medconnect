@@ -2615,6 +2615,9 @@ window.isianSatusehat = (el) => ({
   },
 });
 
+// Titik klinik (Gg. Sepakat 8, Pontianak) dari Google Maps, dikirim pemilik klinik.
+const TITIK_KLINIK = '-0.0309175, 109.3093398';
+
 export function adminSatusehat() {
   const k = store.kesiapanSatusehat();
   const namaPasien = (id) => (store.getPatient(id) || {}).full_name || 'Pasien';
@@ -2685,6 +2688,21 @@ export function adminSatusehat() {
       ${b.kurang || (b.semua && b.semua.length) ? `<div x-show="buka === ${i}" x-cloak class="px-4 pb-4 -mt-1">${rincian(b)}</div>` : ''}
     </div>`).join('');
 
+  const klinik = (store.data.practice_locations || []).find(t => t.kind !== 'service' && /^klinik\b/i.test(String(t.name || '').trim()));
+  window.siapProduksi = (id, terdaftar) => ({
+    sibuk: '', galat: '', namaKlinik: '', terdaftar, titik: TITIK_KLINIK,
+    async jalan(aksi) {
+      if (this.sibuk) return;
+      const [lintang, bujur] = this.titik.split(',').map(x => parseFloat(x));
+      this.sibuk = aksi; this.galat = '';
+      const r = await window.__store.satusehatProduksi({ aksi, location_id: id, lintang, bujur });
+      this.sibuk = '';
+      if (!r || r.error) { this.galat = (r && r.error) || 'Tidak ada jawaban.'; return; }
+      if (aksi === 'tes') this.namaKlinik = r.klinik;
+      else { this.terdaftar = true; if (klinik) klinik.ihs_id = r.lokasi.kode; }
+    },
+  });
+
   const persen = k.kunjungan.total ? Math.round((k.kunjungan.siap / k.kunjungan.total) * 100) : 0;
 
   return `
@@ -2746,6 +2764,26 @@ export function adminSatusehat() {
             </ul>
           </div>
           <div x-show="galat" x-cloak class="mt-3 p-3 rounded-lg bg-red-50 border border-red-200 text-[12.5px] text-red-800 break-words" x-text="galat"></div>
+        </div>
+
+        <div x-data="siapProduksi('${klinik ? klinik.id : ''}', ${klinik && klinik.ihs_id ? 'true' : 'false'})" data-produksi class="mt-5 rounded-2xl border border-slate-200 bg-white p-5">
+          <h3 class="font-bold text-[13.5px] text-ink">Persiapan Production (sistem asli)</h3>
+          <p class="text-[11.5px] text-muted leading-relaxed mt-1">Tidak ada data pasien yang dikirim dari kotak ini. Tes koneksi hanya login dan membaca nama klinik.</p>
+          <button type="button" @click="jalan('tes')" :disabled="!!sibuk" class="mt-3 px-4 py-2 rounded-lg text-[12.5px] font-semibold text-white bg-brand-dark disabled:opacity-60" x-text="sibuk === 'tes' ? 'Menghubungi SATUSEHAT...' : 'Tes Koneksi Production'"></button>
+          <p x-show="namaKlinik" x-cloak class="mt-3 p-3 rounded-lg bg-green-50 border border-green-200 text-[12.5px] text-green-800"><b>Terhubung.</b> Terdaftar atas nama <span class="font-semibold" x-text="namaKlinik"></span>.</p>
+          <div class="mt-4 pt-4 border-t border-slate-100">
+            <p class="text-[12.5px] font-semibold text-ink">Lokasi klinik</p>
+            <p x-show="terdaftar" x-cloak class="mt-1 text-[12.5px] text-green-700">Sudah terdaftar di SATUSEHAT.</p>
+            <div x-show="!terdaftar" x-cloak>
+              ${klinik ? `<p class="mt-1 text-[11.5px] text-muted leading-relaxed">${escHtml(klinik.name)}, ${escHtml(klinik.address || 'alamat belum diisi')}. Didaftarkan satu kali atas nama klinik, sesudah tes koneksi berhasil.</p>
+              <label class="mt-2 block text-[11.5px] text-slate-600">Titik di Google Maps
+                <input type="text" x-model="titik" class="mt-1 block w-full max-w-xs px-3 py-2 rounded-lg border border-slate-200 text-[12.5px] text-ink">
+              </label>
+              <button type="button" @click="jalan('lokasi')" :disabled="!!sibuk || !namaKlinik" class="mt-3 px-4 py-2 rounded-lg text-[12.5px] font-semibold text-white bg-brand-dark disabled:opacity-60" x-text="sibuk === 'lokasi' ? 'Mendaftarkan...' : 'Daftarkan Lokasi Klinik'"></button>`
+              : '<p class="mt-1 text-[12.5px] text-amber-800">Klinik belum ada di daftar tempat praktik.</p>'}
+            </div>
+          </div>
+          <p x-show="galat" x-cloak class="mt-3 p-3 rounded-lg bg-red-50 border border-red-200 text-[12.5px] text-red-800 break-words" x-text="galat"></p>
         </div>
 
         <div class="mt-5 rounded-2xl border border-slate-200 bg-white p-5">
