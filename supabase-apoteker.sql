@@ -5,6 +5,7 @@
 -- yang dicatat owner. Tidak bisa berjualan, mengubah harga atau opname, dan
 -- tidak bisa membaca transaksi, kas lain, atau data pasien.
 --
+-- is_staff() versi terbaru ada di supabase-apotek-batas.sql.
 -- pos_cash_entry dan pos_stock_adjust versi terbaru ada di berkas ini: jangan
 -- menjalankan ulang supabase-pos.sql atau supabase-stok-keuangan.sql sesudahnya.
 --
