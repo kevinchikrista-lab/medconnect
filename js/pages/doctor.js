@@ -12,6 +12,7 @@ import { vaxAnakXData, vaxAnakBody } from './vaksin.js';
 import { saranPasienDropdown } from '../saran-pasien.js';
 import { kolomTanggalLahir } from '../usia.js';
 import { suaraXData, suaraCard } from '../rekam-suara.js';
+import { kfaBlok } from '../kfa.js';
 import { LAB_PANEL, KELOMPOK, teksRujukan, susunHasil, kalimatNarkoba, CATATAN_NARKOBA } from '../lab-panel.js';
 
 function getDoctor() {
@@ -357,6 +358,7 @@ function kirimSatusehatBlok() {
           </div>
           <div x-show="ssCek.catatan.length" class="mt-2 p-2 rounded-lg bg-amber-50 text-amber-800">
             <ul class="list-disc pl-4"><template x-for="t in ssCek.catatan" :key="t"><li x-text="t"></li></template></ul>
+            <a x-show="window.__store.bolehSimpanKfa() && ssCek.catatan.some(t => t.includes('KFA'))" href="#/admin/satusehat" class="inline-block mt-1 font-semibold underline">Cari kode KFA-nya di Kesiapan SATUSEHAT</a>
           </div>
           <p x-show="!ssCek.kurang.length && !ssCek.aktif" class="mt-2 p-2 rounded-lg bg-slate-100 text-slate-700">Datanya sudah lengkap, tetapi pengiriman data asli belum diaktifkan. Belum ada yang dikirim.</p>
           <div class="mt-3 flex flex-wrap gap-2">
@@ -2502,7 +2504,7 @@ function rxDaftarObat({ bolehKosong = false } = {}) {
               <div class="flex items-center justify-between mb-2"><span class="text-sm font-semibold text-gray-600" x-text="'R/ '+(index+1)"></span><button @click="items.splice(index,1)" ${bolehKosong ? '' : 'x-show="items.length > 1"'} class="text-red-400 hover:text-red-600 text-xs transition">Hapus</button></div>
               <div class="flex items-center gap-2 mb-2"><input type="checkbox" x-model="item.is_compound" class="w-4 h-4 rounded border-gray-300 text-purple-600 focus:ring-purple-400/50"><label class="text-xs text-purple-700 font-medium">Obat Racikan / Compound</label></div>
               <div class="grid grid-cols-2 lg:grid-cols-4 gap-2">
-                <div><label class="block text-xs text-gray-500 mb-1" x-text="item.is_compound ? 'Nama Tampil Pasien *' : 'Nama Obat *'"></label><input type="text" x-model="item.drug_name" required class="w-full px-2 py-1.5 border rounded text-sm focus:outline-none focus:ring-2" :class="drugAllergyHit(item) ? 'border-red-400 focus:ring-red-400/50 bg-red-50' : 'border-gray-200 focus:ring-teal-400/50'" :placeholder="item.is_compound ? 'cth: Obat Batuk Pilek' : 'Nama obat'"><p x-show="drugAllergyHit(item)" x-cloak class="text-xs text-red-600 font-medium mt-1" x-text="'⚠️ Cocok alergi pasien: '+drugAllergyHit(item)"></p></div>
+                <div><label class="block text-xs text-gray-500 mb-1" x-text="item.is_compound ? 'Nama Tampil Pasien *' : 'Nama Obat *'"></label><input type="text" x-model="item.drug_name" required class="w-full px-2 py-1.5 border rounded text-sm focus:outline-none focus:ring-2" :class="drugAllergyHit(item) ? 'border-red-400 focus:ring-red-400/50 bg-red-50' : 'border-gray-200 focus:ring-teal-400/50'" :placeholder="item.is_compound ? 'cth: Obat Batuk Pilek' : 'Nama obat'"><p x-show="drugAllergyHit(item)" x-cloak class="text-xs text-red-600 font-medium mt-1" x-text="'⚠️ Cocok alergi pasien: '+drugAllergyHit(item)"></p>${kfaBlok('item')}</div>
                 <div x-show="!item.is_compound"><label class="block text-xs text-gray-500 mb-1">Dosis</label><input type="text" x-model="item.dosage" class="w-full px-2 py-1.5 border border-gray-200 rounded text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="500mg"></div>
                 <div><label class="block text-xs text-gray-500 mb-1">Jumlah</label><input type="number" x-model="item.quantity" class="w-full px-2 py-1.5 border border-gray-200 rounded text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
                 <div><label class="block text-xs text-gray-500 mb-1">Satuan</label><select x-model="item.unit" class="w-full px-2 py-1.5 border border-gray-200 rounded text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50">${CONFIG.DRUG_UNITS.map(u=>`<option>${u}</option>`).join('')}</select></div>
