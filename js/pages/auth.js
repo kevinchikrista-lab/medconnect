@@ -7,7 +7,6 @@ export function loginPage() {
   <div class="min-h-screen flex items-center justify-center p-4" style="background: linear-gradient(135deg, #0f172a 0%, #1c3980 50%, #3A6FC9 100%);">
     <div class="absolute inset-0 opacity-10" style="background-image: url('data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><circle cx=%2230%22 cy=%2230%22 r=%221%22 fill=%22white%22/></svg>');"></div>
     <div class="relative w-full max-w-md" x-data="{ email: '', password: '', showPass: false, loading: false, error: '',
-      fillDemo(e, p) { this.email = e; this.password = p; this.error = ''; },
       async handleLogin() {
         this.loading = true; this.error = '';
         const self = this;
@@ -23,7 +22,7 @@ export function loginPage() {
               const kode = String(authResult.error_code || authResult.error || '');
               const pesan = String(authResult.error_description || authResult.msg || '');
               if (kode === 'email_not_confirmed' || /not confirmed/i.test(pesan)) self.error = 'Email akun ini belum dikonfirmasi. Minta admin mengaktifkan login akun ini.';
-              else if (kode === 'invalid_credentials' || /invalid login credentials/i.test(pesan)) self.error = 'Email atau password salah. Kalau akun dibuat admin tanpa password, password awalnya default123.';
+              else if (kode === 'invalid_credentials' || /invalid login credentials/i.test(pesan)) self.error = 'Email atau password salah. Kalau lupa password, hubungi admin klinik.';
               else self.error = pesan || 'Email atau password salah.';
               self.loading = false; return;
             }
@@ -93,15 +92,6 @@ export function loginPage() {
           </button>
         </form>
         <p class="text-center text-teal-100/50 text-sm mt-6">Belum punya akun? <a href="#/register" class="text-teal-300 hover:text-teal-200 font-medium transition">Daftar sekarang</a></p>
-      </div>
-      <div class="mt-6 p-4 rounded-xl bg-white/5 border border-white/10">
-        <p class="text-teal-200/60 text-xs font-medium mb-2">Demo Accounts:</p>
-        <div class="grid grid-cols-2 gap-2 text-xs text-teal-100/50">
-          <button @click="fillDemo('superadmin@prima.id','admin12345')" class="text-left hover:text-teal-200 transition p-1 rounded hover:bg-white/5">Admin: superadmin@prima.id</button>
-          <button @click="fillDemo('dr.kevin@prima.id','dokter123')" class="text-left hover:text-teal-200 transition p-1 rounded hover:bg-white/5">Dokter: dr.kevin@prima.id</button>
-          <button @click="fillDemo('budi@email.com','pasien123')" class="text-left hover:text-teal-200 transition p-1 rounded hover:bg-white/5">Pasien: budi@email.com</button>
-          <button @click="fillDemo('apotek@sehatfarma.com','apotek123')" class="text-left hover:text-teal-200 transition p-1 rounded hover:bg-white/5">Apotek: apotek@sehatfarma.com</button>
-        </div>
       </div>
     </div>
   </div>`;
