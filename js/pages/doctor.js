@@ -1,3 +1,4 @@
+import { tandaPasien } from '../tanda-pasien.js';
 import { store } from '../store.js';
 import { CONFIG } from '../config.js';
 import { fotoResepXData, fotoResepTombol, fotoResepModal } from '../foto-resep.js';
@@ -663,26 +664,16 @@ export function doctorDashboard() {
 
 export function doctorPatients() {
   const doc = getDoctor();
-  // HANYA pasien yang memang ditangani dokter ini. Daftar yang memuat seluruh
-  // isi klinik bukan cuma bocor saat dibuka — ia juga membuat pencarian nama
-  // menjadi cara mengetahui siapa saja yang pernah datang ke klinik ini, dan
-  // itu sendiri sudah keterangan yang tidak berhak ia miliki.
-  // SELURUH pasien klinik. Menyaringnya per dokter membuat pasien yang baru
-  // datang tidak bisa dipilih untuk diperiksa — padahal memilihnya untuk
-  // diperiksa itulah yang membuatnya jadi pasien dokter tersebut.
+  // Isinya sudah disaring server: dokter lain hanya menerima pasiennya sendiri
+  // (supabase-dokter-batas.sql).
   const patients = store.getPatients();
-  // Pasien yang punya jejak dengan dokter ini; dipakai hanya untuk menandai,
-  // bukan untuk menyaring.
-  const miliknya = store.patientIdsForDoctor(doc && doc.id);
-  const jumlahSaya = patients.filter(p => miliknya.has(p.id)).length;
-  window.__patientsMine = Array.from(miliknya);
+  const tanda = tandaPasien(doc && doc.id);
   // Editable snapshot keyed by id — the modal looks patients up by id (safe:
   // no free-text embedded in attributes), avoiding the special-char break.
   window.__patientsForEdit = patients.map(p => ({ id: p.id, full_name: p.full_name || '', nik: p.nik || '', bpjs_number: p.bpjs_number || '', birth_date: p.birth_date || '', birth_date_estimated: !!p.birth_date_estimated, gender: p.gender || '', phone: p.phone || '', address: p.address || '', blood_type: p.blood_type || '', allergies: p.allergies || '', family_name: p.family_name || '', family_phone: p.family_phone || '', family_relation: p.family_relation || '' }));
   return `
   <div x-data="{ sideOpen: window.innerWidth > 1024, search: '', showNewForm: false,
-    saya: window.__patientsMine || [],
-    pernahSaya(id) { return this.saya.indexOf(id) !== -1; },
+    kelompok: '',
     newPatient: { full_name:'',nik:'',bpjs_number:'',birth_date:'',gender:'',phone:'',address:'',blood_type:'',allergies:'',family_name:'',family_phone:'',family_relation:'',email:'',password:'pasien123' },
     regSaving: false, regMsg: '', regMsgErr: false,
     saran: [], saranOpen: false, regKonfirmasi: false, regKembarId: '',
@@ -732,7 +723,7 @@ export function doctorPatients() {
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
           <div>
             <h2 class="text-xl font-bold text-gray-800">Pasien Klinik</h2>
-            <p class="text-[12px] text-muted mt-0.5">${patients.length} pasien${jumlahSaya > 0 ? ` &middot; ${jumlahSaya} pernah Anda tangani` : ''}</p>
+            <p class="text-[12px] text-muted mt-0.5">${patients.length} pasien</p>
           </div>
           <div class="flex gap-2">
             <div class="relative flex-1"><svg class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg><input type="text" x-model="search" class="w-full pl-9 pr-4 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="Cari nama, NIK, telepon..."></div>
@@ -764,15 +755,16 @@ export function doctorPatients() {
             <div class="flex gap-2"><button type="submit" :disabled="regSaving" class="px-4 py-2 rounded-lg text-sm font-medium text-white disabled:opacity-50" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)"><span x-text="regSaving ? 'Menyimpan...' : (regKonfirmasi ? 'Tetap simpan sebagai pasien baru' : 'Simpan')"></span></button><button type="button" @click="showNewForm=false" class="px-4 py-2 rounded-lg text-sm font-medium text-gray-600 border border-gray-200">Batal</button></div>
           </form>
         </div>
+        ${tanda.saringan(patients)}
         <div class="bg-white border border-slate-100 rounded-3xl overflow-hidden">
           <div class="overflow-x-auto">
             <table class="w-full">
               <thead><tr class="bg-gray-50 border-b border-gray-100"><th class="text-left text-xs font-semibold text-gray-500 uppercase px-4 py-3">Nama</th><th class="text-left text-xs font-semibold text-gray-500 uppercase px-4 py-3 hidden sm:table-cell">NIK</th><th class="text-left text-xs font-semibold text-gray-500 uppercase px-4 py-3 hidden md:table-cell">Gender</th><th class="text-left text-xs font-semibold text-gray-500 uppercase px-4 py-3 hidden lg:table-cell">Telepon</th><th class="text-left text-xs font-semibold text-gray-500 uppercase px-4 py-3">Aksi</th></tr></thead>
               <tbody class="divide-y divide-gray-50">
                 ${patients.map(p => `
-                <template x-if="!search || window.__store.patientMatches(window.__store.getPatient('${p.id}'), search)">
-                  <tr class="hover:bg-gray-50 transition">
-                    <td class="px-4 py-3"><div class="flex items-center gap-3"><div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">${escHtml((p.full_name||'').split(' ').map(n=>n[0]).join('').slice(0,2))}</div><div><p class="font-medium text-gray-800 text-sm">${escHtml(p.full_name)}${miliknya.has(p.id) ? ` <span class="ml-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold text-teal-700 bg-teal-50 align-middle">pasien Anda</span>` : ''}</p><p class="text-xs text-gray-400">${p.blood_type ? 'Gol. '+escHtml(p.blood_type) : ''} ${p.allergies && p.allergies !== '-' ? '| Alergi: '+escHtml(p.allergies) : ''}</p></div></div></td>
+                <template x-if="(!kelompok || kelompok === '${tanda.lihat(p.id).kelompok}') && (!search || window.__store.patientMatches(window.__store.getPatient('${p.id}'), search))">
+                  <tr class="hover:bg-gray-50 transition" style="box-shadow:inset 4px 0 0 ${tanda.garis(p.id)}">
+                    <td class="px-4 py-3"><div class="flex items-center gap-3"><div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">${escHtml((p.full_name||'').split(' ').map(n=>n[0]).join('').slice(0,2))}</div><div><p class="font-medium text-gray-800 text-sm">${escHtml(p.full_name)}</p><p class="my-0.5">${tanda.chip(p.id)}</p><p class="text-xs text-gray-400">${p.blood_type ? 'Gol. '+escHtml(p.blood_type) : ''} ${p.allergies && p.allergies !== '-' ? '| Alergi: '+escHtml(p.allergies) : ''}</p></div></div></td>
                     <td class="px-4 py-3 text-sm text-gray-600 hidden sm:table-cell">${escHtml(p.nik)}</td>
                     <td class="px-4 py-3 text-sm text-gray-600 hidden md:table-cell">${escHtml(p.gender)}</td>
                     <td class="px-4 py-3 text-sm text-gray-600 hidden lg:table-cell">${escHtml(p.phone)}</td>
@@ -1031,6 +1023,7 @@ export function doctorEMR(params) {
               <div class="w-14 h-14 rounded-xl flex items-center justify-center text-lg font-bold text-white" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">${escHtml(patient.full_name.split(' ').map(n=>n[0]).join('').slice(0,2))}</div>
               <div>
                 <h2 class="text-lg font-bold text-gray-800">${escHtml(patient.full_name)}</h2>
+                <p class="my-0.5">${tandaPasien(doc && doc.id).chip(patient.id)}</p>
                 <p class="text-sm text-gray-500">${escHtml(patient.gender)}, ${patient.birth_date ? Math.floor((Date.now()-new Date(patient.birth_date))/(365.25*24*60*60*1000)) + ' thn' + (patient.birth_date_estimated ? ' (perkiraan)' : '') : '-'} | NIK: ${escHtml(patient.nik)}</p>
               </div>
             </div>

@@ -130,6 +130,11 @@ export const supabase = {
     } catch (e) { return { error: e.message || 'Network error' }; }
   },
 
+  // Menyimpan tanpa meminta barisnya kembali.
+  async insertSaja(table, data) {
+    const res = await authedFetch(`${SUPA_URL}/rest/v1/${table}`, { method: 'POST', body: JSON.stringify(data), noPrefer: true });
+    return { success: res.ok };
+  },
   async insert(table, data) {
     const body = Array.isArray(data) ? data : [data];
     try {

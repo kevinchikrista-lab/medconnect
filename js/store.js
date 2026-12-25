@@ -1114,6 +1114,10 @@ class Store {
     return certs;
   }
 
+  _idSesi() {
+    try { return (JSON.parse(sessionStorage.getItem('medconnect_user') || 'null') || {}).id || null; } catch (e) { return null; }
+  }
+
   _peranSesi() {
     try { return (JSON.parse(sessionStorage.getItem('medconnect_user') || 'null') || {}).role || ''; } catch (e) { return ''; }
   }
@@ -1138,9 +1142,10 @@ class Store {
       // Akun yang aksesnya terbatas: daftar kosong berarti memang tidak boleh
       // melihatnya, jadi salinan lama di perangkat ini harus ikut hilang.
       // Tanpa profil sendiri berarti pemuatannya gagal, bukan kosong.
-      if (profiles.length && ['pharmacy', 'apoteker', 'kasir'].includes(this._peranSesi())) {
+      this.dokterTerbatas = this._peranSesi() === 'doctor' && await supabase.rpc('dokter_terbatas').catch(() => false) === true;
+      if (profiles.length && (this.dokterTerbatas || ['pharmacy', 'apoteker', 'kasir'].includes(this._peranSesi()))) {
         ['patients', 'medical_records', 'prescriptions', 'prescription_items', 'appointments', 'vaccinations', 'bookings', 'inventory', 'notifications',
-          'home_care_claims', 'home_care_claim_items', 'consultations', 'consultation_messages', 'lab_results', 'certificates', 'leads'].forEach(k => { if (this.data[k]) this.data[k] = []; });
+          'home_care_claims', 'home_care_claim_items', 'consultations', 'consultation_messages', 'lab_results', 'certificates', 'leads', 'patient_checkins', 'patient_histories'].forEach(k => { if (this.data[k]) this.data[k] = []; });
       }
       // Map Supabase data to local format
       // can_notes IKUT DISALIN. Tanpa itu izinnya hanya bertahan sampai
@@ -1230,6 +1235,9 @@ class Store {
 
     if (!CONFIG.DEMO_MODE) {
       try {
+        if (this.dokterTerbatas && await supabase.rpc('pasien_sudah_terdaftar', { p_nama: userData.full_name, p_nik: userData.nik || '', p_hp: userData.phone || '' }) === true) {
+          return { error: 'Pasien ini sudah terdaftar di klinik, tetapi bukan pasien Anda. Minta admin menjadwalkannya ke Anda.' };
+        }
         // 1. Create auth user di Supabase — only when an email was provided.
         // Without an email there's nothing to log in with, so we skip auth
         // entirely (a synthetic address can't receive Supabase's confirmation
@@ -1261,6 +1269,7 @@ class Store {
           emergency_contact: userData.emergency_contact || '',
           family_name: userData.family_name || '', family_phone: userData.family_phone || '',
           family_relation: userData.family_relation || '',
+          ...(this._peranSesi() === 'doctor' ? { registered_by: this._idSesi() } : {}),
           ...(bpjs ? { bpjs_number: bpjs } : {})
         };
         try { const n = await this.getNextRmNumber(); if (n) patientPayload.rm_number = String(n).padStart(6, '0'); } catch (e) { /* assigned lazily later */ }
@@ -1737,17 +1746,22 @@ class Store {
   // Pasien mana saja yang punya JEJAK dengan seorang dokter. Sesudah daftar
   // pasien dibuka untuk semua dokter, ini tidak lagi menyaring apa pun — ia
   // hanya dipakai untuk MENANDAI mana yang pernah ia tangani.
-  patientIdsForDoctor(doctorId) {
-    const set = new Set();
-    if (!doctorId) return set;
-    const sama = (a) => String(a || '') === String(doctorId);
-    (this.data.medical_records || []).forEach(r => { if (sama(r.doctor_id)) set.add(r.patient_id); });
-    (this.data.vaccinations || []).forEach(v => { if (sama(v.administered_by) || sama(v.approval_doctor_id)) set.add(v.patient_id); });
-    (this.data.prescriptions || []).forEach(x => { if (sama(x.doctor_id) || sama(x.approval_doctor_id)) set.add(x.patient_id); });
-    (this.data.consultations || []).forEach(c => { if (sama(c.doctor_id)) set.add(c.patient_id); });
-    (this.data.appointments || []).forEach(a => { if (sama(a.doctor_id)) set.add(a.patient_id); });
-    set.delete(undefined); set.delete(null); set.delete('');
-    return set;
+  // Pasien -> dokter yang pernah menanganinya, minimal sekali.
+  dokterPerPasien() {
+    const peta = new Map();
+    const catat = (pasien, ...dokter) => dokter.forEach(d => {
+      if (!pasien || !d) return;
+      if (!peta.has(pasien)) peta.set(pasien, new Set());
+      peta.get(pasien).add(d);
+    });
+    (this.data.medical_records || []).forEach(r => catat(r.patient_id, r.doctor_id));
+    (this.data.vaccinations || []).forEach(v => catat(v.patient_id, v.administered_by, v.approval_doctor_id));
+    (this.data.prescriptions || []).forEach(x => catat(x.patient_id, x.doctor_id, x.approval_doctor_id));
+    (this.data.consultations || []).forEach(c => catat(c.patient_id, c.doctor_id));
+    (this.data.appointments || []).forEach(a => catat(a.patient_id, a.doctor_id));
+    const dokterProfil = new Map((this.data.doctors || []).map(d => [d.user_id, d.id]));
+    (this.data.patients || []).forEach(p => catat(p.id, dokterProfil.get(p.registered_by)));
+    return peta;
   }
 
   // ==========================================================================
@@ -7339,6 +7353,12 @@ class Store {
     this._save();
     if (!CONFIG.DEMO_MODE && this._peranSesi() === 'pharmacy') {
       supabase.rpc('apotek_beri_tahu', { p_profile: userId, p_title: title, p_message: message, p_type: type }).catch(() => {});
+      return;
+    }
+    // Dokter tidak selalu boleh membaca pemberitahuan orang lain, jadi barisnya
+    // tidak diminta kembali.
+    if (!CONFIG.DEMO_MODE && this._peranSesi() === 'doctor') {
+      supabase.insertSaja('notifications', { profile_id: userId, title, message, type, is_read: false, created_at: notif.created_at }).catch(() => {});
       return;
     }
     this._syncInsert('notifications', notif, { id: notif.id, profile_id: userId, title, message, type, is_read: false, created_at: notif.created_at });

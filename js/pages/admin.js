@@ -1,3 +1,4 @@
+import { tandaPasien } from '../tanda-pasien.js';
 import { store } from '../store.js';
 import { CONFIG } from '../config.js';
 import { kfaBlok } from '../kfa.js';
@@ -1226,13 +1227,15 @@ export function adminHomeCareEdit(params) {
 // the ability to issue a Surat Keterangan on a doctor's behalf.
 export function adminPatients() {
   const patients = store.getPatients();
+  const saya = JSON.parse(sessionStorage.getItem('medconnect_user') || 'null') || {};
+  const tanda = tandaPasien((store.getDoctorByUserId(saya.id) || {}).id);
   const bolehDetail = store.canOpenAdminPath(JSON.parse(sessionStorage.getItem('medconnect_user') || 'null'), '/admin/patients/x');
   const q = (s) => String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;').replace(/[\r\n]+/g, ' ');
   // Editable snapshot keyed by id — the modal looks patients up by id (safe:
   // no free-text embedded in attributes), same pattern as the doctor panel.
   window.__patientsForEdit = patients.map(p => ({ id: p.id, full_name: p.full_name || '', nik: p.nik || '', bpjs_number: p.bpjs_number || '', birth_date: p.birth_date || '', birth_date_estimated: !!p.birth_date_estimated, gender: p.gender || '', phone: p.phone || '', address: p.address || '', blood_type: p.blood_type || '', allergies: p.allergies || '', family_name: p.family_name || '', family_phone: p.family_phone || '', family_relation: p.family_relation || '' }));
   return `
-  <div x-data="{ sideOpen: window.innerWidth > 1024, search: '',
+  <div x-data="{ sideOpen: window.innerWidth > 1024, search: '', kelompok: '',
     editPatient: null, savingEdit: false, editMsg: '',
     startEdit(id) { const p = (window.__patientsForEdit||[]).find(x=>x.id===id); this.editPatient = p ? JSON.parse(JSON.stringify(p)) : null; this.editMsg=''; },
     async saveEdit() {
@@ -1255,14 +1258,15 @@ export function adminPatients() {
           <h2 class="text-xl font-bold text-gray-800">Rekam Medis Pasien</h2>
           <div class="relative flex-1 sm:max-w-xs"><svg class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg><input type="text" x-model="search" class="w-full pl-9 pr-4 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="Cari nama, NIK, No. RM..."></div>
         </div>
+        ${tanda.saringan(patients)}
         <div class="bg-white border border-slate-100 rounded-3xl overflow-hidden">
           <div class="overflow-x-auto"><table class="w-full">
             <thead><tr class="bg-gray-50 border-b border-gray-100"><th class="text-left text-xs font-semibold text-gray-500 uppercase px-4 py-3">Nama</th><th class="text-left text-xs font-semibold text-gray-500 uppercase px-4 py-3 hidden sm:table-cell">No. RM</th><th class="text-left text-xs font-semibold text-gray-500 uppercase px-4 py-3 hidden md:table-cell">NIK</th><th class="text-left text-xs font-semibold text-gray-500 uppercase px-4 py-3 hidden lg:table-cell">Telepon</th><th class="text-left text-xs font-semibold text-gray-500 uppercase px-4 py-3">Aksi</th></tr></thead>
             <tbody class="divide-y divide-gray-50">
               ${patients.length === 0 ? '<tr><td colspan="5" class="px-4 py-8 text-center text-gray-400 text-sm">Belum ada pasien</td></tr>' : patients.map(p => `
-              <template x-if="!search || window.__store.patientMatches(window.__store.getPatient('${p.id}'), search)">
-                <tr class="hover:bg-gray-50 transition">
-                  <td class="px-4 py-3"><div class="flex items-center gap-3"><div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">${(p.full_name||'?').split(' ').map(n=>n[0]).join('').slice(0,2)}</div><p class="font-medium text-gray-800 text-sm">${p.full_name||'-'}</p></div></td>
+              <template x-if="(!kelompok || kelompok === '${tanda.lihat(p.id).kelompok}') && (!search || window.__store.patientMatches(window.__store.getPatient('${p.id}'), search))">
+                <tr class="hover:bg-gray-50 transition" style="box-shadow:inset 4px 0 0 ${tanda.garis(p.id)}">
+                  <td class="px-4 py-3"><div class="flex items-center gap-3"><div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">${(p.full_name||'?').split(' ').map(n=>n[0]).join('').slice(0,2)}</div><div><p class="font-medium text-gray-800 text-sm">${p.full_name||'-'}</p><p class="mt-0.5">${tanda.chip(p.id)}</p></div></div></td>
                   <td class="px-4 py-3 text-sm text-gray-600 hidden sm:table-cell">${p.rm_number || '-'}</td>
                   <td class="px-4 py-3 text-sm text-gray-600 hidden md:table-cell">${p.nik || '-'}</td>
                   <td class="px-4 py-3 text-sm text-gray-600 hidden lg:table-cell">${p.phone || '-'}</td>
@@ -1425,6 +1429,7 @@ export function adminPatientDetail(params) {
             <div class="w-14 h-14 rounded-xl flex items-center justify-center text-lg font-bold text-white" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">${(patient.full_name||'?').split(' ').map(n=>n[0]).join('').slice(0,2)}</div>
             <div>
               <h2 class="text-lg font-bold text-gray-800">${patient.full_name}</h2>
+              <p class="my-0.5">${tandaPasien((store.getDoctorByUserId(adminId) || {}).id).chip(patient.id)}</p>
               <p class="text-sm text-gray-500">${patient.gender || '-'}${age !== null ? ', '+age+' thn'+(patient.birth_date_estimated ? ' (perkiraan)' : '') : ''} | No. RM: ${patient.rm_number || '-'} | NIK: ${patient.nik || '-'}</p>
               ${patient.family_phone || patient.family_name ? `<p class="text-xs text-violet-700 mt-0.5">Keluarga: ${escHtml(patient.family_name || '-')}${patient.family_relation ? ' (' + escHtml(patient.family_relation) + ')' : ''}${patient.family_phone ? ' — ' + escHtml(patient.family_phone) : ''}</p>` : ''}
             </div>
