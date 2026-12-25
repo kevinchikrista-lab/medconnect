@@ -2691,6 +2691,8 @@ export function adminSatusehat() {
         <p class="text-[12.5px] text-muted mt-0.5 leading-relaxed">Yang harus lengkap sebelum rekam medis bisa dikirim ke SATUSEHAT. Tiap baris menunjuk tempat memperbaikinya.</p>
         ${isian.error ? `<p class="mt-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-[12.5px] text-amber-800">${escHtml(isian.error)}</p>` : ''}
 
+        ${isian.dimuat && !isian.error ? `<p class="mt-3 p-3 rounded-xl bg-white border border-slate-200 text-[12.5px] text-slate-700">${k.dokter.length ? `Dokter yang disambungkan: <b>${k.dokter.map(n => escHtml(n)).join('</b>, <b>')}</b>. Dokter lain tidak ikut, jadi kunjungannya tidak dihitung di halaman ini.` : 'Belum ada dokter yang disambungkan ke SATUSEHAT, jadi angka di bawah masih kosong (jalankan supabase-satusehat-dokter.sql).'}</p>` : ''}
+
         <!-- Angka yang paling jujur. Persentase per bagian bisa terlihat bagus
              sementara tidak ada satu pun kunjungan yang utuh: pasiennya punya
              NIK tapi diagnosisnya tanpa kode, atau sebaliknya. -->
@@ -2718,6 +2720,26 @@ export function adminSatusehat() {
             <p class="mt-0.5">Organization ID <span x-text="tesHasil && tesHasil.organisasi && tesHasil.organisasi.id"></span> &mdash; <span x-text="tesHasil && tesHasil.organisasi && tesHasil.organisasi.nama"></span></p>
           </div>
           <div x-show="tesError" x-cloak class="mt-3 p-3 rounded-lg bg-red-50 border border-red-200 text-[12.5px] text-red-800" x-text="tesError"></div>
+        </div>
+
+        <div x-data="{ memuat: false, hasil: null, galat: '', async kirim() { this.memuat = true; this.galat = ''; this.hasil = null; const r = await window.__store.kirimContohSatusehat(); this.memuat = false; if (!r || r.error) this.galat = (r && r.error) || 'Tidak ada jawaban.'; else this.hasil = r; } }" class="mt-5 rounded-2xl border border-slate-200 bg-white p-5">
+          <h3 class="font-bold text-[13.5px] text-ink">Kirim Kunjungan Contoh ke Sandbox</h3>
+          <p class="text-[11.5px] text-muted leading-relaxed mt-1">Mengirim satu kunjungan lengkap dengan diagnosis dan resep ke sistem uji coba. Pasien dan dokternya data uji dari Kemenkes, <b>bukan pasien klinik</b>.</p>
+          <button type="button" @click="kirim()" :disabled="memuat"
+            class="mt-3 px-4 py-2 rounded-lg text-[12.5px] font-semibold text-white bg-brand-dark disabled:opacity-60">
+            <span x-show="!memuat">Kirim Kunjungan Contoh</span>
+            <span x-show="memuat" x-cloak>Mengirim ke Sandbox&hellip;</span>
+          </button>
+          <div x-show="hasil" x-cloak class="mt-3 p-3 rounded-lg bg-green-50 border border-green-200 text-[12.5px] text-green-800">
+            <p class="font-bold">Diterima SATUSEHAT Sandbox.</p>
+            <p class="mt-0.5">Pasien uji <span x-text="hasil?.pasien"></span>, dokter uji <span x-text="hasil?.dokter"></span></p>
+            <ul class="mt-1 space-y-0.5 break-all">
+              <li>Kunjungan: <span x-text="hasil?.nomor?.Encounter"></span></li>
+              <li>Diagnosis: <span x-text="hasil?.nomor?.Condition"></span></li>
+              <li>Resep: <span x-text="hasil?.nomor?.MedicationRequest"></span></li>
+            </ul>
+          </div>
+          <div x-show="galat" x-cloak class="mt-3 p-3 rounded-lg bg-red-50 border border-red-200 text-[12.5px] text-red-800 break-words" x-text="galat"></div>
         </div>
 
         <div class="mt-5 rounded-2xl border border-slate-200 bg-white p-5">

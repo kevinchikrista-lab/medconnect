@@ -327,8 +327,25 @@ const INTI = [
 
   // Z00-Z99 Factors influencing health
   { code: 'Z00.0', name: 'General medical examination', name_id: 'Pemeriksaan Kesehatan Umum (Medical Check-Up)' },
-  { code: 'Z23', name: 'Immunization', name_id: 'Vaksinasi / Imunisasi' },
-  { code: 'Z24.1', name: 'Need for immunization against influenza', name_id: 'Vaksinasi Influenza' },
+  // Orang sehat yang datang untuk vaksin: ICD-10 WHO Z23-Z27, dibedakan menurut
+  // penyakit yang dicegah. Pencocokan otomatisnya di kodeVaksin().
+  { code: 'Z23.1', name: 'Need for immunization against typhoid-paratyphoid alone [TAB]', name_id: 'Vaksinasi Tifoid' },
+  { code: 'Z23.2', name: 'Need for immunization against tuberculosis [BCG]', name_id: 'Vaksinasi BCG (Tuberkulosis)' },
+  { code: 'Z23.5', name: 'Need for immunization against tetanus alone', name_id: 'Vaksinasi Tetanus (TT)' },
+  { code: 'Z23.8', name: 'Need for immunization against other single bacterial diseases', name_id: 'Vaksinasi Meningitis (Meningokokus) / Pneumonia (Pneumokokus) / Hib' },
+  { code: 'Z24.0', name: 'Need for immunization against poliomyelitis', name_id: 'Vaksinasi Polio' },
+  { code: 'Z24.1', name: 'Need for immunization against arthropod-borne viral encephalitis', name_id: 'Vaksinasi Japanese Encephalitis (JE)' },
+  { code: 'Z24.2', name: 'Need for immunization against rabies', name_id: 'Vaksinasi Rabies' },
+  { code: 'Z24.3', name: 'Need for immunization against yellow fever', name_id: 'Vaksinasi Yellow Fever (Demam Kuning)' },
+  { code: 'Z24.4', name: 'Need for immunization against measles alone', name_id: 'Vaksinasi Campak' },
+  { code: 'Z24.6', name: 'Need for immunization against viral hepatitis', name_id: 'Vaksinasi Hepatitis A / Hepatitis B' },
+  { code: 'Z25.1', name: 'Need for immunization against influenza', name_id: 'Vaksinasi Influenza' },
+  { code: 'Z25.8', name: 'Need for immunization against other specified single viral diseases', name_id: 'Vaksinasi HPV / Varisela (Cacar Air) / Dengue / Rotavirus' },
+  { code: 'Z26.9', name: 'Need for immunization against unspecified infectious disease', name_id: 'Vaksinasi / Imunisasi, tidak spesifik' },
+  { code: 'Z27.1', name: 'Need for immunization against diphtheria-tetanus-pertussis, combined [DTP]', name_id: 'Vaksinasi DTP (Difteri, Tetanus, Pertusis)' },
+  { code: 'Z27.3', name: 'Need for immunization against diphtheria-tetanus-pertussis with poliomyelitis [DTP + polio]', name_id: 'Vaksinasi DTP + Polio' },
+  { code: 'Z27.4', name: 'Need for immunization against measles-mumps-rubella [MMR]', name_id: 'Vaksinasi MMR (Campak, Gondong, Rubela)' },
+  { code: 'Z27.8', name: 'Need for immunization against other combinations of infectious diseases', name_id: 'Vaksinasi Kombinasi Lain (MR, Pentabio, Heksavalen)' },
   { code: 'Z30.0', name: 'Contraceptive counselling', name_id: 'Konseling Kontrasepsi / KB' },
   { code: 'Z34.9', name: 'Supervision of normal pregnancy', name_id: 'Pemeriksaan Kehamilan Normal (ANC)' },
   { code: 'Z71.1', name: 'Person with feared complaint without diagnosis', name_id: 'Konsultasi tanpa Diagnosis (Keluhan Ditakutkan)' },
@@ -645,3 +662,30 @@ function gabung(inti, tambahan) {
 }
 
 export const ICD10 = gabung(INTI, TAMBAHAN);
+
+// Kode ICD-10 kunjungan vaksinasi dari nama vaksinnya. Urutannya penting:
+// vaksin kombinasi diperiksa sebelum vaksin tunggal. Nama yang tidak dikenal
+// menghasilkan '' supaya dokter memilih sendiri, bukan ditebak.
+const POLA_VAKSIN = [
+  [/\bmmr\b/i, 'Z27.4'],
+  [/rotavirus/i, 'Z25.8'], // "rotavirus pentavalen" tetap satu penyakit
+  [/heksa|hexa|penta(bio|valen|xim)|dt[apw]*p?.*hi?b|dpt.*hi?b|\bmr\b|mmrv/i, 'Z27.8'],
+  [/(dt[ap]*p|dpt|tdap).*(polio|ipv)/i, 'Z27.3'],
+  [/\b(dt[apw]*p|dpt|tdap)\b/i, 'Z27.1'],
+  [/influen[zs]a(?!e)|\bflu\b/i, 'Z25.1'],
+  [/hep\w*[\s-]*[ab]\b|engerix|hepati/i, 'Z24.6'],
+  [/hpv|gardasil|cervarix|vari[cs]el|cacar air|dengue/i, 'Z25.8'],
+  [/mening|pneumo|\bpcv|\bppsv|\bhib\b/i, 'Z23.8'],
+  [/t[iy]ph?oid|tifoid/i, 'Z23.1'],
+  [/\bbcg\b/i, 'Z23.2'],
+  [/polio|\b[bi]pv\b|\bopv\b/i, 'Z24.0'],
+  [/japanese|ensefalitis|encephalitis|\bje\b/i, 'Z24.1'],
+  [/rabies/i, 'Z24.2'],
+  [/yellow|demam kuning/i, 'Z24.3'],
+  [/campak|measles/i, 'Z24.4'],
+  [/tetanus|\btt\b/i, 'Z23.5'],
+];
+export function kodeVaksin(nama) {
+  const cocok = POLA_VAKSIN.find(([pola]) => pola.test(String(nama || '')));
+  return cocok ? cocok[1] : '';
+}
