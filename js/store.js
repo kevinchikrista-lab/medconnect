@@ -1145,7 +1145,7 @@ class Store {
       this.dokterTerbatas = this._peranSesi() === 'doctor' && await supabase.rpc('dokter_terbatas').catch(() => false) === true;
       if (profiles.length && (this.dokterTerbatas || ['pharmacy', 'apoteker', 'kasir'].includes(this._peranSesi()))) {
         ['patients', 'medical_records', 'prescriptions', 'prescription_items', 'appointments', 'vaccinations', 'bookings', 'inventory', 'notifications',
-          'home_care_claims', 'home_care_claim_items', 'consultations', 'consultation_messages', 'lab_results', 'certificates', 'leads', 'patient_checkins', 'patient_histories'].forEach(k => { if (this.data[k]) this.data[k] = []; });
+          'home_care_claims', 'home_care_claim_items', 'consultations', 'consultation_messages', 'lab_results', 'certificates', 'leads', 'patient_checkins', 'patient_histories', 'pasien_dokter'].forEach(k => { if (this.data[k]) this.data[k] = []; });
       }
       // Map Supabase data to local format
       // can_notes IKUT DISALIN. Tanpa itu izinnya hanya bertahan sampai
@@ -1179,6 +1179,12 @@ class Store {
       this.loadVaxPlanReminders().catch(() => {});
       this.loadCustomIcd().catch(() => {});
       this.loadPatientAddresses().catch(() => {});
+      // Surat, kedatangan, dan home care tidak dimuat utuh di sini, jadi
+      // pasangan pasien-dokternya diminta ke server untuk tanda "Pasien saya".
+      if (['owner', 'superadmin', 'manager', 'doctor'].includes(this._peranSesi())) {
+        const pasangan = await supabase.rpc('dokter_per_pasien').catch(() => null);
+        if (Array.isArray(pasangan)) this.data.pasien_dokter = pasangan;
+      }
       try {
         const me = JSON.parse(sessionStorage.getItem('medconnect_user') || 'null');
         // Penerima berbagi juga perlu memuatnya — RLS di server yang menyaring
@@ -1759,6 +1765,7 @@ class Store {
     (this.data.prescriptions || []).forEach(x => catat(x.patient_id, x.doctor_id, x.approval_doctor_id));
     (this.data.consultations || []).forEach(c => catat(c.patient_id, c.doctor_id));
     (this.data.appointments || []).forEach(a => catat(a.patient_id, a.doctor_id));
+    (this.data.pasien_dokter || []).forEach(([pasien, dokter]) => catat(pasien, dokter));
     const dokterProfil = new Map((this.data.doctors || []).map(d => [d.user_id, d.id]));
     (this.data.patients || []).forEach(p => catat(p.id, dokterProfil.get(p.registered_by)));
     return peta;
