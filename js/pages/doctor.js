@@ -304,6 +304,73 @@ function persetujuanCard(patientId) {
   </div>`;
 }
 
+// ---- Kirim rekam medis ke SATUSEHAT -----------------------------------------
+// Dicampurkan ke x-data tiap kartu rekam medis. Statusnya dimuat sekali per
+// pasien, dipakai bersama oleh semua kartunya.
+let kirimanPasien = null;
+window.kirimSatusehat = (recordId, doctorId) => ({
+  ssBoleh: false, ssKiriman: null, ssCek: null, ssSibuk: '', ssGalat: '',
+  async ssMuat() {
+    const r = await kirimanPasien;
+    if (!r) return;
+    this.ssBoleh = r.dokter.includes(doctorId);
+    this.ssKiriman = r.kiriman[recordId] || null;
+  },
+  // Metode, bukan getter: objek ini disebar (...) ke x-data dan getter akan beku.
+  ssTerkirim() { return !!this.ssKiriman && this.ssKiriman.status === 'terkirim'; },
+  ssWaktu() { return this.ssTerkirim() ? new Date(this.ssKiriman.sent_at).toLocaleString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''; },
+  async ssJalan(aksi) {
+    if (this.ssSibuk) return;
+    this.ssSibuk = aksi; this.ssGalat = '';
+    const r = await window.__store.satusehatRekam(recordId, aksi);
+    this.ssSibuk = '';
+    if (!r || r.error) { this.ssGalat = (r && r.error) || 'Gagal menghubungi server.'; return; }
+    if (r.terkirim) { this.ssKiriman = r.kiriman; this.ssCek = null; } else this.ssCek = r;
+  },
+});
+
+function kirimSatusehatBlok() {
+  return `
+  <div x-show="ssBoleh" x-cloak data-kirim-satusehat class="mt-4 pt-4 border-t border-gray-100">
+    <h4 class="font-semibold text-gray-700 mb-2 text-sm">SATUSEHAT</h4>
+    <div x-show="ssTerkirim()">
+      <p class="text-xs text-green-700"><span class="font-semibold">Sudah terkirim</span> <span x-text="ssWaktu()"></span></p>
+      <p class="text-[11px] text-gray-500 mt-0.5 break-all" x-text="'Nomor kunjungan: ' + (ssKiriman?.encounter_id || '-')"></p>
+      <p class="text-[11px] text-gray-500 mt-0.5">Perubahan rekam medis sesudah ini tidak ikut terkirim.</p>
+    </div>
+    <div x-show="!ssTerkirim()">
+      <p x-show="ssKiriman?.status === 'gagal' && !ssGalat" class="text-xs text-red-700 mb-2" x-text="'Pengiriman terakhir gagal: ' + (ssKiriman?.error || '')"></p>
+      <button x-show="!ssCek" type="button" @click="ssJalan('periksa')" :disabled="!!ssSibuk" class="px-3 py-1.5 rounded-lg text-xs font-medium text-teal-700 bg-teal-50 hover:bg-teal-100 transition disabled:opacity-50" x-text="ssSibuk ? 'Memeriksa...' : 'Kirim ke SATUSEHAT'"></button>
+      <template x-if="ssCek">
+        <div class="bg-white border border-gray-200 rounded-xl p-3 text-xs text-gray-700">
+          <p class="font-semibold text-gray-800 mb-1.5">Periksa dulu sebelum dikirim</p>
+          <dl class="grid grid-cols-[5.5rem_1fr] gap-x-2 gap-y-1">
+            <dt class="text-gray-500">Pasien</dt><dd x-text="ssCek.isi.pasien"></dd>
+            <dt class="text-gray-500">Dokter</dt><dd x-text="ssCek.isi.dokter"></dd>
+            <dt class="text-gray-500">Kunjungan</dt><dd x-text="ssCek.isi.tanggal + ', ' + (ssCek.isi.tempat || '-')"></dd>
+            <dt class="text-gray-500">Diagnosis</dt><dd x-text="ssCek.isi.diagnosis.join('; ') || '-'"></dd>
+            <dt class="text-gray-500">Obat</dt><dd x-text="ssCek.isi.obat.join('; ') || 'tidak ada yang dikirim'"></dd>
+          </dl>
+          <div x-show="ssCek.kurang.length" class="mt-2 p-2 rounded-lg bg-red-50 text-red-700">
+            <p class="font-semibold">Belum bisa dikirim</p>
+            <ul class="list-disc pl-4"><template x-for="t in ssCek.kurang" :key="t"><li x-text="t"></li></template></ul>
+          </div>
+          <div x-show="ssCek.catatan.length" class="mt-2 p-2 rounded-lg bg-amber-50 text-amber-800">
+            <ul class="list-disc pl-4"><template x-for="t in ssCek.catatan" :key="t"><li x-text="t"></li></template></ul>
+          </div>
+          <p x-show="!ssCek.kurang.length && !ssCek.aktif" class="mt-2 p-2 rounded-lg bg-slate-100 text-slate-700">Datanya sudah lengkap, tetapi pengiriman data asli belum diaktifkan. Belum ada yang dikirim.</p>
+          <div class="mt-3 flex flex-wrap gap-2">
+            <button x-show="!ssCek.kurang.length && ssCek.aktif" type="button" @click="ssJalan('kirim')" :disabled="!!ssSibuk" class="px-3 py-1.5 rounded-lg text-xs font-medium text-white bg-teal-600 hover:bg-teal-700 disabled:opacity-50" x-text="ssSibuk === 'kirim' ? 'Mengirim...' : 'Sudah benar, kirim'"></button>
+            <button x-show="ssCek.kurang.length" type="button" @click="ssJalan('periksa')" :disabled="!!ssSibuk" class="px-3 py-1.5 rounded-lg text-xs font-medium text-teal-700 bg-teal-50 hover:bg-teal-100 disabled:opacity-50" x-text="ssSibuk ? 'Memeriksa...' : 'Periksa lagi'"></button>
+            <button type="button" @click="ssCek = null; ssGalat = ''" :disabled="!!ssSibuk" class="px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 border border-gray-200 hover:bg-gray-50 disabled:opacity-50">Tutup</button>
+          </div>
+        </div>
+      </template>
+      <p x-show="ssGalat" class="mt-2 text-xs font-medium text-red-700" x-text="ssGalat"></p>
+    </div>
+  </div>`;
+}
+
 // Secondary diagnoses are stored in the single existing `diagnosis_secondary`
 // text column joined by '; ' — so multiple entries need NO database migration.
 // Parse the stored text back into an array (handles legacy single values too).
@@ -764,6 +831,7 @@ export function doctorEMR(params) {
   if (!akses.boleh) return rmTerkunci(patient);
   const records = store.getRecords(params.patientId);
   const vaccinations = store.getVaccinations(params.patientId);
+  kirimanPasien = store.muatKirimanSatusehat(params.patientId);
 
   // Prefill the Surat Keterangan form from the latest visit's vital signs +
   // diagnosis, so the doctor rarely has to retype anything (all still editable).
@@ -1004,10 +1072,10 @@ export function doctorEMR(params) {
               vital_signs: r.vital_signs || {},
             };
             const drafRx = store.getRxDraft(r.id);
-            return `<div class="bg-white border border-slate-100 rounded-3xl mb-4 overflow-hidden" x-data="{open:false}">
+            return `<div class="bg-white border border-slate-100 rounded-3xl mb-4 overflow-hidden" x-data="{ open: false, ...kirimSatusehat('${r.id}', '${r.doctor_id || ''}') }" x-init="ssMuat()">
               <div class="p-4 cursor-pointer hover:bg-gray-50 transition flex items-center justify-between" @click="open=!open">
                 <div class="flex items-center gap-3"><div class="w-10 h-10 rounded-lg bg-teal-50 flex items-center justify-center"><svg class="w-5 h-5 text-teal-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg></div><div><p class="font-medium text-gray-800">${formatDate(r.visit_date)}</p><p class="text-sm text-gray-500">${r.diagnosis} — ${doctor?.full_name || ''}</p></div></div>
-                <div class="flex items-center gap-2">${drafRx ? '<span class="px-2 py-1 rounded text-xs font-medium bg-amber-100 text-amber-800">Resep belum selesai</span>' : ''}${r.follow_up_date ? `<span class="px-2 py-1 rounded text-xs bg-blue-50 text-blue-700">Kontrol: ${formatDate(r.follow_up_date)}</span>` : ''}<svg class="w-5 h-5 text-gray-400 transition" :class="open && 'rotate-180'" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg></div>
+                <div class="flex items-center gap-2"><span x-show="ssTerkirim()" x-cloak class="px-2 py-1 rounded text-xs font-medium bg-green-50 text-green-700">SATUSEHAT terkirim</span>${drafRx ? '<span class="px-2 py-1 rounded text-xs font-medium bg-amber-100 text-amber-800">Resep belum selesai</span>' : ''}${r.follow_up_date ? `<span class="px-2 py-1 rounded text-xs bg-blue-50 text-blue-700">Kontrol: ${formatDate(r.follow_up_date)}</span>` : ''}<svg class="w-5 h-5 text-gray-400 transition" :class="open && 'rotate-180'" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg></div>
               </div>
               <div x-show="open" x-cloak class="border-t border-gray-100 p-4 bg-gray-50/50">
                 <div class="grid lg:grid-cols-2 gap-4 text-sm">
@@ -1065,6 +1133,8 @@ export function doctorEMR(params) {
                         </div>`;
                       }).join('')}</div>`}
                 </div>
+
+                ${kirimSatusehatBlok()}
 
                 <!-- TITIK BERANGKAT. Surat & resep lahir DARI kunjungan, bukan
                      berdiri sendiri lalu ditagih rekam medisnya belakangan —
@@ -3883,6 +3953,24 @@ export function doctorKunjunganHariIni() {
             <a x-show="c.status === 'menunggu' || c.status === 'terjadwal'" :href="'#/doctor/resep-cepat/' + c.patient_id" class="shrink-0 mr-3 px-3 py-2 rounded-lg text-xs font-medium text-purple-700 bg-purple-50 hover:bg-purple-100 transition">Resep Cepat</a>
             </div>
           </template>
+        </div>
+
+        <div x-data="{ boleh: false, daftar: [], galat: '' }" x-init="window.__store.belumDikirimSatusehat().then(r => { boleh = r.boleh; daftar = r.daftar; galat = r.error || ''; })" x-show="boleh && (daftar.length || galat)" x-cloak data-belum-satusehat class="mt-6">
+          <h3 class="text-[15px] font-bold text-gray-800">Belum dikirim ke SATUSEHAT <span x-show="daftar.length" x-text="'(' + daftar.length + ')'"></span></h3>
+          <p class="text-[12.5px] text-muted leading-relaxed">Kunjungan pasien yang sudah menyetujui. Buka rekam medisnya, lalu tekan Kirim ke SATUSEHAT.</p>
+          <p x-show="galat" class="mt-2 text-xs font-medium text-red-700" x-text="galat"></p>
+          <div x-show="daftar.length" class="mt-3 bg-white rounded-2xl border border-slate-100 divide-y divide-slate-100 overflow-hidden">
+            <template x-for="r in daftar" :key="r.id">
+              <a :href="'#/doctor/emr/' + r.patient_id" class="p-4 flex items-center gap-3 hover:bg-slate-50 transition">
+                <span class="flex-1 min-w-0">
+                  <span class="block text-[13.5px] font-semibold text-ink" x-text="(window.__store.getPatient(r.patient_id) || {}).full_name || 'Pasien'"></span>
+                  <span class="block text-[11px] text-slate-500 truncate" x-text="r.visit_date + ' · ' + r.diagnosis"></span>
+                </span>
+                <span x-show="r.gagal" class="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-red-50 text-red-700 shrink-0">Gagal</span>
+                <span class="ms text-[20px] text-slate-300 hidden sm:inline">chevron_right</span>
+              </a>
+            </template>
+          </div>
         </div>
       </main>
     </div>

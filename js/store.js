@@ -1,7 +1,7 @@
 import { teksUsia } from './usia.js';
 import { CONFIG } from './config.js';
 import { supabase } from './supabase.js';
-import { kodeVaksin } from './icd10.js';
+import { ICD10, kodeVaksin } from './icd10.js';
 import { IDAI_META, IDAI_SEED, AMBANG_TELAT_HARI, KOLOM_USIA, tambahUsia, selisihHari as selisihHariIdai, umurLabel, usiaKeBulan, kolomUntukBulan } from './idai.js';
 
 function generateId() {
@@ -4264,6 +4264,52 @@ class Store {
   async catatPersetujuanSatusehat(patientId, setuju, penandatangan) {
     const r = await supabase.insert('satusehat_consents', { patient_id: patientId, agreed: setuju, signed_by: penandatangan });
     return (!r || r.error || !r.id) ? { error: 'Belum tersimpan: ' + ((r && r.error) || 'ditolak server') } : { catatan: r };
+  }
+
+  // Kiriman SATUSEHAT: dokter mana yang rekam medisnya boleh dikirim akun ini,
+  // dan status kiriman yang sudah ada. Kosong untuk akun yang tidak disambungkan
+  // atau selama SQL-nya belum dijalankan, sehingga tombolnya tidak tampil.
+  async muatKirimanSatusehat(patientId) {
+    const kosong = { dokter: [], kiriman: {} };
+    if (CONFIG.DEMO_MODE) return kosong;
+    const dokter = await supabase.rpc('satusehat_dokter');
+    if (!Array.isArray(dokter) || !dokter.length) return kosong;
+    const r = await supabase.selectStrict('satusehat_sends', patientId ? { patient_id: patientId } : {});
+    if (r.error) return { ...kosong, error: 'Status kiriman SATUSEHAT gagal dimuat. Muat ulang halaman ini.' };
+    return { dokter, kiriman: Object.fromEntries(r.rows.map(k => [k.record_id, k])) };
+  }
+
+  // aksi: 'periksa' (hanya menyebut isi dan kekurangannya) atau 'kirim'.
+  // Isi rekam medisnya dibaca server sendiri; dari sini hanya nama resmi ICD-10
+  // dan kode vaksin, karena keduanya hanya ada di daftar aplikasi.
+  async satusehatRekam(recordId, aksi) {
+    const rec = (this.data.medical_records || []).find(r => r.id === recordId);
+    if (!rec) return { error: 'Rekam medis tidak ditemukan. Muat ulang halaman ini.' };
+    const utama = this.kodeDiagnosis(rec);
+    const kode = [utama, ...String(rec.diagnosis_secondary || '').split(';').map(t => this.pisahDiagnosis(t).code)].filter(Boolean);
+    const nama_icd = Object.fromEntries(this.icdAll(ICD10).filter(d => kode.includes(d.code)).map(d => [d.code, d.name]));
+    const r = await supabase.invoke('satusehat-kirim', {
+      record_id: recordId, aksi, nama_icd, kode_vaksin: rec.visit_type === 'vaccination' ? utama : '',
+    }, { timeoutMs: 150000 });
+    return r?.status === 404 ? { error: 'Fungsi satusehat-kirim belum dipasang di Supabase.' } : r;
+  }
+
+  // Kunjungan yang belum terkirim, dari pasien yang persetujuannya masih
+  // berlaku, sejak tanggal pasien itu menyetujui.
+  async belumDikirimSatusehat() {
+    const { dokter, kiriman, error } = await this.muatKirimanSatusehat();
+    if (error || !dokter.length) return { boleh: dokter.length > 0 || !!error, daftar: [], error };
+    const c = await supabase.selectStrict('satusehat_consents', {});
+    if (c.error) return { boleh: true, daftar: [], error: 'Persetujuan pasien gagal dimuat. Muat ulang halaman ini.' };
+    const setuju = {};
+    c.rows.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))).forEach(x => { setuju[x.patient_id] = x; });
+    const sejak = x => new Date(x.created_at).toLocaleDateString('sv-SE');
+    const daftar = (this.data.medical_records || []).filter(r => {
+      const s = setuju[r.patient_id];
+      return dokter.includes(r.doctor_id) && s && s.agreed && r.visit_date >= sejak(s) && (kiriman[r.id] || {}).status !== 'terkirim';
+    }).sort((a, b) => String(b.visit_date).localeCompare(String(a.visit_date)))
+      .map(r => ({ id: r.id, patient_id: r.patient_id, visit_date: r.visit_date, diagnosis: r.diagnosis || '', gagal: (kiriman[r.id] || {}).status === 'gagal' }));
+    return { boleh: true, daftar };
   }
 
   // Mengirim satu kunjungan contoh ke Sandbox. Isinya data uji Kemenkes yang
