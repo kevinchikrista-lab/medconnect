@@ -4273,6 +4273,12 @@ class Store {
     return supabase.invoke('satusehat-sandbox-test');
   }
 
+  // Persiapan Production, tanpa data pasien. isi.aksi: 'tes' atau 'lokasi'.
+  async satusehatProduksi(isi) {
+    const r = await supabase.invoke('satusehat-produksi', isi, { timeoutMs: 100000 });
+    return r?.status === 404 ? { error: 'Fungsi satusehat-produksi belum dipasang di Supabase.' } : r;
+  }
+
   // Persetujuan pasien untuk SATUSEHAT (supabase-satusehat-persetujuan.sql).
   // { boleh: false } = akun ini tidak disambungkan ke SATUSEHAT, atau SQL-nya
   // belum dijalankan; kotaknya tidak ditampilkan. Baris terakhir yang berlaku.
