@@ -3,6 +3,7 @@ import { teksUsia } from './usia.js';
 import { CONFIG } from './config.js';
 import { supabase } from './supabase.js';
 import { ICD10, kodeVaksin } from './icd10.js';
+import { produkVaksin, kunciKfaVaksin, kunciBatch } from './vaksin-satusehat.js';
 import { IDAI_META, IDAI_SEED, AMBANG_TELAT_HARI, KOLOM_USIA, tambahUsia, selisihHari as selisihHariIdai, umurLabel, usiaKeBulan, kolomUntukBulan } from './idai.js';
 
 function generateId() {
@@ -4357,6 +4358,68 @@ class Store {
       record_id: recordId, aksi, nama_icd, kode_vaksin: rec.visit_type === 'vaccination' ? utama : '',
     }, { timeoutMs: 150000 });
     return r?.status === 404 ? { error: 'Fungsi satusehat-kirim belum dipasang di Supabase.' } : r;
+  }
+
+  // Vaksinasi klinik yang sudah di-ACC dan belum terkirim, dengan yang masih
+  // kurang. Hanya petunjuk: fungsi satusehat-kirim memeriksa ulang semuanya.
+  async vaksinBelumDikirim() {
+    const { dokter, kiriman, error } = await this.muatKirimanSatusehat();
+    if (error || !dokter.length) return { error: error || 'Akun ini tidak disambungkan ke SATUSEHAT.' };
+    await this.muatIsianSatusehat();
+    const c = await supabase.selectStrict('satusehat_consents', {});
+    if (c.error) return { error: 'Persetujuan pasien gagal dimuat. Muat ulang halaman ini.' };
+    const setuju = {};
+    c.rows.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))).forEach(x => { setuju[x.patient_id] = x.agreed; });
+    const hari = (t) => t ? new Date(t).toLocaleDateString('sv-SE', { timeZone: 'Asia/Jakarta' }) : '';
+    const klinik = new Set((this.data.practice_locations || []).filter(t => t.ihs_id).map(t => String(t.name || '').trim().toLowerCase()));
+    const vaks = (this.data.vaccinations || []).filter(v => v.approval_status === 'approved' && v.date_given >= '2022-08-31'
+      && klinik.has(String(v.location || '').trim().toLowerCase()));
+    const pasien = new Map((this.data.patients || []).map(p => [p.id, p]));
+    const produk = (v) => produkVaksin(v, pasien.get(v.patient_id)?.birth_date);
+    const edBatch = new Set();
+    (this.data.vaccinations || []).forEach(v => { const p = v.expiry_date && produk(v); if (p && String(v.batch_number || '').trim()) edBatch.add(kunciBatch(p, v.batch_number)); });
+
+    const rekam = (this.data.medical_records || []).filter(r => r.visit_type === 'vaccination');
+    const kunjungan = new Map();
+    const kfa = new Map(), batch = new Map();
+    for (const v of vaks) {
+      const rm = rekam.find(r => r.patient_id === v.patient_id && r.visit_date === v.date_given);
+      // Rekam medis dokter lain tidak ditampilkan dan tidak dikirim.
+      if (!rm || !dokter.includes(rm.doctor_id) || (kiriman[rm.id] || {}).status === 'terkirim') continue;
+      let d = kunjungan.get(rm.id);
+      if (!d) {
+        const p = pasien.get(rm.patient_id) || {};
+        d = { record: rm, pasien: p.full_name || 'Pasien', nama: [], kurang: new Set(), tanpaBatch: [], jam: hari(rm.created_at) === rm.visit_date };
+        if (!setuju[rm.patient_id]) d.kurang.add('Persetujuan');
+        if (!this.nikSah(p.nik)) d.kurang.add('NIK pasien');
+        kunjungan.set(rm.id, d);
+      }
+      const nama = [v.vaccine_brand || v.vaccine_name].join('').replace(/\s+/g, ' ').trim();
+      d.nama.push(nama);
+      if (hari(v.created_at) === rm.visit_date) d.jam = true;
+      const p = produk(v);
+      if (!p) { d.kurang.add('Vaksin tidak dikenali'); continue; }
+      const k = kunciKfaVaksin(p);
+      if (!this.isianSatusehat.kfa[k]) {
+        d.kurang.add('Kode KFA');
+        kfa.set(k, { kunci: k, label: p.label, cari: p.cari, jumlah: (kfa.get(k)?.jumlah || 0) + 1 });
+      }
+      const bn = String(v.batch_number || '').trim();
+      if (!bn) { d.kurang.add('Nomor batch'); d.tanpaBatch.push({ id: v.id, nama }); }
+      if (!v.expiry_date && !(bn && edBatch.has(kunciBatch(p, bn)))) {
+        d.kurang.add('Kedaluwarsa');
+        if (bn) {
+          const kb = kunciBatch(p, bn);
+          if (!batch.has(kb)) batch.set(kb, { kunci: kb, label: p.label, batch: bn, ids: [] });
+          batch.get(kb).ids.push(v.id);
+        }
+      }
+    }
+    const daftar = [...kunjungan.values()].map(d => {
+      if (!d.jam) d.kurang.add('Dicatat di hari lain (tidak bisa dikirim)');
+      return { record: d.record, pasien: d.pasien, vaksin: d.nama.join(', '), kurang: [...d.kurang], tanpaBatch: d.tanpaBatch };
+    }).sort((a, b) => a.kurang.length - b.kurang.length || String(b.record.visit_date).localeCompare(String(a.record.visit_date)));
+    return { dokter, kiriman, daftar, kfa: [...kfa.values()], batch: [...batch.values()] };
   }
 
   // Kunjungan yang belum terkirim, dari pasien yang persetujuannya masih

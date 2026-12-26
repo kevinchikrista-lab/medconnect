@@ -62,10 +62,10 @@ window.kfaObat = () => ({
   async cari(item) {
     const nama = String(item.drug_name).trim();
     this.buka = true; this.sibuk = true; this.galat = ''; this.saran = null; this.pilihan = null; this.dicari = nama;
-    const r = await store.cariKfa(kataCari(nama));
+    const r = await store.cariKfa(item.cari || kataCari(nama));
     this.sibuk = false;
     if (!r || r.error) { this.galat = (r && r.error) || 'Gagal menghubungi server.'; return; }
-    this.saran = urutkanSaran(r.produk || [], nama, item.dosage);
+    this.saran = urutkanSaran(r.produk || [], item.cari || nama, item.dosage);
   },
   // Kode disimpan per nama obat. Nama tanpa kekuatan ("Lameson") di form resep
   // diberi kekuatan produk yang dipilih, supaya 4 mg dan 8 mg tidak tertukar.
@@ -82,6 +82,7 @@ window.kfaObat = () => ({
     if (r.error) { this.galat = r.error; return; }
     if (item.frequency !== undefined) item.drug_name = nama;
     this.buka = false; this.pilihan = null; this.versi++;
+    window.dispatchEvent(new CustomEvent('kfa-tersimpan'));
   },
 });
 

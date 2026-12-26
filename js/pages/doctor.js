@@ -14,6 +14,7 @@ import { saranPasienDropdown } from '../saran-pasien.js';
 import { kolomTanggalLahir } from '../usia.js';
 import { suaraXData, suaraCard } from '../rekam-suara.js';
 import { kfaBlok } from '../kfa.js';
+import { produkVaksin, kunciKfaVaksin, kunciBatch } from '../vaksin-satusehat.js';
 import { keAngka, LAB_PANEL, KELOMPOK, teksRujukan, susunHasil, kalimatNarkoba, CATATAN_NARKOBA } from '../lab-panel.js';
 
 function getDoctor() {
@@ -352,6 +353,7 @@ function kirimSatusehatBlok() {
             <dt class="text-gray-500">Kunjungan</dt><dd x-text="ssCek.isi.tanggal + ', ' + (ssCek.isi.tempat || '-')"></dd>
             <dt class="text-gray-500">Diagnosis</dt><dd x-text="ssCek.isi.diagnosis.join('; ') || '-'"></dd>
             <dt class="text-gray-500">Obat</dt><dd x-text="ssCek.isi.obat.join('; ') || 'tidak ada yang dikirim'"></dd>
+            <dt x-show="ssCek.isi.vaksin?.length" class="text-gray-500">Vaksin</dt><dd x-show="ssCek.isi.vaksin?.length" x-text="(ssCek.isi.vaksin || []).join('; ')"></dd>
           </dl>
           <div x-show="ssCek.kurang.length" class="mt-2 p-2 rounded-lg bg-red-50 text-red-700">
             <p class="font-semibold">Belum bisa dikirim</p>
@@ -3950,6 +3952,94 @@ export function doctorCrm() {
 // ===========================================================================
 // Pasien yang sudah selesai diperiksa hari ini tetap tampil di bawahnya
 // (penggabungannya: mergeKunjunganHariIni di js/store.js).
+// ---- Vaksinasi yang belum terkirim ke SATUSEHAT -----------------------------
+window.vaksinSatusehat = () => ({
+  loading: true, galat: '', daftar: [], kfa: [], batch: [], sibuk: '',
+  async muat() {
+    const r = await window.__store.vaksinBelumDikirim();
+    this.loading = false;
+    if (!r || r.error) { this.galat = (r && r.error) || 'Gagal dimuat.'; return; }
+    kirimanPasien = Promise.resolve({ dokter: r.dokter, kiriman: r.kiriman });
+    this.daftar = r.daftar; this.kfa = r.kfa; this.batch = r.batch;
+  },
+  async simpan(ids, isi) {
+    if (this.sibuk) return;
+    this.sibuk = ids[0]; this.galat = '';
+    for (const id of ids) {
+      const r = await window.__store.updateVaccination(id, isi);
+      if (r.error) { this.galat = r.error; break; }
+    }
+    this.sibuk = '';
+    await this.muat();
+  },
+});
+
+export function doctorVaksinSatusehat() {
+  const doc = getDoctor();
+  return `
+  <div x-data="{ sideOpen: window.innerWidth > 1024, ...vaksinSatusehat() }" x-init="muat()" @kfa-tersimpan.window="muat()" class="min-h-screen bg-wash">
+    ${doctorSidebar('kunjungan')}
+    <div class="transition-all duration-300" :class="sideOpen ? 'lg:ml-64' : 'ml-0'">
+      ${doctorHeader(doc)}
+      <main class="p-4 lg:p-6 max-w-4xl mx-auto">
+        <h2 class="text-xl font-bold text-gray-800">Vaksinasi belum dikirim ke SATUSEHAT</h2>
+        <p class="text-[12.5px] text-muted leading-relaxed">Vaksinasi di klinik yang sudah di-ACC. Lengkapi yang kurang, lalu periksa dan kirim satu per satu. Yang lengkap ada di atas.</p>
+        <p x-show="loading" class="mt-4 text-sm text-slate-400">Memuat&hellip;</p>
+        <p x-show="galat" x-cloak class="mt-3 text-xs font-medium text-red-700" x-text="galat"></p>
+        <p x-show="!loading && !galat" x-cloak class="mt-2 text-[12.5px] font-semibold text-ink" x-text="daftar.length + ' kunjungan vaksin · ' + daftar.filter(d => !d.kurang.length).length + ' siap diperiksa'"></p>
+
+        <section x-show="kfa.length" x-cloak data-vaksin-kfa class="mt-4 bg-white rounded-2xl border border-slate-100 p-4">
+          <h3 class="text-sm font-bold text-gray-800">1. Kode KFA vaksin</h3>
+          <p class="text-xs text-muted">Sekali per jenis vaksin.</p>
+          <template x-for="k in kfa" :key="k.kunci">
+            <div class="mt-3" x-data="{ obat: { drug_name: 'Vaksin ' + k.label, cari: k.cari, dosage: '' } }">
+              <p class="text-sm text-gray-800" x-text="k.label + ' (' + k.jumlah + ' vaksinasi)'"></p>
+              ${kfaBlok('obat')}
+            </div>
+          </template>
+        </section>
+
+        <section x-show="batch.length" x-cloak data-vaksin-batch class="mt-4 bg-white rounded-2xl border border-slate-100 p-4">
+          <h3 class="text-sm font-bold text-gray-800">2. Tanggal kedaluwarsa per batch</h3>
+          <p class="text-xs text-muted">Lihat di dus, stiker vaksin, atau faktur pembelian. Jangan dikira-kira.</p>
+          <template x-for="b in batch" :key="b.kunci">
+            <div class="mt-2 flex items-center gap-2 flex-wrap" x-data="{ ed: '' }">
+              <span class="text-sm text-gray-800 flex-1 min-w-[12rem]" x-text="b.label + ' · batch ' + b.batch + ' (' + b.ids.length + ')'"></span>
+              <input type="date" x-model="ed" :aria-label="'Kedaluwarsa ' + b.batch" class="px-2 py-1.5 border border-slate-200 rounded-lg text-xs">
+              <button type="button" @click="simpan(b.ids, { expiry_date: ed })" :disabled="!ed || !!sibuk" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-brand-dark disabled:opacity-40">Simpan</button>
+            </div>
+          </template>
+        </section>
+
+        <div class="mt-4 space-y-3">
+          <template x-for="d in daftar" :key="d.record.id">
+            <div data-vaksin-baris class="bg-white rounded-2xl border border-slate-100 p-4" x-data="{ ...kirimSatusehat(d.record.id, d.record.doctor_id), bn: '' }" x-init="ssMuat()">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <p class="text-sm font-semibold text-ink" x-text="d.pasien"></p>
+                  <p class="text-[11.5px] text-slate-500" x-text="d.record.visit_date + ' · ' + d.vaksin"></p>
+                </div>
+                <a :href="'#/doctor/emr/' + d.record.patient_id" class="shrink-0 text-[11.5px] font-semibold text-brand-dark underline">Buka pasien</a>
+              </div>
+              <div x-show="d.kurang.length" class="mt-2 flex flex-wrap gap-1">
+                <template x-for="t in d.kurang" :key="t"><span class="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-amber-50 text-amber-800" x-text="t"></span></template>
+              </div>
+              <template x-for="v in d.tanpaBatch" :key="v.id">
+                <div class="mt-2 flex items-center gap-2 flex-wrap">
+                  <span class="text-xs text-gray-600" x-text="'Batch ' + v.nama"></span>
+                  <input type="text" x-model="bn" class="w-36 px-2 py-1.5 border border-slate-200 rounded-lg text-xs">
+                  <button type="button" @click="simpan([v.id], { batch_number: bn.trim() })" :disabled="!bn.trim() || !!sibuk" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-brand-dark disabled:opacity-40">Simpan</button>
+                </div>
+              </template>
+              <div x-show="!d.kurang.length">${kirimSatusehatBlok()}</div>
+            </div>
+          </template>
+        </div>
+      </main>
+    </div>
+  </div>`;
+}
+
 export function doctorKunjunganHariIni() {
   const doc = getDoctor();
   return `
@@ -3996,6 +4086,7 @@ export function doctorKunjunganHariIni() {
         <div x-data="{ boleh: false, daftar: [], galat: '' }" x-init="window.__store.belumDikirimSatusehat().then(r => { boleh = r.boleh; daftar = r.daftar; galat = r.error || ''; })" x-show="boleh && (daftar.length || galat)" x-cloak data-belum-satusehat class="mt-6">
           <h3 class="text-[15px] font-bold text-gray-800">Belum dikirim ke SATUSEHAT <span x-show="daftar.length" x-text="'(' + daftar.length + ')'"></span></h3>
           <p class="text-[12.5px] text-muted leading-relaxed">Kunjungan pasien yang sudah menyetujui. Buka rekam medisnya, lalu tekan Kirim ke SATUSEHAT.</p>
+          <a href="#/doctor/satusehat-vaksin" class="text-[12.5px] font-semibold text-brand-dark underline">Vaksinasi lama yang belum dikirim</a>
           <p x-show="galat" class="mt-2 text-xs font-medium text-red-700" x-text="galat"></p>
           <div x-show="daftar.length" class="mt-3 bg-white rounded-2xl border border-slate-100 divide-y divide-slate-100 overflow-hidden">
             <template x-for="r in daftar" :key="r.id">

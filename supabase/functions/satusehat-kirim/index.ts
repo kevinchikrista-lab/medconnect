@@ -87,6 +87,95 @@ function aturanPakai(o: Isi) {
   };
 }
 
+// ---- Vaksin (salinan js/vaksin-satusehat.js) --------------------------------
+
+const KELOMPOK: Record<string, string[]> = { hepb: ['VG45', 'HepB'], flu: ['VG88', 'FLU'], hpv: ['VG137', 'HPV'], var: ['VG21', 'VARICELLA'] };
+
+function produkVaksin(v: Isi, lahir: unknown) {
+  const s = `${v.vaccine_name || ''} ${v.vaccine_brand || ''}`.toLowerCase();
+  const p = (label: string, cari: string, cvx: string, cvxNama: string, jenis: string, duga = '') => ({ label, cari, cvx, cvxNama, grup: KELOMPOK[jenis][0], grupNama: KELOMPOK[jenis][1], duga });
+  if (/twinrix|a\s*&\s*b/.test(s)) return null; // gabungan A+B: kodenya belum dipastikan
+  if (/nusagard/.test(s)) return p('NusaGard', 'NusaGard', '62', 'HPV, quadrivalent', 'hpv');
+  if (/cervarix/.test(s)) return p('Cervarix', 'Cervarix', '118', 'HPV, bivalent', 'hpv');
+  if (/gardasil|hpv/.test(s)) {
+    if (/gardasil[\s-]*9|hpv[\s-]*9/.test(s)) return p('Gardasil 9', 'Gardasil', '165', 'HPV9', 'hpv');
+    return /gardasil/.test(s) ? p('Gardasil', 'Gardasil', '62', 'HPV, quadrivalent', 'hpv') : null;
+  }
+  if (/vaxigri|fluarix|influvac|flubio|influenza/.test(s)) {
+    const merek = (/vaxigri/.test(s) && 'Vaxigrip') || (/fluarix/.test(s) && 'Fluarix') || (/influvac/.test(s) && 'Influvac') || (/flubio/.test(s) && 'Flubio');
+    if (!merek) return null;
+    if (/tetra|quad/.test(s)) return p(`${merek} Tetra`, merek, '150', 'Influenza, split virus, quadrivalent, injectable, preservative free', 'flu');
+    if (/triv|tiv/.test(s)) return p(`${merek} Trivalent`, merek, '140', 'Influenza, split virus, trivalent, injectable, preservative free', 'flu');
+    return null;
+  }
+  if (/varivax|varicella|varisela/.test(s)) return p('Varivax', 'Varivax', '21', 'varicella', 'var');
+  if (/engerix|vecon|hep[a-z]*\s*-?\s*b\b/.test(s)) {
+    const merek = /vecon/.test(s) ? 'Vecon' : /engerix/.test(s) ? 'Engerix' : '';
+    if (!merek) return null;
+    let dewasa = /(?<!\d)20(?!\d)|adult|dewasa/.test(s) ? true : /(?<!\d)10(?!\d)|anak|pedia/.test(s) ? false : null;
+    let duga = '';
+    if (dewasa === null) {
+      const umur = lahir ? (new Date(v.date_given).getTime() - new Date(String(lahir)).getTime()) / (365.25 * 86400000) : NaN;
+      if (!(umur >= 0)) return null;
+      dewasa = umur >= 20;
+      duga = `Kekuatan ${merek} tidak tertulis, dianggap dosis ${dewasa ? 'dewasa' : 'anak'} menurut umur.`;
+    }
+    const label = merek === 'Vecon' ? `Vecon ${dewasa ? 'Adult' : 'Anak'}` : `Engerix-B ${dewasa ? 20 : 10}`;
+    return p(label, merek, dewasa ? '43' : '08', dewasa ? 'Hep B, adult' : 'Hep B, adolescent or pediatric', 'hepb', duga);
+  }
+  return null;
+}
+
+const kunciKfaVaksin = (p: Isi) => `vaksin ${p.label}`.toLowerCase();
+const kunciBatch = (p: Isi, batch: unknown) => `${p.label}|${String(batch || '').replace(/\s+/g, '').toLowerCase()}`;
+
+// Vaksinasi yang sudah di-ACC pada tanggal kunjungan ini, dilengkapi kode dan
+// kedaluwarsanya. Yang kurang ditulis ke `kurang`: kunjungan yang sudah
+// terkirim tidak bisa ditambahi lagi, jadi tidak boleh terkirim setengah.
+async function siapkanVaksin(rm: Isi, pasien: Isi, kurang: string[], catatan: string[]) {
+  const [semua, kiriman] = await Promise.all([
+    db(`vaccinations?patient_id=eq.${rm.patient_id}&date_given=eq.${rm.visit_date}&approval_status=eq.approved&select=*`),
+    db(`satusehat_sends?patient_id=eq.${rm.patient_id}&status=eq.terkirim&select=resource_ids`),
+  ]);
+  const sudah = new Set(kiriman.flatMap((k) => k.resource_ids?.vaksin || []));
+  const daftar = semua.filter((v) => !sudah.has(v.id));
+  if (!daftar.length) {
+    kurang.push('Tidak ada data vaksin yang sudah di-ACC untuk tanggal kunjungan ini.');
+    return [];
+  }
+  const [berED, peta, nakes] = await Promise.all([
+    db('vaccinations?expiry_date=not.is.null&select=vaccine_name,vaccine_brand,batch_number,expiry_date,date_given'),
+    db('drug_kfa?select=drug_key,kfa_code'),
+    db('staff_identities?satusehat=eq.true&select=doctor_id'),
+  ]);
+  const kfa = new Map(peta.map((p) => [p.drug_key, p.kfa_code]));
+  const tersambung = new Set(nakes.map((n) => n.doctor_id));
+  // Kedaluwarsa melekat pada batch, jadi cukup diisi sekali per batch.
+  const edBatch = new Map<string, string>();
+  for (const v of berED) {
+    const p = produkVaksin(v, pasien.birth_date);
+    if (p && String(v.batch_number || '').trim()) edBatch.set(kunciBatch(p, v.batch_number), v.expiry_date);
+  }
+  const hasil: Isi[] = [];
+  for (const v of daftar) {
+    const sebut = [v.vaccine_name, v.vaccine_brand].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+    const p = produkVaksin(v, pasien.birth_date);
+    if (!p) { kurang.push(`Vaksin "${sebut}" belum dikenali (nama, jenis, atau kekuatannya kurang jelas).`); continue; }
+    if (v.administered_by && !tersambung.has(v.administered_by)) kurang.push(`Vaksin "${sebut}" diberikan dokter yang tidak disambungkan ke SATUSEHAT.`);
+    const batch = String(v.batch_number || '').trim();
+    const ed = v.expiry_date || (batch ? edBatch.get(kunciBatch(p, batch)) : '');
+    const kode = kfa.get(kunciKfaVaksin(p));
+    if (!batch) kurang.push(`Nomor batch ${p.label} belum diisi.`);
+    if (!ed) kurang.push(`Tanggal kedaluwarsa ${p.label} belum diisi.`);
+    else if (ed < v.date_given) kurang.push(`Tanggal kedaluwarsa ${p.label} (${ed}) lebih awal dari tanggal vaksinasi. Periksa lagi.`);
+    if (!kode) kurang.push(`Kode KFA ${p.label} belum dipilih.`);
+    if (p.duga) catatan.push(p.duga);
+    if (v.date_given < '2022-08-31') kurang.push('SATUSEHAT tidak menerima vaksinasi sebelum 31 Agustus 2022.');
+    hasil.push({ ...v, produk: p, batch, ed, kfa: kode });
+  }
+  return hasil;
+}
+
 const tanggalWib = (iso: string) => new Date(new Date(iso).getTime() + 7 * 3600_000).toISOString().slice(0, 10);
 
 async function siapkan(recordId: string, saya: Isi, dariLayar: Isi) {
@@ -100,7 +189,7 @@ async function siapkan(recordId: string, saya: Isi, dariLayar: Isi) {
   if (saya.role === 'doctor' && dokter.profile_id !== saya.id) throw new Gagal('Anda hanya bisa mengirim rekam medis Anda sendiri.');
 
   const [[pasien], [setuju], tempat, resep, [masuk]] = await Promise.all([
-    db(`patients?id=eq.${rm.patient_id}&select=id,full_name,nik`),
+    db(`patients?id=eq.${rm.patient_id}&select=id,full_name,nik,birth_date`),
     db(`satusehat_consents?patient_id=eq.${rm.patient_id}&select=agreed&order=created_at.desc&limit=1`),
     db('practice_locations?select=name,kind,ihs_id'),
     db(`prescriptions?record_id=eq.${rm.id}&status=not.in.(cancelled,rejected)&select=id,rx_number,status,approval_status,created_at`),
@@ -140,8 +229,11 @@ async function siapkan(recordId: string, saya: Isi, dariLayar: Isi) {
   // Jam kunjungan yang diketahui hanya jam pasien didaftarkan dan jam rekam
   // medisnya ditulis. Rekam medis yang ditulis di hari lain tidak punya jam
   // yang benar, dan jam tidak boleh dikarang.
-  if (tanggalWib(rm.created_at) !== rm.visit_date) kurang.push('Rekam medis ini ditulis di hari yang berbeda dari kunjungannya, jadi jam kunjungannya tidak diketahui.');
-  const selesai = new Date(rm.created_at);
+  const vaksin = rm.visit_type === 'vaccination' ? await siapkanVaksin(rm, pasien, kurang, catatan) : [];
+  // Untuk vaksinasi, jam pencatatan vaksinnya di hari itu sama sahnya.
+  const tercatat = [rm, ...vaksin].map((x) => x.created_at).find((t) => t && tanggalWib(t) === rm.visit_date);
+  if (!tercatat) kurang.push('Rekam medis ini ditulis di hari yang berbeda dari kunjungannya, jadi jam kunjungannya tidak diketahui.');
+  const selesai = new Date(tercatat || rm.created_at);
   const datang = masuk && tanggalWib(masuk.created_at) === rm.visit_date && new Date(masuk.created_at) < selesai ? new Date(masuk.created_at) : selesai;
 
   const obat: Isi[] = [];
@@ -161,9 +253,8 @@ async function siapkan(recordId: string, saya: Isi, dariLayar: Isi) {
     }
   }
   if (resep.length > resepSah.length) catatan.push('Ada resep yang belum disetujui dokter, jadi tidak ikut dikirim.');
-  if (rm.visit_type === 'vaccination') catatan.push('Yang dikirim kunjungan dan kode imunisasinya. Merek dan nomor batch vaksin belum ikut.');
 
-  return { rm, pasien, dokter, nikDokter: jati.nik, lokasi, diagnosis, obat, datang, selesai, kurang, catatan };
+  return { rm, pasien, dokter, nikDokter: jati.nik, lokasi, diagnosis, obat, vaksin, datang, selesai, kurang, catatan };
 }
 
 // SATUSEHAT meminta waktu dalam UTC dengan akhiran +00:00, tanpa milidetik.
@@ -246,6 +337,30 @@ function susunBundle(k: Awaited<ReturnType<typeof siapkan>>, ihsPasien: string, 
       dispenseRequest: { ...(o.jumlah ? { quantity: o.jumlah } : {}), performer: klinik },
     }));
   }
+  for (const v of k.vaksin) {
+    const p = v.produk;
+    entry.push(entri(urn(), {
+      resourceType: 'Immunization',
+      identifier: [nomorResmi('immunization', v.id)],
+      status: 'completed',
+      vaccineCode: { coding: [
+        { system: 'http://sys-ids.kemkes.go.id/kfa', code: v.kfa, display: p.label },
+        { system: 'http://sys-ids.kemkes.go.id/kfa', code: p.grup, display: p.grupNama },
+        { system: 'http://hl7.org/fhir/sid/cvx', code: p.cvx, display: p.cvxNama },
+      ] },
+      patient: pasien,
+      encounter: { reference: uKunjungan },
+      occurrenceDateTime: datang,
+      recorded: waktu(new Date(v.created_at)),
+      primarySource: true,
+      location: { reference: `Location/${k.lokasi!.ihs_id}`, display: k.lokasi!.name },
+      lotNumber: v.batch,
+      expirationDate: v.ed,
+      performer: [{ function: kode('http://terminology.hl7.org/CodeSystem/v2-0443', 'AP', 'Administering Provider'), actor: dokter }],
+      reasonCode: [kode('http://terminology.kemkes.go.id/CodeSystem/immunization-reason', 'IM-Pilihan', 'Imunisasi Pilihan')],
+      protocolApplied: [{ doseNumberPositiveInt: Number(v.dose_number) > 0 ? Math.floor(Number(v.dose_number)) : 1 }],
+    }));
+  }
   return { resourceType: 'Bundle', type: 'transaction', entry };
 }
 
@@ -312,7 +427,7 @@ async function kirim(k: Awaited<ReturnType<typeof siapkan>>, pernahDicoba: boole
   const nomor: Record<string, string[]> = {};
   for (const e of jawaban.entry || []) {
     const r = e.response || {};
-    const [, jenis, id] = String(r.location || '').match(/(Encounter|Condition|MedicationRequest|Medication)\/([^/]+)/) || [];
+    const [, jenis, id] = String(r.location || '').match(/(Encounter|Condition|MedicationRequest|Medication|Immunization)\/([^/]+)/) || [];
     const j = r.resourceType || jenis;
     if (j && (r.resourceID || id)) (nomor[j] ||= []).push(r.resourceID || id);
   }
@@ -351,6 +466,7 @@ Deno.serve(async (req) => {
       isi: {
         pasien: k.pasien.full_name, dokter: k.dokter.full_name, tempat: k.rm.location, tanggal: k.rm.visit_date,
         diagnosis: k.diagnosis.map((d) => `${d.kode} ${d.nama}`), obat: k.obat.map((o) => o.nama),
+        vaksin: k.vaksin.map((v) => `${v.produk.label}, dosis ${v.dose_number || 1}, batch ${v.batch || '-'}, ED ${v.ed || '-'}`),
       },
     };
     if (minta.aksi === 'periksa') return json(ringkasan);
@@ -375,6 +491,7 @@ Deno.serve(async (req) => {
     }
 
     const nomor = await kirim(k, !!lama);
+    if (k.vaksin.length) nomor.vaksin = k.vaksin.map((v) => v.id);
     const kini = new Date().toISOString();
     const baris = { status: 'terkirim', encounter_id: nomor.Encounter[0], resource_ids: nomor, error: null, sent_at: kini, updated_at: kini };
     const [jadi] = await db(`satusehat_sends?id=eq.${kiriman!.id}`, { method: 'PATCH', body: baris });
