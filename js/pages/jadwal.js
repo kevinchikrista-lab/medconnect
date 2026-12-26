@@ -6,6 +6,47 @@
 // atribut x-data tidak terputus.
 // =============================================================================
 
+// Pasien tanpa No. HP: isi nomornya, atau tandai jadwalnya tidak ter-follow up.
+// Dipakai halaman ini dan Pengingat Kontrol; `muatUlang` adalah nama fungsi
+// halaman yang menghitung ulang daftarnya.
+export function tanpaHpXData(muatUlang) {
+  return `hpBuka: '', hpNomor: '', hpSibuk: false,
+    hpId(x) { return x.patient_id + '|' + x.kendala_key; },
+    bukaHp(x) { this.hpBuka = this.hpId(x); this.hpNomor = ''; },
+    async hpKerja(kerja, sukses, x) {
+      if (this.hpSibuk) return;
+      this.hpSibuk = true;
+      let r;
+      try { r = await kerja(); } catch (e) { r = { error: 'Periksa koneksi internet.' }; }
+      this.hpSibuk = false;
+      if (r && r.error) { window.__showToast && window.__showToast('Belum tersimpan', r.error); return; }
+      this.hpBuka = '';
+      window.__showToast && window.__showToast(sukses, x.patient_name);
+      this.${muatUlang}();
+    },
+    simpanHp(x) { return this.hpKerja(() => window.__store.simpanHpPasien(x.patient_id, this.hpNomor), 'No. HP tersimpan', x); },
+    tandaiTanpaHp(x) { return this.hpKerja(() => window.__store.tandaiTanpaHp(x.patient_id, x.kendala_key), 'Ditandai tidak ter-follow up', x); },
+    batalTanpaHp(x) { return this.hpKerja(() => window.__store.batalTanpaHp(x.patient_id, x.kendala_key), 'Tanda dibatalkan', x); }`;
+}
+
+export function tanpaHpTombol() {
+  return `
+  <template x-if="x.tanpa_hp">
+    <div class="flex items-center gap-1.5 flex-wrap">
+      <button type="button" x-show="hpBuka !== hpId(x)" @click="bukaHp(x)" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 transition">Isi No. HP</button>
+      <button type="button" x-show="!x.kendala && hpBuka !== hpId(x)" @click="tandaiTanpaHp(x)" :disabled="hpSibuk" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 transition">Tidak ada No. HP</button>
+      <button type="button" x-show="x.kendala && hpBuka !== hpId(x)" @click="batalTanpaHp(x)" :disabled="hpSibuk" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 transition">Batalkan tanda</button>
+      <template x-if="hpBuka === hpId(x)">
+        <form @submit.prevent="simpanHp(x)" class="flex items-center gap-1.5 flex-wrap">
+          <input type="tel" inputmode="tel" x-model="hpNomor" x-init="$nextTick(() => $el.focus())" placeholder="0812..." aria-label="Nomor HP pasien" class="w-40 px-2.5 py-1.5 border border-gray-200 rounded-lg text-sm">
+          <button type="submit" :disabled="hpSibuk" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 disabled:opacity-50 transition">Simpan</button>
+          <button type="button" @click="hpBuka = ''" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-500">Batal</button>
+        </form>
+      </template>
+    </div>
+  </template>`;
+}
+
 // Tanpa argumen = konsol admin: semua dokter, bisa disaring. Dengan dokterId =
 // ruang dokter: terkunci pada jadwalnya sendiri, sama seperti Kalender dan panel
 // Rekam Medis dokter. Akun tanpa data dokter mendapat daftar kosong, BUKAN
@@ -13,7 +54,8 @@
 export function jadwalXData(dokterId) {
   const admin = dokterId === undefined;
   return `dokter: '${admin ? '' : (dokterId || '-')}', tautanPasien: '${admin ? '#/admin/patients/' : '#/doctor/emr/'}', bagian: 'vaksin', memuat: true,
-    dari: '', sampai: '', vaksin: [], kontrol: [], terlewat: 0,
+    dari: '', sampai: '', vaksin: [], kontrol: [], vaksinKendala: [], kontrolKendala: [], terlewat: 0,
+    ${tanpaHpXData('hitung')},
     dokters: window.__store.getDoctors().map(d => ({ id: d.id, name: d.full_name || 'Dokter' })),
     async init() {
       this.hitung();
@@ -24,7 +66,8 @@ export function jadwalXData(dokterId) {
     hitung() {
       const j = window.__store.jadwalMendatang({ doctorId: this.dokter });
       this.dari = j.dari; this.sampai = j.sampai;
-      this.vaksin = this.perTanggal(j.vaksin); this.kontrol = this.perTanggal(j.kontrol);
+      this.vaksin = this.perTanggal(j.vaksin.filter(x => !x.kendala)); this.kontrol = this.perTanggal(j.kontrol.filter(x => !x.kendala));
+      this.vaksinKendala = j.vaksin.filter(x => x.kendala); this.kontrolKendala = j.kontrol.filter(x => x.kendala);
       this.terlewat = window.__store.dueReminderCounts({ doctorId: this.dokter }).lewat;
     },
     perTanggal(daftar) {
@@ -84,7 +127,7 @@ function daftarJadwal(nama, o) {
                 <div class="flex items-center gap-1.5 flex-wrap mt-2">
                   <template x-if="tautan(x, false)"><a :href="tautan(x, false)" target="_blank" rel="noopener" @click="tandai(x)" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-[#25D366] hover:brightness-95 transition">WA Pasien</a></template>
                   <template x-if="tautan(x, true)"><a :href="tautan(x, true)" target="_blank" rel="noopener" @click="tandai(x)" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[#0b6b34] bg-[#d6f5e3] hover:brightness-95 transition" x-text="'WA ' + (x.family_relation || 'Keluarga')"></a></template>
-                  <span x-show="!x.phone && !x.family_phone" x-cloak class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 bg-slate-100">Tanpa No. HP</span>
+                  ${tanpaHpTombol()}
                   <span x-show="x.sent_count" x-cloak class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-500" x-text="'sudah di-WA ' + x.sent_count + 'x'"></span>
                   <span x-show="x.pending" x-cloak class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-orange-50 text-orange-700">vaksinasi menunggu ACC</span>
                   <span x-show="x.sumber === 'idai'" x-cloak class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700">perkiraan jadwal IDAI</span>
@@ -95,6 +138,21 @@ function daftarJadwal(nama, o) {
         </div>
       </template>
     </div>
+    <template x-if="${nama}Kendala.length">
+      <details class="mt-4 pt-3 border-t border-slate-100">
+        <summary class="cursor-pointer text-[13px] font-bold text-slate-600" x-text="'Tidak ter-follow up: tidak ada No. HP (' + ${nama}Kendala.length + ')'"></summary>
+        <div class="space-y-2 mt-2">
+          <template x-for="x in ${nama}Kendala" :key="x.key">
+            <div class="border border-slate-100 bg-slate-50 rounded-2xl p-3">
+              <a :href="tautanPasien + x.patient_id" class="font-semibold text-gray-700 hover:text-teal-700" x-text="x.patient_name"></a>
+              <p class="text-[13px] text-gray-600" x-text="x.kind === 'vaksin' ? x.title + ' — ' + x.detail : (x.detail || 'Kontrol ulang')"></p>
+              <p class="text-[11px] text-gray-400 mb-2" x-text="['Jadwal ' + tgl(x.due), x.doctor_name].filter(Boolean).join(' · ')"></p>
+              ${tanpaHpTombol()}
+            </div>
+          </template>
+        </div>
+      </details>
+    </template>
   </section>`;
 }
 

@@ -12,7 +12,7 @@ import { umrohSetup, umrohXData, umrohBody } from './umroh.js';
 import { saranPasienDropdown } from '../saran-pasien.js';
 import { kolomTanggalLahir } from '../usia.js';
 import { sandiAwal } from '../sandi.js';
-import { jadwalXData, jadwalBody } from './jadwal.js';
+import { jadwalXData, jadwalBody, tanpaHpXData, tanpaHpTombol } from './jadwal.js';
 import { vaxAnakXData, vaxAnakBody, vaxScheduleXData, vaxScheduleBody } from './vaksin.js';
 
 function formatDate(d) {
@@ -1933,7 +1933,8 @@ export function adminReminders() {
   <div x-data="{
     sideOpen: window.innerWidth > 1024,
     dari: '', sampai: '', jenis: '', dokter: '',
-    daftar: [], hitung: { total: 0, lewat: 0, hariIni: 0, akan: 0 },
+    daftar: [], hitung: { total: 0, lewat: 0, hariIni: 0, akan: 0, kendala: 0 },
+    ${tanpaHpXData('muat')},
     hariIni: '${hariIni}',
     dokters: window.__store.getDoctors().map(d => ({ id: d.id, name: d.full_name || 'Dokter' })),
     muat() {
@@ -1942,6 +1943,8 @@ export function adminReminders() {
       if (this.sampai) o.toDate = this.sampai;
       this.daftar = window.__store.dueReminders(o);
       this.hitung = window.__store.dueReminderCounts(o, this.daftar);
+      // Yang tidak bisa dihubungi tetap terlihat, tetapi di bawah.
+      this.daftar = this.daftar.filter(x => !x.kendala).concat(this.daftar.filter(x => x.kendala));
     },
     reset() { this.dari = ''; this.sampai = ''; this.jenis = ''; this.dokter = ''; this.muat(); },
     statusTeks(x) {
@@ -2028,6 +2031,7 @@ export function adminReminders() {
           </div>
         </div>
 
+        <p x-show="hitung.kendala" x-cloak class="text-[13px] text-slate-600 mb-3" x-text="hitung.kendala + ' jadwal tidak ter-follow up karena tidak ada No. HP. Letaknya di bagian bawah daftar dan tidak ikut dihitung di atas.'"></p>
         <template x-if="!daftar.length">
           <div class="bg-white rounded-3xl border border-slate-100 p-8 text-center">
             <p class="text-sm font-semibold text-green-700">Tidak ada yang perlu diingatkan pada rentang ini.</p>
@@ -2047,6 +2051,7 @@ export function adminReminders() {
                          dihubungi tapi tetap tidak datang keadaannya berbeda
                          dari yang belum pernah dihubungi sama sekali. -->
                     <span x-show="x.sent_count" x-cloak class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-500" x-text="'sudah di-WA ' + x.sent_count + 'x'"></span>
+                    <span x-show="x.kendala" x-cloak class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-200 text-slate-600">tidak ter-follow up: tidak ada No. HP</span>
                     <span x-show="x.pending" x-cloak class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-orange-50 text-orange-700">vaksinasi menunggu ACC</span>
                     <!-- Dari mana tanggalnya berasal. Yang berlabel IDAI
                          dihitung ulang tiap kali halaman dibuka, jadi ia ikut
@@ -2063,9 +2068,7 @@ export function adminReminders() {
                   <template x-if="tautan(x, false)">
                     <a :href="tautan(x, false)" target="_blank" rel="noopener" @click="tandai(x)" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-[#25D366] hover:brightness-95 transition">WA Pasien</a>
                   </template>
-                  <template x-if="!tautan(x, false)">
-                    <span class="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 bg-slate-100">Tanpa No. HP</span>
-                  </template>
+                  ${tanpaHpTombol()}
                   <template x-if="tautan(x, true)">
                     <a :href="tautan(x, true)" target="_blank" rel="noopener" @click="tandai(x)" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[#0b6b34] bg-[#d6f5e3] hover:brightness-95 transition" x-text="'WA ' + (x.family_relation || 'Keluarga')"></a>
                   </template>
@@ -2824,8 +2827,10 @@ export function adminSidebar(active) {
     { id: 'kunjungan', label: 'Kunjungan Hari Ini', icon: 'how_to_reg', href: '#/admin/kunjungan' },
     { id: 'jadwal', label: 'Jadwal 1 Bulan', icon: 'event_upcoming', href: '#/admin/jadwal' },
     { id: 'reminders', label: 'Pengingat Kontrol', icon: 'notifications_active', href: '#/admin/reminders' },
-    { id: 'vaksin', label: 'Vaksin Anak', icon: 'vaccines', href: '#/admin/vaksin' },
-    { id: 'vaksin-jadwal', label: 'Jadwal Vaksin IDAI', icon: 'event_available', href: '#/admin/vaksin-jadwal' },
+    ...(CONFIG.VAKSIN_ANAK_AKTIF ? [
+      { id: 'vaksin', label: 'Vaksin Anak', icon: 'vaccines', href: '#/admin/vaksin' },
+      { id: 'vaksin-jadwal', label: 'Jadwal Vaksin IDAI', icon: 'event_available', href: '#/admin/vaksin-jadwal' },
+    ] : []),
     { id: 'recap', label: 'Rekap Bulanan', icon: 'insights', href: '#/admin/recap' },
     { id: 'services', label: 'Layanan', icon: 'medical_services' },
     { id: 'articles', label: 'Artikel', icon: 'article' },

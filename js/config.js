@@ -156,6 +156,14 @@ export const CONFIG = {
     { key: 'neurologis', label: 'Neurologis' },
   ],
 
+  // Fitur Vaksin Anak yang DIHITUNG dari jadwal IDAI: menu Vaksin Anak & Jadwal
+  // Vaksin IDAI, dan jadwal hitungannya di Pengingat Kontrol serta Jadwal 1
+  // Bulan. Disembunyikan 26 Des 2026 atas permintaan pemilik klinik: hampir
+  // semua pasien anak belum punya riwayat vaksin di sini, sehingga semuanya
+  // terbaca 'terlewat'. Datanya tidak dihapus; ubah ke true untuk menampilkan
+  // lagi. Dosis berikutnya yang tanggalnya ditulis petugas tetap tampil.
+  VAKSIN_ANAK_AKTIF: false,
+
   // CRM — tahapan pipeline calon pasien (prospek). Urutan = alur pipeline.
   // 'won' = berhasil jadi pasien; 'lost' = batal/hilang. Edit sesuai kebutuhan.
   CRM_STAGES: [

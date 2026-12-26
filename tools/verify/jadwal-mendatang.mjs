@@ -8,6 +8,8 @@ global.document={getElementById:()=>null,querySelector:()=>null,querySelectorAll
 
 const { CONFIG } = await import('../../js/config.js');
 CONFIG.DEMO_MODE = true;
+const vaksinAnakBawaan = CONFIG.VAKSIN_ANAK_AKTIF;
+CONFIG.VAKSIN_ANAK_AKTIF = true;
 const { store } = await import('../../js/store.js');
 window.__store = store;
 
@@ -122,6 +124,46 @@ ok('kalender: kontrol sungguhan tetap kontrol', () => !window.__adminCalendarApp
 ok('kalender: dosis yang punya janji temu tidak digandakan', () => !window.__adminCalendarFollowUps.some(x => x.id === 'q1') && window.__adminCalendarFollowUps.find(x => x.id === 'q5').vaksin);
 ok('kalender: saringan dokter bisa bekerja pada follow up', () => window.__adminCalendarFollowUps.every(x => x.doctor_id) && window.__adminCalendarVisits.every(x => x.doctor_id));
 ok('kalender admin & dokter punya bagian Vaksin Berikutnya', () => ha.includes('Vaksin Berikutnya') && hd.includes('Vaksin Berikutnya'));
+
+// ---- Pasien tanpa No. HP ----
+{
+  const p = D.patients.find(x => x.id === 'f'); p.phone = '08';
+  D.vax_plan_reminders = [];
+  const J = () => store.jadwalMendatang().kontrol.find(x => x.patient_id === 'f');
+  const R = () => store.dueReminders().find(x => x.patient_id === 'f');
+  ok('nomor yang tidak layak dianggap tidak ada', () => J().tanpa_hp && !J().phone && !J().kendala);
+  const total = store.dueReminderCounts().total;
+  await store.tandaiTanpaHp('f', J().kendala_key); await store.tandaiTanpaHp('f', J().kendala_key);
+  ok('tanda berlaku di Jadwal dan Pengingat, tersimpan sekali', () => J().kendala && R().kendala && D.vax_plan_reminders.length === 1);
+  ok('yang ditandai keluar dari hitungan kerja', () => store.dueReminderCounts().total === total - 1 && store.dueReminderCounts().kendala === 1);
+  const rm7 = D.medical_records.find(r => r.id === 'q7'), lama = rm7.follow_up_date;
+  rm7.follow_up_date = hari(6);
+  ok('jadwal baru ditanyakan lagi', () => !J().kendala);
+  rm7.follow_up_date = lama;
+  await store.batalTanpaHp('f', J().kendala_key);
+  ok('tanda bisa dibatalkan', () => !J().kendala && D.vax_plan_reminders.length === 0);
+  await store.tandaiTanpaHp('f', J().kendala_key);
+  const salah = await store.simpanHpPasien('f', '123');
+  ok('nomor salah ditolak', () => salah.error && J().kendala);
+  await store.simpanHpPasien('f', '0812-3456-7890');
+  ok('begitu nomornya ada, tandanya gugur', () => !J().tanpa_hp && !J().kendala && !R().kendala);
+  D.patients.find(x => x.id === 'a').phone = '';
+  const va = store.jadwalMendatang().vaksin.find(x => x.patient_id === 'a');
+  await store.tandaiTanpaHp('a', va.kendala_key);
+  ok('tanda pada dosis vaksin terbaca juga di Pengingat', () => store.dueReminders().find(x => x.patient_id === 'a').kendala);
+}
+
+// ---- Vaksin Anak disembunyikan ----
+{
+  D.patients.push(pasien('belumVaksin', '2024-01-01'), pasien('anakDtp', hari(-90)));
+  D.vaccinations.push(vax('z1', 'anakDtp', { vaccine_name: 'DTP', date_given: hari(-35), next_dose_date: hari(-2) }));
+  const isi = () => store.dueReminders().filter(x => x.patient_id === 'belumVaksin').length;
+  ok('saat aktif, hitungan IDAI membanjiri Pengingat', () => isi() > 0);
+  CONFIG.VAKSIN_ANAK_AKTIF = vaksinAnakBawaan;
+  ok('bawaannya disembunyikan', () => vaksinAnakBawaan === false && isi() === 0 && store.dueReminders().every(x => x.sumber !== 'idai') && store.jadwalMendatang().vaksin.every(x => x.sumber !== 'idai'));
+  ok('dosis anak yang tanggalnya ditulis petugas tetap tampil', () => store.jadwalMendatang().vaksin.some(x => x.patient_id === 'anakP') && store.dueReminders().some(x => x.patient_id === 'anakDtp' && x.due === hari(-2)));
+  ok('menunya hilang di admin dan dokter', () => !adminCalendar({}).includes('Vaksin Anak') && !adminCalendar({}).includes('Jadwal Vaksin IDAI') && !doctorCalendar({}).includes('Vaksin Anak'));
+}
 
 console.log(fails ? `\n${fails} GAGAL` : '\nSEMUA LOLOS');
 process.exit(fails ? 1 : 0);

@@ -3213,6 +3213,7 @@ class Store {
       const p = this.getPatient(r.patient_id);
       if (!p) continue;
       let menungguAcc = false;
+      let kendalaIsi = vaksin ? 'rm:' + r.id : 'kontrol:' + (r.doctor_id || '');
       if (vaksin) {
         // Diurus oleh baris vaksinasinya di bawah. Yang tetap lewat sini hanya
         // yang tidak punya baris itu, atau yang vaksinasinya masih menunggu
@@ -3220,11 +3221,13 @@ class Store {
         const baris = (this.data.vaccinations || []).filter(v => v.patient_id === p.id
           && String(v.date_given || '').slice(0, 10) === String(r.visit_date || '').slice(0, 10)
           && this.normalizeName(v.vaccine_name) === this.normalizeName(this.namaVaksinRm(r)));
-        menungguAcc = baris.some(v => this.vaxApprovalStatus(v) === 'pending' && !this._dosisSudahLanjut(v));
+        const menunggu = baris.find(v => this.vaxApprovalStatus(v) === 'pending' && !this._dosisSudahLanjut(v));
+        menungguAcc = !!menunggu;
+        if (menunggu) kendalaIsi = this._kendalaDosis(menunggu);
         if (baris.length && !menungguAcc) continue;
       }
       hasil.push({
-        kind: vaksin ? 'vaksin' : 'kontrol', log_kind: 'kontrol', pending: menungguAcc, id: r.id, patient_id: p.id, patient_name: p.full_name || 'Pasien',
+        kind: vaksin ? 'vaksin' : 'kontrol', log_kind: 'kontrol', kendala_isi: kendalaIsi, pending: menungguAcc, id: r.id, patient_id: p.id, patient_name: p.full_name || 'Pasien',
         phone: p.phone || '', family_phone: p.family_phone || '', family_relation: p.family_relation || '',
         due: tgl, days: this._selisihHari(tgl),
         doctor_id: r.doctor_id, doctor_name: (this.getDoctor(r.doctor_id) || {}).full_name || '',
@@ -3253,7 +3256,7 @@ class Store {
       // tidak punya baris apa pun, jadi tidak pernah diingatkan — justru anak
       // yang paling perlu dikejar adalah yang paling tidak terlihat.
       const ditanganiIdai = new Set();
-      for (const p of (this.data.patients || [])) {
+      for (const p of (CONFIG.VAKSIN_ANAK_AKTIF ? this.data.patients || [] : [])) {
         if (!this.isAnak(p, hariIni)) continue;
         const plan = this.childVaxPlan(p.id, { today: hariIni });
         if (plan.error) continue;
@@ -3286,7 +3289,7 @@ class Store {
           // sudah disepakati dengan orang tuanya di jalur next_dose_date.
           ditanganiIdai.add(p.id + '::' + it.key);
           hasil.push({
-            kind: 'vaksin', id: 'plan:' + p.id + ':' + it.key,
+            kind: 'vaksin', kendala_isi: 'plan:' + it.key, id: 'plan:' + p.id + ':' + it.key,
             patient_id: p.id, patient_name: p.full_name || 'Pasien',
             phone: p.phone || '', family_phone: p.family_phone || '', family_relation: p.family_relation || '',
             due: tgl, days: this._selisihHari(tgl),
@@ -3320,7 +3323,7 @@ class Store {
           ? 'Booster berikutnya'
           : 'Dosis ke-' + ((Number(v.dose_number) || 1) + 1) + (v.total_doses ? ' dari ' + v.total_doses : '');
         hasil.push({
-          kind: 'vaksin', id: v.id, patient_id: p.id, patient_name: p.full_name || 'Pasien',
+          kind: 'vaksin', kendala_isi: this._kendalaDosis(v), id: v.id, patient_id: p.id, patient_name: p.full_name || 'Pasien',
           phone: p.phone || '', family_phone: p.family_phone || '', family_relation: p.family_relation || '',
           due: tgl, days: this._selisihHari(tgl),
           doctor_id: v.administered_by, doctor_name: (this.getDoctor(v.administered_by) || {}).full_name || '',
@@ -3333,7 +3336,91 @@ class Store {
 
     // Yang paling lama terlewat didahulukan; yang belum jatuh tempo di
     // belakang. Urutan inilah daftar kerjanya.
-    return hasil.sort((a, b) => String(a.due).localeCompare(String(b.due)));
+    return this._tandaiHp(hasil.sort((a, b) => String(a.due).localeCompare(String(b.due))));
+  }
+
+  // =========================================================================
+  // PASIEN YANG TIDAK BISA DIHUBUNGI KARENA TIDAK ADA NO. HP
+  //
+  // Lebih dari separuh pasien belum punya nomor HP. Kalau nomornya memang tidak
+  // didapat, petugas menandai jadwalnya 'tidak ter-follow up', supaya daftar
+  // kerja hanya berisi yang masih bisa dikerjakan. Tandanya:
+  //  - per JADWAL, bukan per pasien: jadwal berikutnya ditanyakan lagi;
+  //  - gugur sendiri begitu pasien atau keluarganya punya nomor.
+  //
+  // Disimpan di vax_plan_reminders (catatan kerja pengingat per pasien), dengan
+  // series_key berawalan 'tanpa-hp|'. Tabel itu sudah bisa ditulis manager;
+  // medical_records tidak.
+  // =========================================================================
+  // Dosis berikutnya dari sebuah vaksinasi, ditulis sama di kedua layar.
+  _kendalaDosis(v, ke) { return v.id + ':' + (ke || (Number(v.dose_number) || 1) + 1); }
+
+  _hpLayak(nomor) {
+    const n = String(nomor || '').replace(/\D/g, '').length;
+    return n >= 9 && n <= 15;
+  }
+
+  // Melengkapi baris jadwal/pengingat: nomor yang tidak layak dianggap kosong,
+  // dan 'kendala' berisi waktu ditandai (kosong = tidak ditandai).
+  _tandaiHp(daftar) {
+    const tanda = new Map((this.data.vax_plan_reminders || [])
+      .filter(r => String(r.series_key || '').startsWith('tanpa-hp|'))
+      .map(r => [r.patient_id + '|' + r.series_key, r]));
+    return daftar.map(x => {
+      const phone = this._hpLayak(x.phone) ? x.phone : '';
+      const family_phone = this._hpLayak(x.family_phone) ? x.family_phone : '';
+      const kendala_key = 'tanpa-hp|' + x.kendala_isi + '|' + x.due;
+      const r = tanda.get(x.patient_id + '|' + kendala_key);
+      const tanpa_hp = !phone && !family_phone;
+      return { ...x, phone, family_phone, tanpa_hp, kendala_key, kendala: tanpa_hp && r ? (r.created_at || 'ya') : '' };
+    });
+  }
+
+  async tandaiTanpaHp(patientId, kunci) {
+    if (!String(kunci || '').startsWith('tanpa-hp|')) return { error: 'Jadwal tidak dikenali' };
+    if (!this.data.vax_plan_reminders) this.data.vax_plan_reminders = [];
+    if (this._planReminderRow(patientId, kunci)) return { success: true };
+    let row = { id: generateId(), patient_id: patientId, series_key: kunci, wa_reminder_count: 0, created_at: new Date().toISOString() };
+    if (!CONFIG.DEMO_MODE) {
+      const res = await supabase.insert('vax_plan_reminders', { patient_id: patientId, series_key: kunci, wa_reminder_count: 0 });
+      if (res && res.id) row = res;
+      // Petugas lain lebih dulu menandainya: hasilnya sama.
+      else if (/duplicate|unique/i.test(String((res || {}).error || ''))) await this.loadVaxPlanReminders();
+      else return { error: (res && res.error) || 'Ditolak server' };
+    }
+    if (!this._planReminderRow(patientId, kunci)) this.data.vax_plan_reminders.push(row);
+    this._save();
+    return { success: true };
+  }
+
+  async batalTanpaHp(patientId, kunci) {
+    const row = this._planReminderRow(patientId, kunci);
+    if (!row) return { success: true };
+    if (!CONFIG.DEMO_MODE) {
+      await supabase.delete('vax_plan_reminders', row.id);
+      // delete() tidak melaporkan kegagalan, jadi hasilnya diperiksa.
+      const cek = await supabase.selectStrict('vax_plan_reminders', { id: row.id });
+      if (cek.error || cek.rows.length) return { error: cek.error || 'Ditolak server' };
+    }
+    this.data.vax_plan_reminders = this.data.vax_plan_reminders.filter(x => x !== row);
+    this._save();
+    return { success: true };
+  }
+
+  // Jawaban server ditunggu: nomor yang tampak tersimpan padahal tidak akan
+  // membuat pasiennya dianggap sudah bisa dihubungi.
+  async simpanHpPasien(patientId, nomor) {
+    const p = this.data.patients.find(x => x.id === patientId);
+    if (!p) return { error: 'Pasien tidak ditemukan' };
+    const phone = String(nomor || '').trim();
+    if (!this._hpLayak(phone)) return { error: 'Nomor HP harus 9 sampai 15 angka.' };
+    if (!CONFIG.DEMO_MODE) {
+      const res = await supabase.update('patients', patientId, { phone });
+      if (!res || res.error || !res.id) return { error: (res && res.error) || 'Ditolak server' };
+    }
+    p.phone = phone;
+    this._save();
+    return { success: true };
   }
 
   // =========================================================================
@@ -3370,7 +3457,7 @@ class Store {
       rows.forEach(r => byId.set(r.id, { ...(byId.get(r.id) || {}), ...r }));
       this.data[tabel] = [...byId.values()];
     };
-    await Promise.all([ambil('vaccinations', 'next_dose_date'), ambil('medical_records', 'follow_up_date')]);
+    await Promise.all([ambil('vaccinations', 'next_dose_date'), ambil('medical_records', 'follow_up_date'), this.loadVaxPlanReminders()]);
     this._save();
   }
 
@@ -3486,7 +3573,7 @@ class Store {
         const due = geser || asli;
         if (!dalam(due)) continue;
         vaksin.push(baris(p, v.administered_by, due, {
-          key: v.id + ':' + n, kind: 'vaksin', log_kind: 'vaksin', log_id: v.id,
+          key: v.id + ':' + n, kendala_isi: this._kendalaDosis(v, n), kind: 'vaksin', log_kind: 'vaksin', log_id: v.id,
           title: v.vaccine_name || 'Vaksinasi',
           detail: booster ? 'Booster berikutnya' : 'Dosis ke-' + n + (total >= n ? ' dari ' + total : ''),
           due_asli: geser ? asli : '', pending: this.vaxApprovalStatus(v) === 'pending',
@@ -3495,7 +3582,7 @@ class Store {
       }
     }
 
-    for (const p of (this.data.patients || [])) {
+    for (const p of (CONFIG.VAKSIN_ANAK_AKTIF ? this.data.patients || [] : [])) {
       if (!perPasien.has(p.id) || !this.isAnak(p, dari)) continue;
       const plan = this.childVaxPlan(p.id, { today: dari });
       if (plan.error) continue;
@@ -3507,7 +3594,7 @@ class Store {
         const dokterId = (this._dosisSeri(p.id, it.key).slice(-1)[0] || {}).administered_by || '';
         if (o.doctorId && dokterId !== o.doctorId) continue;
         vaksin.push(baris(p, dokterId, due, {
-          key: 'plan:' + p.id + ':' + it.key, kind: 'vaksin', log_kind: 'vaksin', log_id: 'plan:' + p.id + ':' + it.key,
+          key: 'plan:' + p.id + ':' + it.key, kendala_isi: 'plan:' + it.key, kind: 'vaksin', log_kind: 'vaksin', log_id: 'plan:' + p.id + ':' + it.key,
           title: it.nama, detail: it.berikut.label, sumber: 'idai',
           sent_count: this._planReminderCount(p.id, it.key).sent_count,
         }));
@@ -3527,7 +3614,7 @@ class Store {
         const ada = (this.data.vaccinations || []).some(v => v.patient_id === p.id && tgl10(v.date_given) === tgl10(r.visit_date));
         if (ada || !dalam(asli)) continue;
         vaksin.push(baris(p, r.doctor_id, asli, {
-          key: 'rm:' + r.id, kind: 'vaksin', log_kind: 'kontrol', log_id: r.id,
+          key: 'rm:' + r.id, kendala_isi: 'rm:' + r.id, kind: 'vaksin', log_kind: 'kontrol', log_id: r.id,
           title: this.namaVaksinRm(r) || 'Vaksinasi', detail: catatan || 'Dosis berikutnya',
           sent_count: Number(r.wa_reminder_count) || 0,
         }));
@@ -3546,23 +3633,27 @@ class Store {
         continue;
       }
       kontrol.set(k, baris(p, r.doctor_id, due, {
-        key: r.id, kind: 'kontrol', log_kind: 'kontrol', log_id: r.id,
+        key: r.id, kendala_isi: 'kontrol:' + (r.doctor_id || ''), kind: 'kontrol', log_kind: 'kontrol', log_id: r.id,
         title: 'Follow up', detail, visit_date: tgl10(r.visit_date),
         due_asli: geser ? asli : '', sent_count: Number(r.wa_reminder_count) || 0,
       }));
     }
 
     const urut = (a, b) => a.due.localeCompare(b.due) || a.patient_name.localeCompare(b.patient_name);
-    return { dari, sampai, vaksin: vaksin.sort(urut), kontrol: [...kontrol.values()].sort(urut) };
+    return { dari, sampai, vaksin: this._tandaiHp(vaksin.sort(urut)), kontrol: this._tandaiHp([...kontrol.values()].sort(urut)) };
   }
 
   // `daftar` boleh dioper oleh pemanggil yang baru saja memanggil dueReminders
   // dengan opts yang sama — halaman pengingat melakukannya. Tanpa itu seluruh
   // jadwal setiap anak dihitung dua kali untuk satu layar.
   dueReminderCounts(opts, daftar) {
-    const d = Array.isArray(daftar) ? daftar : this.dueReminders(opts);
+    const semua = Array.isArray(daftar) ? daftar : this.dueReminders(opts);
+    // Yang ditandai tidak ada No. HP dihitung sendiri: tidak ada lagi yang bisa
+    // dikerjakan petugas untuk jadwal itu.
+    const d = semua.filter(x => !x.kendala);
     const hariIni = todayLocal();
     return {
+      kendala: semua.length - d.length,
       total: d.length,
       lewat: d.filter(x => x.due < hariIni).length,
       hariIni: d.filter(x => x.due === hariIni).length,

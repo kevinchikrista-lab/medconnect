@@ -4138,7 +4138,7 @@ function doctorSidebar(active) {
     { id: 'prescriptions', label: 'E-Resep', icon: 'prescriptions', href: '#/doctor/prescriptions' },
     { id: 'skd-approval', label: 'Menunggu ACC', icon: 'assignment_turned_in', href: '#/doctor/skd-approval', badge: accMenunggu },
     { id: 'rm-debt', label: 'Kewajiban RM', icon: 'assignment_late', href: '#/doctor/rm-debt', badge: rmHutang },
-    { id: 'vaksin', label: 'Vaksin Anak', icon: 'vaccines', href: '#/doctor/vaksin' },
+    ...(CONFIG.VAKSIN_ANAK_AKTIF ? [{ id: 'vaksin', label: 'Vaksin Anak', icon: 'vaccines', href: '#/doctor/vaksin' }] : []),
     { id: 'crm', label: 'CRM Prospek', icon: 'contacts', href: '#/doctor/crm' },
     { id: 'chat', label: 'Pesan', icon: 'forum', href: '#/doctor/chat', badge: unreadChat },
     { id: 'homecare', label: 'BMHP & Jasa', icon: 'home_health', href: '#/doctor/homecare/history' },
