@@ -37,17 +37,7 @@ INSERT INTO storage.buckets (id, name, public)
 VALUES ('lab-files', 'lab-files', false)
 ON CONFLICT (id) DO NOTHING;
 
--- Izinkan user terautentikasi meng-upload & membaca berkas di bucket ini.
-DROP POLICY IF EXISTS "lab-files read" ON storage.objects;
-CREATE POLICY "lab-files read" ON storage.objects
-  FOR SELECT USING (bucket_id = 'lab-files' AND auth.role() = 'authenticated');
-
-DROP POLICY IF EXISTS "lab-files insert" ON storage.objects;
-CREATE POLICY "lab-files insert" ON storage.objects
-  FOR INSERT WITH CHECK (bucket_id = 'lab-files' AND auth.role() = 'authenticated');
-
-DROP POLICY IF EXISTS "lab-files delete" ON storage.objects;
-CREATE POLICY "lab-files delete" ON storage.objects
-  FOR DELETE USING (bucket_id = 'lab-files' AND auth.role() = 'authenticated');
+-- Siapa yang boleh membaca dan mengunggah berkasnya diatur di
+-- supabase-apotek-batas.sql dan supabase-dokter-batas.sql.
 
 SELECT 'lab_results table + lab-files bucket created successfully' as status;
