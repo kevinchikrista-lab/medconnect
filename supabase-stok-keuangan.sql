@@ -540,6 +540,7 @@ CREATE TRIGGER trg_pos_sale_voided AFTER UPDATE OF status ON public.pos_sales
 
 -- Vaksin yang sudah disuntikkan tetapi belum ada tagihannya. Lewat fungsi karena
 -- kasir memang tidak boleh membaca tabel vaksinasi.
+-- Versi terbarunya ada di supabase-alur-kunjungan.sql.
 CREATE OR REPLACE FUNCTION public.pos_unbilled_vaccinations(p_from date)
 RETURNS TABLE (vaccination_id uuid, patient_id uuid, patient_name text, phone text, vaccine text, dose int, date_given date, doctor_id uuid)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $fn$

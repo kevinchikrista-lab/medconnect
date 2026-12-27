@@ -14,7 +14,7 @@ global.alert=()=>{}; global.confirm=()=>true;
 
 const { CONFIG } = await import('../../js/config.js');
 CONFIG.DEMO_MODE = true;
-const { store } = await import('../../js/store.js');
+const { store, statusKunjungan } = await import('../../js/store.js');
 window.__store = store;
 
 let fails = 0;
@@ -102,10 +102,10 @@ const appSrc = readFileSync('../../js/app.js', 'utf8');
 const doctorSrc = readFileSync('../../js/pages/doctor.js', 'utf8');
 
 ok('adminKunjunganHariIni() ada', () => /export function adminKunjunganHariIni\(\)/.test(adminSrc));
-ok('tombol Tandai Kedatangan ada', () => adminSrc.includes('+ Tandai Kedatangan'));
+ok('tombol Pasien Datang ada, dan bisa mendaftarkan pasien baru', () => adminSrc.includes('+ Pasien Datang') && adminSrc.includes('data-pasien-baru'));
 ok('pilihan Umum & BPJS ada di modalnya', () => /payment_type=.umum./.test(adminSrc) && /payment_type=.bpjs./.test(adminSrc));
-ok('daftar menampilkan badge BPJS/UMUM & status Menunggu dokter / Sudah ditangani',
-   () => adminSrc.includes("'BPJS' : 'UMUM'") && adminSrc.includes('Sudah ditangani') && adminSrc.includes('Menunggu dokter'));
+ok('daftar menampilkan badge BPJS/UMUM & status kunjungan',
+   () => adminSrc.includes("'BPJS' : 'UMUM'") && adminSrc.includes('statusKunjungan(c).label') && statusKunjungan({ status: 'menunggu' }).label === 'Menunggu dokter');
 ok('menu sidebar "Kunjungan Hari Ini" ada, menuju #/admin/kunjungan',
    () => /id: 'kunjungan', label: 'Kunjungan Hari Ini'.*href: '#\/admin\/kunjungan'/.test(adminSrc));
 ok('rute /admin/kunjungan terdaftar ke adminKunjunganHariIni', () => /router\.add\('\/admin\/kunjungan', \(\) => render\(adminKunjunganHariIni\)\)/.test(appSrc));
@@ -238,6 +238,15 @@ ok('jadwal: scheduled = terjadwal, waiting = menunggu, sudah ada rekam medis = s
   st([], [{ patient_id: 'x', time_slot: '09:00', status: 'scheduled' }]) === 'terjadwal'
   && st([], [{ patient_id: 'x', time_slot: '09:00', status: 'waiting' }]) === 'menunggu'
   && st([], [{ patient_id: 'x', time_slot: '09:00', status: 'scheduled' }], [{ patient_id: 'x', created_at: pagi }]) === 'selesai');
+const alur = (c, r, t) => statusKunjungan(mergeKunjunganHariIni(c, [], r, [], t)[0]).label;
+const datang = { patient_id: 'x', created_at: pagi }, rm = { patient_id: 'x', id: 'r1', created_at: siang };
+ok('alur: menunggu dokter, sedang diperiksa, menunggu pembayaran, lunas', () =>
+  alur([datang], [], []) === 'Menunggu dokter' && alur([{ ...datang, started_at: pagi }], [], []) === 'Sedang diperiksa'
+  && alur([datang], [rm], []) === 'Selesai diperiksa' && alur([datang], [rm], [{ patient_id: 'x', status: 'menunggu' }]) === 'Menunggu pembayaran'
+  && alur([datang], [rm], [{ patient_id: 'x', status: 'lunas' }]) === 'Lunas' && alur([datang], [rm], [{ patient_id: 'x', status: 'batal' }]) === 'Selesai diperiksa');
+ok('masih ada satu tagihan belum dibayar = menunggu pembayaran; datang lagi = menunggu dokter', () =>
+  alur([], [rm], [{ patient_id: 'x', status: 'menunggu', created_at: pagi }, { patient_id: 'x', status: 'lunas', created_at: siang }]) === 'Menunggu pembayaran'
+  && alur([{ patient_id: 'x', created_at: '2026-09-08T06:00:00Z' }], [rm], [{ patient_id: 'x', status: 'lunas' }]) === 'Menunggu dokter');
 ok('jadwal yang dibatalkan tidak tampil', () => mergeKunjunganHariIni([], [{ patient_id: 'x', status: 'cancelled' }], []).length === 0);
 ok('datang lagi SESUDAH diperiksa = menunggu; didaftarkan sebelum diperiksa = selesai', () =>
   st([{ patient_id: 'x', created_at: siang }], [], [{ patient_id: 'x', created_at: pagi }]) === 'menunggu'
@@ -247,6 +256,13 @@ ok('yang selesai tampil di bawah yang masih menunggu', () =>
 ok('dashboard dokter menaut ke Kunjungan Hari Ini', () => /Kunjungan Pasien Hari Ini<\/h3><a href="#\/doctor\/kunjungan"/.test(doctorSrc));
 ok('badge time_slot/nomor antrean ditampilkan berdampingan dengan badge BPJS/UMUM, bukan saling menggantikan',
    () => /x-show="c\.time_slot".*queue_number \|\| c\.time_slot/.test(doctorSrc.replace(/\n/g, ' ')));
+
+console.log('\n=== (7) OBAT E-RESEP KE DAFTAR HARGA ===');
+const { cocokkanResep, diKlinik } = await import('../../js/tagihan-kunjungan.js');
+const kat = [{ id: 'a', kind: 'obat', name: 'Paracetamol 500 mg tablet' }, { id: 'b', kind: 'obat', name: 'Paracetamol Syrup 60 ml' }, { id: 'c', kind: 'obat', name: 'Amlodipine 5 mg' }, { id: 'd', kind: 'obat', name: 'Amlodipine 10 mg' }];
+const hasil = cocokkanResep([{ drug_name: 'paracetamol', dosage: '500mg', quantity: '10' }, { drug_name: 'Amlodipine', quantity: '30' }, { drug_name: 'Paracetamol', dosage: '500 mg', quantity: '' }, { drug_name: 'Batuk', is_compound: true, quantity: '10' }], kat);
+ok('hanya yang cocok dengan tepat satu barang dan punya jumlah yang ikut', () => hasil.ada.length === 1 && hasil.ada[0].item_id === 'a' && hasil.ada[0].qty === 10 && hasil.tidak.length === 3);
+ok('tagihan hanya untuk klinik, bukan apotek lain', () => diKlinik('Klinik Pratama Kasih Anugerah Prima') && !diKlinik('Apotek Seraya') && !diKlinik(''));
 
 console.log('\n' + (fails ? `❌ ${fails} gagal` : '✅ semua lolos'));
 process.exit(fails ? 1 : 0);

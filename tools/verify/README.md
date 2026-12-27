@@ -49,3 +49,5 @@ Semuanya di dalam satu transaksi yang dibatalkan di akhir.
 `apoteker.sql` diuji dengan cara yang sama seperti `stok-keuangan.sql`, di database uji yang juga sudah menjalankan `supabase-apotek-tanpa-pos.sql` dan `supabase-apoteker.sql`.
 
 `rm-hapus.sql` membuat tabel dasarnya sendiri; cukup siapkan peran `anon`/`authenticated` dan `auth.uid()` di database kosong.
+
+`alur-kunjungan.sql` diuji di database yang sama dengan `stok-keuangan.sql`, sesudah `supabase-alur-kunjungan.sql`.

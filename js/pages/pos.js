@@ -193,7 +193,7 @@ window.posApp = function () {
     role, isManager: role === 'manager' || role === 'owner', isOwner: role === 'owner',
     myName: prof.full_name || prof.name || (user && user.full_name) || (user && user.email) || '',
     home: homeFor(user),
-    tab: 'kasir',
+    tab: 'kasir', dayToday: todayStr(),
     kinds: POS_KINDS, methods: POS_METHODS, methodLabel: METHOD_LABEL, expenseAccounts: POS_EXPENSE_ACCOUNTS,
     receiptWidth: localStorage.getItem('pos_receipt_width') || '80',
     toast: '', toastErr: false,
@@ -208,6 +208,8 @@ window.posApp = function () {
     patientQ: '', patient: null, patientOpen: false, customerName: '', customerPhone: '', doctorId: '',
     payments: [newPayment('tunai')],
     paying: false, payErr: '', lastSale: null,
+    // Pasien yang selesai diperiksa: tagihannya diisi dokter.
+    antre: [], antreErr: '', kunjungan: null,
     manualOpen: false, manual: { name: '', kind: 'tindakan', price: 0, qty: 1 },
 
     // transaksi
@@ -238,7 +240,8 @@ window.posApp = function () {
       this.syncPeople();
       [1500, 4000, 9000].forEach(t => setTimeout(() => this.syncPeople(), t));
       await this.loadItems();
-      this.loadDiscounts(); this.loadVoidQueue();
+      this.loadDiscounts(); this.loadVoidQueue(); this.loadAntre();
+      window.__pagePollInterval = setInterval(() => { if (!document.hidden && this.tab === 'kasir') this.loadAntre(); }, 15000);
       window.addEventListener('keydown', (e) => {
         if (this.tab !== 'kasir') return;
         if (e.key === 'F2') { e.preventDefault(); const el = document.getElementById('pos-search'); if (el) el.focus(); }
@@ -282,6 +285,39 @@ window.posApp = function () {
     expiring(i) { return !!i.expiry_date && i.track_stock && Number(i.stock_qty) > 0 && (new Date(i.expiry_date) - new Date(todayStr())) / 864e5 <= 90; },
     needsCare(i) { return i.active !== false && (this.lowStock(i) || this.expiring(i)); },
     lowStock(i) { return i.track_stock && Number(i.stock_qty) <= Number(i.min_stock || 0); },
+
+    // ---- menunggu pembayaran ----
+    async loadAntre() {
+      const r = await rpc('kunjungan_kasir', {});
+      this.antreErr = r.error ? 'Daftar pasien gagal dimuat: ' + r.error : '';
+      if (!r.error) this.antre = Array.isArray(r.data) ? r.data : [];
+    },
+    antreTotal(k) { return k.items.reduce((a, i) => a + Number(i.price || 0) * Number(i.qty), 0); },
+    async ambilKunjungan(k) {
+      if (this.cart.length && !confirm('Keranjang yang sedang diisi akan diganti dengan tagihan ' + k.full_name + '. Lanjutkan?')) return;
+      this.resetSale();
+      if (k.items.some(i => !this.items.find(x => x.id === i.item_id))) await this.loadItems();
+      this.kunjungan = k;
+      this.patient = { id: k.patient_id, full_name: k.full_name, rm_number: k.rm_number, phone: k.phone };
+      this.customerName = k.full_name; this.customerPhone = k.phone || ''; this.doctorId = k.doctor_id || '';
+      const hilang = [];
+      k.items.forEach(i => {
+        const b = i.active && this.items.find(x => x.id === i.item_id);
+        if (!b) { hilang.push(i.name || 'item'); return; }
+        this.add(b, i.with_service);
+        this.cart[this.cart.length - 1].qty = Number(i.qty);
+      });
+      if (k.payment_type === 'bpjs') this.payments = [newPayment('bpjs')];
+      if (hilang.length) this.payErr = 'Tidak dijual lagi, jadi tidak ikut: ' + hilang.join(', ');
+    },
+    async tutupKunjungan(k) {
+      const alasan = prompt('Tutup tagihan ' + k.full_name + ' tanpa pembayaran. Alasannya?');
+      if (!alasan || !alasan.trim()) return;
+      const r = await rpc('kunjungan_tagihan_tutup', { p_id: k.id, p_reason: alasan });
+      if (r.error) { this.flash(r.error, true); return; }
+      if (this.kunjungan && this.kunjungan.id === k.id) this.resetSale();
+      this.loadAntre();
+    },
 
     // ---- keranjang ----
     add(item, withService) {
@@ -345,8 +381,11 @@ window.posApp = function () {
       return (store.data.patients || []).filter(p => String(p.full_name || '').toLowerCase().includes(q) ||
         String(p.phone || '').includes(q) || String(p.rm_number || '').toLowerCase().includes(q)).slice(0, 8);
     },
-    pickPatient(p) { this.patient = p; this.customerName = p.full_name; this.customerPhone = p.phone || ''; this.patientQ = ''; this.patientOpen = false; },
-    clearPatient() { this.patient = null; this.customerName = ''; this.customerPhone = ''; },
+    pickPatient(p) {
+      const k = this.antre.find(x => x.patient_id === p.id);
+      if (k) { this.patientQ = ''; this.patientOpen = false; this.ambilKunjungan(k); return; }
+      this.patient = p; this.customerName = p.full_name; this.customerPhone = p.phone || ''; this.patientQ = ''; this.patientOpen = false; },
+    clearPatient() { this.patient = null; this.kunjungan = null; this.customerName = ''; this.customerPhone = ''; },
     // Data dokter dimuat aplikasi di latar saat halaman dibuka, dan store
     // tidak reaktif bagi Alpine -- jadi salinannya disegarkan beberapa kali.
     doctorList: [],
@@ -375,9 +414,11 @@ window.posApp = function () {
           : { name: l.name, kind: l.kind, qty: Number(l.qty), price: Number(l.price), discount: this.discOf(l) }),
         payments: this.payments.filter(x => Number(x.amount) > 0).map(x => ({ method: x.method, amount: Number(x.amount), reference: x.reference, insurer: x.insurer })),
       };
-      const r = await rpc('pos_checkout', { p: payload });
+      const k = this.kunjungan;
+      const r = k ? await rpc('kunjungan_bayar', { p_id: k.id, p_checkin: k.checkin_id, p: payload }) : await rpc('pos_checkout', { p: payload });
       this.paying = false;
-      if (r.error) { this.payErr = r.error; return; }
+      if (r.error) { this.payErr = r.error; this.loadAntre(); return; }
+      this.loadAntre();
       this.lastSale = await this.fetchSale(r.data.id) || { id: r.data.id, sale_no: r.data.sale_no, total: r.data.total, change_amount: r.data.change };
       this.loadItems();
       this.txList = [];
@@ -686,7 +727,25 @@ function tabsHtml() {
 
 function kasirHtml() {
   return `
-  <div x-show="tab==='kasir'" class="grid lg:grid-cols-[1fr_440px] gap-4 items-start">
+  <div x-show="tab==='kasir' && (antre.length || antreErr)" x-cloak data-antre class="${card} p-4 mb-4">
+    <h2 class="text-sm font-bold text-ink">Menunggu pembayaran <span x-text="'(' + antre.filter(k => k.id).length + ')'"></span></h2>
+    <p class="text-xs text-muted">Pilih nama pasien. Tagihan dari dokter langsung masuk ke keranjang.</p>
+    <p x-show="antreErr" class="mt-2 text-sm text-red-700" x-text="antreErr"></p>
+    <div class="mt-3 grid sm:grid-cols-2 xl:grid-cols-4 gap-2 max-h-[30vh] overflow-y-auto">
+      <template x-for="k in antre" :key="k.id || k.checkin_id">
+        <div class="rounded-xl border p-3" :class="kunjungan && (kunjungan.id || kunjungan.checkin_id) === (k.id || k.checkin_id) ? 'border-brand bg-tint' : 'border-slate-200'">
+          <button type="button" data-ambil @click="ambilKunjungan(k)" class="w-full text-left">
+            <span class="flex items-start justify-between gap-2"><span class="text-sm font-bold text-ink break-words" x-text="k.full_name"></span><span class="shrink-0 text-[11px] font-bold px-2 py-0.5 rounded-full" :class="k.payment_type === 'bpjs' ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-700'" x-text="k.payment_type === 'bpjs' ? 'BPJS' : 'UMUM'"></span></span>
+            <span class="block text-xs text-muted" x-text="[k.rm_number ? 'RM ' + k.rm_number : '', k.doctor_name, k.visit_date !== dayToday ? k.visit_date : ''].filter(Boolean).join(' · ')"></span>
+            <span class="block mt-1 text-xs text-slate-700 break-words" x-text="k.items.map(i => i.name + (Number(i.qty) > 1 ? ' x' + Number(i.qty) : '')).join(', ') || 'Dokter tidak mengisi tagihan. Tanyakan dokter bila ada biaya.'"></span>
+            <span x-show="k.items.length" class="block mt-1 text-sm font-bold text-brand-dark" x-text="rp(antreTotal(k))"></span>
+          </button>
+          <button type="button" x-show="isManager && k.id" @click="tutupKunjungan(k)" class="mt-1 text-xs font-semibold text-muted underline">Tutup tanpa bayar</button>
+        </div>
+      </template>
+    </div>
+  </div>
+  <div x-show="tab==='kasir'" class="grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[1fr_440px] gap-4 items-start">
     <!-- Kiri: cari & pilih -->
     <div class="${card} p-4">
       <div class="flex gap-2">
@@ -747,7 +806,7 @@ function kasirHtml() {
         <input type="text" x-model="customerName" placeholder="Nama pembeli (umum)" class="${inp}">
         <input type="tel" x-model="customerPhone" placeholder="No. WA (untuk struk)" class="${inp}">
       </div>
-      <select x-model="doctorId" @focus="syncPeople()" class="${inp} mt-2"><option value="">Dokter (opsional)</option><template x-for="d in doctorList" :key="d.id"><option :value="d.id" x-text="d.full_name"></option></template></select>
+      <select x-model="doctorId" :disabled="!!kunjungan" @focus="syncPeople()" class="${inp} mt-2"><option value="">Dokter (opsional)</option><template x-for="d in doctorList" :key="d.id"><option :value="d.id" x-text="d.full_name"></option></template></select>
 
       <div class="mt-3 border-t border-slate-100 pt-3 space-y-2 max-h-[34vh] overflow-y-auto">
         <p x-show="!cart.length" class="text-center text-sm text-faint py-6">Belum ada item. Klik barang di kiri.</p>
