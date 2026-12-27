@@ -727,14 +727,23 @@ class Store {
     if (d && d.user_id) this.addNotification(d.user_id, 'Surat Menunggu ACC', `Surat Keterangan ${jenis} untuk ${patientName} menunggu persetujuan (ACC) Anda.`, 'system');
   }
 
-  // SKD letters awaiting a given doctor's approval.
+  // Surat yang menunggu ACC dokter ini, dari data lokal. Dipakai angka di menu
+  // DAN isi halamannya, supaya keduanya tidak bisa berbeda. Surat yang tidak
+  // pernah sampai ke server (id masih 'id_') tidak ikut: ACC-nya tidak akan
+  // tersimpan di mana pun.
+  _skdMenunggu(doctorId) {
+    return (this.data.certificates || []).filter(c =>
+      c.cert_type === 'skd' && c.details && c.details.approval
+      && c.details.approval.status === 'pending'
+      && c.details.approval.doctor_id === doctorId
+      && (CONFIG.DEMO_MODE || !String(c.id).startsWith('id_')));
+  }
+
+  // Disegarkan dari server dulu; kalau gagal, memakai yang tersimpan di sini.
   async getPendingSKDForDoctor(doctorId) {
-    let certs = [];
-    if (!CONFIG.DEMO_MODE) {
-      try { certs = await supabase.select('certificates', { eq: { cert_type: 'skd' }, order: 'issued_at.desc' }) || []; } catch (e) { certs = []; }
-    }
-    if (!certs.length) certs = (this.data.certificates || []).filter(c => c.cert_type === 'skd');
-    return certs.filter(c => c.details && c.details.approval && c.details.approval.status === 'pending' && c.details.approval.doctor_id === doctorId);
+    await this.loadSurat();
+    return this._skdMenunggu(doctorId)
+      .sort((a, b) => String(b.issued_at || '').localeCompare(String(a.issued_at || '')));
   }
 
   async approveSKD(certId, kodeDiagnosis = '') {
@@ -1304,6 +1313,7 @@ class Store {
         if (me && (this.canManageNotes(me) || this.canViewSharedNotes(me))) this.loadBusinessNotes(null).catch(() => {});
       } catch (e) {}
       this._save(this.data);
+      this._segarkanAngkaAcc();
       console.log('Data loaded from Supabase:', { profiles: profiles.length, doctors: doctors.length, patients: patients.length });
     } catch (e) { console.warn('Failed to load from Supabase, using local data:', e); }
   }
@@ -3222,6 +3232,7 @@ class Store {
     }
     this.data.certificates = sisa.concat(r.rows);
     this._save();
+    this._segarkanAngkaAcc();
   }
 
   // ---- Hapus kewajiban RM (supabase-rm-hapus.sql) --------------------------
@@ -4068,18 +4079,21 @@ class Store {
   //
   // Sengaja MEMBACA DATA LOKAL, bukan memanggil server: menu digambar
   // serentak dan tidak bisa menunggu jaringan. Data lokal disegarkan
-  // loadFromSupabase, jadi angkanya ikut segar tanpa permintaan tambahan.
+  // loadFromSupabase dan loadSurat, lalu angkanya digambar ulang.
   pendingAccCounts(doctorId) {
     const kosong = { rx: 0, skd: 0, vax: 0, total: 0 };
     if (!doctorId) return kosong;
     const rx = this.getPendingRxForDoctor(doctorId).length;
-    const skd = (this.data.certificates || []).filter(c =>
-      c.cert_type === 'skd' && c.details && c.details.approval
-      && c.details.approval.status === 'pending'
-      && c.details.approval.doctor_id === doctorId).length;
+    const skd = this._skdMenunggu(doctorId).length;
     const vax = (this.data.vaccinations || []).filter(v =>
       this.vaxApprovalStatus(v) === 'pending' && v.approval_doctor_id === doctorId).length;
     return { rx, skd, vax, total: rx + skd + vax };
+  }
+
+  // Menu digambar sekali saat halaman dibuka. Begitu datanya segar, angkanya
+  // harus ikut berubah tanpa menunggu dokter pindah halaman.
+  _segarkanAngkaAcc() {
+    if (typeof window !== 'undefined' && window.__segarkanAngkaAcc) window.__segarkanAngkaAcc();
   }
 
   // Antrean ACC seorang dokter.
