@@ -37,7 +37,7 @@ export const CONFIG = {
   // menu samping, supaya keduanya tidak pernah berbeda. Sub-halaman tertutup,
   // kecuali kalender (tahun/bulan) — lihat store.canOpenAdminPath.
   // Isi rekam medis per pasien (/admin/patients/:id) sengaja tidak termasuk.
-  MANAGER_MENU: ['dashboard', 'tasks', 'patients', 'kunjungan', 'jadwal', 'reminders', 'vaksin',
+  MANAGER_MENU: ['dashboard', 'tasks', 'patients', 'kunjungan', 'rm-debt', 'jadwal', 'reminders', 'vaksin',
     'vaksin-jadwal', 'recap', 'bookings', 'calendar', 'umroh', 'stock', 'notifications'],
 
   // Yang boleh menandai cashback travel SUDAH / BELUM dibayar (#/admin/umroh).

@@ -1,4 +1,6 @@
 import { tandaPasien } from '../tanda-pasien.js';
+import { rmHapusXData, rmHapusTombol, rmHapusStatus, rmUsulanKotak, rmHapusDialog } from '../rm-hapus.js';
+import { tanggalHari } from './doctor.js';
 import { store } from '../store.js';
 import { CONFIG } from '../config.js';
 import { kfaBlok } from '../kfa.js';
@@ -1884,6 +1886,39 @@ export function adminJadwal() {
   </div>`;
 }
 
+// Kewajiban RM seluruh dokter. Admin hanya mengusulkan penghapusan; yang
+// menghapus pemilik klinik (js/rm-hapus.js).
+export function adminRmDebt() {
+  const ambil = () => store.rmDebtsSemua().map(h => ({ ...h, tanggal: tanggalHari(h.date) }));
+  return `
+  <div x-data="{ sideOpen: window.innerWidth > 1024, ${rmHapusXData(ambil)} }" x-init="muatHapus()" class="min-h-screen bg-wash">
+    ${adminSidebar('rm-debt')}
+    ${rmHapusDialog()}
+    <div class="transition-all duration-300" :class="sideOpen ? 'lg:ml-64' : 'ml-0'">
+      ${adminHeader()}
+      <main class="p-4 lg:p-6 max-w-4xl mx-auto">
+        <h2 class="text-xl font-bold text-gray-800 mb-1">Kewajiban Rekam Medis</h2>
+        <p class="text-sm text-gray-500 mb-6">Resep dan surat keterangan sah yang belum punya rekam medis, dari semua dokter.${store._peranSesi() === 'owner' ? '' : ' Anda bisa mengusulkan penghapusan; pemilik klinik yang memutuskan.'}</p>
+        ${rmUsulanKotak()}
+        <p x-show="!hutang.length" class="bg-white rounded-3xl border border-slate-100 p-8 text-center text-sm font-semibold text-green-700">Tidak ada kewajiban yang tertunggak.</p>
+        <div class="space-y-3">
+          <template x-for="h in hutang" :key="h.kind + ':' + h.id">
+            <div class="bg-white border border-slate-100 rounded-3xl p-4 flex items-start justify-between gap-3 flex-wrap">
+              <div class="min-w-[220px] flex-1">
+                <p class="font-semibold text-gray-800" x-text="h.patient_name"></p>
+                <p class="text-[13px] text-gray-800" x-text="h.tanggal"></p>
+                <p class="text-xs text-gray-500 break-words" x-text="h.label + ' · ' + h.dokter"></p>
+                ${rmHapusStatus()}
+              </div>
+              ${rmHapusTombol()}
+            </div>
+          </template>
+        </div>
+      </main>
+    </div>
+  </div>`;
+}
+
 export function adminUmroh() {
   umrohSetup();
   return `
@@ -2856,6 +2891,7 @@ export function adminSidebar(active) {
     ...(store.canManageAccess(user) ? [{ id: 'hakakses', label: 'Hak Akses', icon: 'admin_panel_settings', href: '#/admin/hak-akses' }] : []),
     { id: 'patients', label: 'Rekam Medis Pasien', icon: 'clinical_notes', href: '#/admin/patients' },
     { id: 'kunjungan', label: 'Kunjungan Hari Ini', icon: 'how_to_reg', href: '#/admin/kunjungan' },
+    { id: 'rm-debt', label: 'Kewajiban RM', icon: 'assignment_late', href: '#/admin/rm-debt' },
     { id: 'jadwal', label: 'Jadwal 1 Bulan', icon: 'event_upcoming', href: '#/admin/jadwal' },
     { id: 'reminders', label: 'Pengingat Kontrol', icon: 'notifications_active', href: '#/admin/reminders' },
     ...(CONFIG.VAKSIN_ANAK_AKTIF ? [
