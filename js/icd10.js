@@ -635,6 +635,10 @@ const TAMBAHAN = [
 
   // ---- Z: faktor yang memengaruhi status kesehatan ------------------------
   { code: 'Z00.1', name: 'Routine child health examination', name_id: 'Pemeriksaan Kesehatan Anak Rutin' },
+  { code: 'Z02.0', name: 'Examination for admission to educational institution', name_id: 'Pemeriksaan Kesehatan untuk Masuk Sekolah/Kuliah' },
+  { code: 'Z02.1', name: 'Pre-employment examination', name_id: 'Pemeriksaan Kesehatan untuk Melamar Kerja' },
+  { code: 'Z02.4', name: 'Examination for driving licence', name_id: 'Pemeriksaan Kesehatan untuk SIM' },
+  { code: 'Z02.5', name: 'Examination for participation in sport', name_id: 'Pemeriksaan Kesehatan untuk Olahraga/Pertandingan' },
   { code: 'Z02.7', name: 'Issue of medical certificate', name_id: 'Penerbitan Surat Keterangan Sehat/Sakit' },
   { code: 'Z03.9', name: 'Observation for suspected disease or condition, unspecified', name_id: 'Observasi Dugaan Penyakit' },
   { code: 'Z13.9', name: 'Special screening examination, unspecified', name_id: 'Skrining Kesehatan' },
@@ -689,3 +693,18 @@ export function kodeVaksin(nama) {
   const cocok = POLA_VAKSIN.find(([pola]) => pola.test(String(nama || '')));
   return cocok ? cocok[1] : '';
 }
+
+// Diagnosis surat keterangan sehat: orangnya tidak sakit, jadi yang dicatat
+// adalah alasan pemeriksaannya (Z00/Z02), dipilih dari keperluan suratnya.
+// Yang tidak dikenali menjadi Z00.0; dokter bisa menggantinya sebelum ACC.
+const POLA_SEHAT = [
+  [/\bsim\b|mengemudi/i, 'Z02.4'],
+  [/tanding|lomba|turnamen|kejuaraan|olah ?raga|atlet|por?prov|karate|silat|\bmma\b/i, 'Z02.5'],
+  [/sekolah|kuliah|kampus|universitas|mahasiswa|beasiswa|pendidikan/i, 'Z02.0'],
+  [/kerja|karyawan|pegawai|\bcpns\b/i, 'Z02.1'],
+];
+export function kodeSuratSehat(keperluan) {
+  const cocok = POLA_SEHAT.find(([pola]) => pola.test(String(keperluan || '')));
+  return cocok ? cocok[1] : 'Z00.0';
+}
+export const DIAGNOSIS_SEHAT = ['Z02.1', 'Z02.0', 'Z02.4', 'Z02.5', 'Z00.0', 'Z02.7'].map(k => ICD10.find(d => d.code === k));
