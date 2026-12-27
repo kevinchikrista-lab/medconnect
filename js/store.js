@@ -177,7 +177,7 @@ export function mergeKunjunganHariIni(checkins, appts, records, resepTanpaRm, ta
   // Pasien yang datang lagi dan belum diperiksa tidak memakai tagihan tadi.
   (tagihan || []).filter(t => t.status !== 'batal').sort((a, b) => (a.status === 'menunggu' ? 1 : 0) - (b.status === 'menunggu' ? 1 : 0) || lama(a, b)).forEach(t => {
     const k = map.get(t.patient_id);
-    if (k && (k.status === 'selesai' || k.status === 'resep')) { k.tagihan = t; k.bayar = t.status; }
+    if (k && (k.status === 'selesai' || k.status === 'resep')) { k.tagihan = t; k.bayar = t.status === 'menunggu' && t.bill_id ? 'sebagian' : t.status; }
   });
   // Yang belum diperiksa di atas (berjadwal dulu sesuai jamnya, lalu sesuai
   // urutan datang), lalu yang tinggal rekam medisnya; yang selesai di bawah,
@@ -191,12 +191,39 @@ export function mergeKunjunganHariIni(checkins, appts, records, resepTanpaRm, ta
 
 // Satu nama dan warna status untuk layar admin, dokter, dan dashboard.
 export function statusKunjungan(k) {
+  if (k.bayar === 'sebagian') return { label: 'Dibayar sebagian', kelas: 'bg-orange-50 text-orange-800' };
   if (k.bayar === 'menunggu') return { label: 'Menunggu pembayaran', kelas: 'bg-orange-50 text-orange-800' };
   if (k.status === 'resep') return { label: 'RM menyusul', kelas: 'bg-purple-50 text-purple-700' };
   if (k.bayar === 'lunas') return { label: 'Lunas', kelas: 'bg-green-100 text-green-800' };
   if (k.status === 'selesai') return { label: 'Selesai diperiksa', kelas: 'bg-green-50 text-green-700' };
   if (k.status === 'menunggu') return k.mulai ? { label: 'Sedang diperiksa', kelas: 'bg-teal-50 text-teal-800' } : { label: 'Menunggu dokter', kelas: 'bg-amber-50 text-amber-800' };
   return { label: 'Terjadwal', kelas: 'bg-blue-50 text-blue-700' };
+}
+
+// TTV diketik bebas di meja depan ("37,8", "70,5 kg", "88x/mnt"), sedangkan
+// kolom dokter hanya menerima angka bertitik. Yang bukan angka tunggal
+// dibiarkan seperti yang diketik.
+export function angkaTtv(v) {
+  const t = String(v == null ? '' : v).trim();
+  const m = t.match(/^(\d+(?:[.,]\d+)?)\s*(?:°?\s*c|kg|cm|bpm|x\s*(?:\/\s*)?(?:mnt|menit|m)?)?\.?$/i);
+  return m ? m[1].replace(',', '.') : t;
+}
+
+// TTV yang sebaiknya didahulukan: tensi 180/120 ke atas atau suhu 39 ke atas.
+export function ttvPerluCepat(k) {
+  const [sis, dia] = (String((k && k.td) || '').match(/\d+/g) || []).map(Number);
+  const suhu = Number(angkaTtv(k && k.suhu));
+  return [sis >= 180 || dia >= 120 ? 'Tensi sangat tinggi' : '', suhu >= 39 && suhu < 45 ? 'Demam tinggi' : ''].filter(Boolean).join(' · ');
+}
+
+// Sudah berapa menit pasien menunggu sejak didaftarkan; 0 bila tidak menunggu.
+export function menitMenunggu(k, kini = Date.now()) {
+  if (!k || k.status !== 'menunggu' || k.mulai || !k.checkin) return 0;
+  return Math.max(0, Math.floor((kini - Date.parse(k.checkin.created_at)) / 60000)) || 0;
+}
+export function lamaMenunggu(k, kini) {
+  const m = menitMenunggu(k, kini);
+  return !m ? '' : 'Menunggu ' + (m < 60 ? m + ' menit' : Math.floor(m / 60) + ' jam' + (m % 60 ? ' ' + (m % 60) + ' menit' : ''));
 }
 
 // ---- Pola jadwal vaksin berseri (semi otomatis) ---------------------------
@@ -932,10 +959,10 @@ class Store {
       if (a) { a.patient_response = response; a.patient_response_at = new Date().toISOString(); a.proposed_date = date || null; a.proposed_time = time || ''; a.response_note = note || ''; this._save(); }
       return { success: true };
     }
-    try {
-      await supabase.rpc('submit_appointment_response', { p_id: id, p_response: response, p_date: date || null, p_time: time || null, p_note: note || null });
-      return { success: true };
-    } catch (e) { return { error: e.message || 'Gagal menyimpan respons' }; }
+    const r = await supabase.rpc('submit_appointment_response', { p_id: id, p_response: response, p_date: date || null, p_time: time || null, p_note: note || null });
+    if (r === 'ok') return { success: true };
+    if (r && r.code === 'P0001') return { error: r.message };
+    return { error: 'Jawaban Anda belum tersimpan. Periksa internet lalu coba lagi, atau hubungi klinik.' };
   }
 
   // Record that a WhatsApp reminder was sent for an appointment/record.
@@ -2085,7 +2112,7 @@ class Store {
     const rec = {
       id: generateId(), patient_id, visit_date: todayLocal(), payment_type,
       doctor_id: doctor_id || null, medical_record_id: null, notes: notes || '',
-      td: td || '', nadi: nadi || '', suhu: suhu || '', bb: bb || '', tb: tb || '',
+      td: td || '', nadi: angkaTtv(nadi), suhu: angkaTtv(suhu), bb: angkaTtv(bb), tb: angkaTtv(tb),
       created_by: (user || {}).id || null, created_at: new Date().toISOString(),
     };
     if (!this.data.patient_checkins) this.data.patient_checkins = [];
@@ -2121,6 +2148,7 @@ class Store {
     if (patch.payment_type && patch.payment_type !== 'bpjs' && patch.payment_type !== 'umum') {
       return { error: 'Pilih jenis kunjungan: BPJS atau Umum.' };
     }
+    ['nadi', 'suhu', 'bb', 'tb'].forEach(x => { if (x in patch) patch[x] = angkaTtv(patch[x]); });
     const dokterBerubah = 'doctor_id' in patch && patch.doctor_id !== c.doctor_id;
     Object.assign(c, patch);
     this._save();
@@ -2200,6 +2228,9 @@ class Store {
     );
   }
   statusKunjungan(k) { return statusKunjungan(k); }
+  ttvPerluCepat(k) { return ttvPerluCepat(k); }
+  lamaMenunggu(k) { return lamaMenunggu(k); }
+  angkaTtv(v) { return angkaTtv(v); }
 
   // Dokter membuka formulir pemeriksaan: admin melihat 'Sedang diperiksa'.
   async mulaiPeriksa(checkin) {
@@ -3444,6 +3475,25 @@ class Store {
   // terlewat.
   // =========================================================================
 
+  // Pasien sudah kembali ke dokter yang sama sesudah kunjungan ini: paling
+  // cepat seminggu sebelum tanggal kontrolnya, atau dengan tanggal kontrol
+  // baru. Jadwal lamanya tidak perlu diingatkan lagi. Kunjungan vaksin tidak
+  // dihitung. Mengembalikan fungsi supaya pencarian per pasien cukup sekali.
+  _pemeriksaSudahKembali() {
+    const tgl = t => String(t || '').slice(0, 10);
+    const per = new Map();
+    for (const r of (this.data.medical_records || [])) {
+      if (r.visit_type === 'vaccination' || this.isRmJadwalVaksin(r)) continue;
+      if (!per.has(r.patient_id)) per.set(r.patient_id, []);
+      per.get(r.patient_id).push(r);
+    }
+    return (r) => {
+      const batas = shiftDate(tgl(r.follow_up_date), -7);
+      return (per.get(r.patient_id) || []).some(x => x.doctor_id === r.doctor_id && tgl(x.visit_date) > tgl(r.visit_date)
+        && (tgl(x.visit_date) >= batas || !!x.follow_up_date));
+    };
+  }
+
   // opts: { fromDate, toDate, kind: 'kontrol'|'vaksin'|'' , doctorId }
   dueReminders(opts) {
     const o = opts || {};
@@ -3452,6 +3502,7 @@ class Store {
     const sampai = String(o.toDate || shiftDate(hariIni, 14)).slice(0, 10);
     const jenis = o.kind || '';
     const hasil = [];
+    const sudahKembali = this._pemeriksaSudahKembali();
 
     for (const r of (this.data.medical_records || [])) {
       const tgl = String(r.follow_up_date || '').slice(0, 10);
@@ -3459,6 +3510,7 @@ class Store {
       if (o.doctorId && r.doctor_id !== o.doctorId) continue;
       const vaksin = this.isRmJadwalVaksin(r);
       if (jenis && jenis !== (vaksin ? 'vaksin' : 'kontrol')) continue;
+      if (!vaksin && sudahKembali(r)) continue;
       const p = this.getPatient(r.patient_id);
       if (!p) continue;
       let menungguAcc = false;
@@ -3851,6 +3903,7 @@ class Store {
     }
 
     // ---- Follow up pasca konsultasi ----
+    const sudahKembali = this._pemeriksaSudahKembali();
     for (const r of (this.data.medical_records || [])) {
       const asli = tgl10(r.follow_up_date);
       if (!asli || (o.doctorId && r.doctor_id !== o.doctorId)) continue;
@@ -3869,6 +3922,7 @@ class Store {
         }));
         continue;
       }
+      if (sudahKembali(r)) continue;
       const geser = this._tanggalGeser(p.id, r.doctor_id, r.follow_up_notes || 'Kontrol ulang', asli, tgl10(r.visit_date));
       const due = geser || asli;
       if (!dalam(due)) continue;

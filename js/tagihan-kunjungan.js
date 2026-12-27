@@ -33,7 +33,7 @@ export function tagihanKunjungan() {
     tgBoleh: false, tgKatalog: [], tgIsi: [], tgCari: '', tgId: null, tgStatus: '', tgErr: '', tgSibuk: false, tgTidakAda: [],
     // awal: tagihan yang sudah ada untuk kunjungan ini (kalau ada).
     async tgMulai(awal) {
-      this.tgId = awal ? awal.id : null; this.tgStatus = awal ? awal.status : '';
+      this.tgId = awal ? awal.id : null; this.tgStatus = !awal ? '' : awal.status === 'menunggu' && awal.bill_id ? 'dicicil' : awal.status;
       this.tgIsi = awal ? JSON.parse(JSON.stringify(awal.items || [])) : [];
       this.tgErr = ''; this.tgCari = ''; this.tgTidakAda = [];
       const r = await rpc('kunjungan_katalog', {});
@@ -41,6 +41,7 @@ export function tagihanKunjungan() {
       this.tgKatalog = r.data && this.tgBoleh ? r.data : [];
       if (r.error && !/hanya untuk dokter/.test(r.error)) this.tgErr = r.error;
     },
+    tgTerkunci() { return this.tgStatus === 'lunas' || this.tgStatus === 'dicicil'; },
     tgBarang(id) { return this.tgKatalog.find(k => k.id === id); },
     tgHarga(l) { const b = this.tgBarang(l.item_id); return !b ? 0 : Number(l.with_service && b.service_price != null ? b.service_price : b.price); },
     tgTotal() { return this.tgIsi.reduce((a, l) => a + this.tgHarga(l) * (Number(l.qty) || 0), 0); },
@@ -81,7 +82,8 @@ export function tagihanKunjungan() {
 export function tagihanIsian(resep = '') {
   return `
     <p x-show="tgStatus === 'lunas'" x-cloak class="text-sm font-semibold text-green-700">Kunjungan ini sudah dibayar di kasir.</p>
-    <div x-show="tgStatus !== 'lunas'" class="space-y-3">
+    <p x-show="tgStatus === 'dicicil'" x-cloak class="text-sm font-semibold text-orange-800">Kunjungan ini sudah dibayar sebagian di kasir, jadi tagihannya tidak bisa diubah lagi. Tambahan biaya dibuat oleh kasir.</p>
+    <div x-show="!tgTerkunci()" class="space-y-3">
       <p x-show="!tgKatalog.length" class="text-sm text-amber-800 bg-amber-50 rounded-xl px-3 py-2">Daftar harga klinik masih kosong. Isi dulu di Kasir (POS), tab Katalog &amp; Stok.</p>
       <div x-show="tgKatalog.length" class="space-y-2">
         <input type="search" x-model="tgCari" @keydown.enter.prevent placeholder="Cari tindakan, vaksin, atau obat" aria-label="Cari yang ditagih" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50">

@@ -1,3 +1,4 @@
+-- DIGANTIKAN oleh supabase-konfirmasi-jadwal.sql. Jangan dijalankan lagi.
 -- =============================================
 -- Tahap 3: pilih slot jam tersedia + setujui usulan ganti hari
 -- Jalankan sekali di Supabase SQL editor (setelah Tahap 2).

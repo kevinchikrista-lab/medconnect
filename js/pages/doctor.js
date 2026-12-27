@@ -2080,10 +2080,10 @@ export function doctorEMRNew(params) {
       try { this.kedatangan = await window.__store.fetchCheckinForPatientToday('${patient.id}', '${tanggalAwal}'); } catch (e) { this.kedatangan = null; }
       if (this.kedatangan) {
         if (this.kedatangan.td && !this.form.vital_signs.td) this.form.vital_signs.td = this.kedatangan.td;
-        if (this.kedatangan.nadi && !this.form.vital_signs.nadi) this.form.vital_signs.nadi = this.kedatangan.nadi;
-        if (this.kedatangan.suhu && !this.form.vital_signs.suhu) this.form.vital_signs.suhu = this.kedatangan.suhu;
-        if (this.kedatangan.bb && !this.form.vital_signs.bb) this.form.vital_signs.bb = this.kedatangan.bb;
-        if (this.kedatangan.tb && !this.form.vital_signs.tb) this.form.vital_signs.tb = this.kedatangan.tb;
+        if (this.kedatangan.nadi && !this.form.vital_signs.nadi) this.form.vital_signs.nadi = window.__store.angkaTtv(this.kedatangan.nadi);
+        if (this.kedatangan.suhu && !this.form.vital_signs.suhu) this.form.vital_signs.suhu = window.__store.angkaTtv(this.kedatangan.suhu);
+        if (this.kedatangan.bb && !this.form.vital_signs.bb) this.form.vital_signs.bb = window.__store.angkaTtv(this.kedatangan.bb);
+        if (this.kedatangan.tb && !this.form.vital_signs.tb) this.form.vital_signs.tb = window.__store.angkaTtv(this.kedatangan.tb);
         window.__store.mulaiPeriksa(this.kedatangan);
       }
     }
@@ -2133,7 +2133,7 @@ export function doctorEMRNew(params) {
           <div class="grid sm:grid-cols-3 gap-3">
             <div>
               <label class="block text-xs text-gray-500 mb-1">Tipe Kunjungan *</label>
-              <div class="flex gap-2">
+              <div class="flex flex-wrap gap-2">
                 <button @click="visitType='consultation'" :class="visitType==='consultation' ? 'bg-teal-600 text-white' : 'bg-gray-100 text-gray-600'" class="px-3 py-2 rounded-lg text-xs font-medium transition">Konsultasi</button>
                 <button @click="visitType='vaccination'" :class="visitType==='vaccination' ? 'bg-purple-600 text-white' : 'bg-gray-100 text-gray-600'" class="px-3 py-2 rounded-lg text-xs font-medium transition">Vaksinasi</button>
                 <button @click="visitType='both'" :class="visitType==='both' ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-600'" class="px-3 py-2 rounded-lg text-xs font-medium transition">Keduanya</button>
@@ -4218,7 +4218,7 @@ export function doctorKunjunganHariIni() {
   return `
   <div x-data="{ sideOpen: window.innerWidth > 1024, loading: true, gagal: false, daftar: [],
     ...window.tagihanKunjungan(), tgPasien: null,
-    bisaTagih(c) { return this.tgBoleh && c.bayar !== 'lunas' && (c.status === 'resep' || (c.status === 'selesai' && !!c.record_id && window.__diKlinik(c.lokasi))); },
+    bisaTagih(c) { return this.tgBoleh && !['lunas', 'sebagian'].includes(c.bayar) && (c.status === 'resep' || (c.status === 'selesai' && !!c.record_id && window.__diKlinik(c.lokasi))); },
     async bukaTagihan(c) { await this.tgMulai(c.tagihan); this.tgPasien = c; },
     async simpanTagihan() { if (await this.tgSimpan(this.tgPasien.patient_id, this.tgPasien.record_id)) { this.tgPasien = null; await this.load(true); } },
     async load(diam) {
@@ -4250,7 +4250,8 @@ export function doctorKunjunganHariIni() {
               <span x-show="c.payment_type" x-cloak class="px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0" :class="c.payment_type === 'bpjs' ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-700'" x-text="c.payment_type === 'bpjs' ? 'BPJS' : 'UMUM'"></span>
               <span class="flex-1 min-w-0">
                 <span class="block text-[13.5px] font-semibold text-ink" x-text="(window.__store.getPatient(c.patient_id) || {}).full_name || 'Pasien'"></span>
-                <span class="block text-[11px] text-slate-400" x-text="[c.time_slot ? 'Jadwal ' + c.time_slot : '', c.jam ? 'Diperiksa ' + jam(c.jam) : '', c.rx_id ? 'Resep dikirim ' + jam(c.jam_resep) : '', c.td ? 'TD ' + c.td : '', c.nadi ? 'Nadi ' + c.nadi : '', c.suhu ? 'Suhu ' + c.suhu : '', c.notes || ''].filter(Boolean).join(' · ')"></span>
+                <span class="block text-[11px] text-slate-400" x-text="[window.__store.lamaMenunggu(c), c.time_slot ? 'Jadwal ' + c.time_slot : '', c.jam ? 'Diperiksa ' + jam(c.jam) : '', c.rx_id ? 'Resep dikirim ' + jam(c.jam_resep) : '', c.td ? 'TD ' + c.td : '', c.nadi ? 'Nadi ' + c.nadi : '', c.suhu ? 'Suhu ' + c.suhu : '', c.notes || ''].filter(Boolean).join(' · ')"></span>
+                <span data-ttv-cepat x-show="c.status === 'menunggu' && window.__store.ttvPerluCepat(c)" x-cloak class="inline-block mt-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-red-50 text-red-700" x-text="window.__store.ttvPerluCepat(c) + ', dahulukan'"></span>
               </span>
               <span data-status class="px-2 py-0.5 rounded-full text-[10.5px] font-bold shrink-0" :class="window.__store.statusKunjungan(c).kelas" x-text="window.__store.statusKunjungan(c).label"></span>
               <span class="ms text-[20px] text-slate-300 hidden sm:inline">chevron_right</span>
@@ -4286,7 +4287,7 @@ export function doctorKunjunganHariIni() {
         <h3 class="font-semibold text-gray-800" x-text="'Tagihan ' + ((tgPasien && (window.__store.getPatient(tgPasien.patient_id) || {}).full_name) || '')"></h3>
         ${tagihanIsian()}
         <div class="flex gap-2 justify-end"><button type="button" @click="tgPasien = null" class="px-4 py-2 rounded-lg text-sm text-gray-600 border border-gray-200">Batal</button>
-          <button type="button" data-simpan-tagihan @click="simpanTagihan()" :disabled="tgSibuk || tgStatus === 'lunas'" class="px-4 py-2 rounded-lg text-sm font-medium text-white disabled:opacity-50" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)" x-text="tgSibuk ? 'Menyimpan...' : 'Kirim ke Kasir'"></button></div>
+          <button type="button" data-simpan-tagihan @click="simpanTagihan()" :disabled="tgSibuk || tgTerkunci()" class="px-4 py-2 rounded-lg text-sm font-medium text-white disabled:opacity-50" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)" x-text="tgSibuk ? 'Menyimpan...' : 'Kirim ke Kasir'"></button></div>
       </div>
     </div>
   </div>`;
