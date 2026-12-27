@@ -4244,20 +4244,20 @@ export function doctorKunjunganHariIni() {
           <template x-if="loading"><p class="p-6 text-center text-slate-400 text-sm">Memuat&hellip;</p></template>
           <template x-if="!loading && !gagal && daftar.length === 0"><p class="p-6 text-center text-slate-400 text-sm">Belum ada kunjungan hari ini.</p></template>
           <template x-for="c in (loading ? [] : daftar)" :key="c.patient_id">
-            <div class="flex items-center">
-            <button type="button" @click="buka(c)" class="flex-1 min-w-0 text-left p-4 flex items-center gap-3 hover:bg-slate-50 transition">
+            <div class="flex flex-col sm:flex-row sm:items-center">
+            <button type="button" @click="buka(c)" class="w-full sm:w-auto sm:flex-1 min-w-0 text-left p-4 flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-3 hover:bg-slate-50 transition">
               <span x-show="c.time_slot" x-cloak class="w-9 h-9 rounded-full flex items-center justify-center text-[11px] font-bold text-white shrink-0" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)" x-text="c.queue_number || c.time_slot"></span>
               <span x-show="c.payment_type" x-cloak class="px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0" :class="c.payment_type === 'bpjs' ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-700'" x-text="c.payment_type === 'bpjs' ? 'BPJS' : 'UMUM'"></span>
-              <span class="flex-1 min-w-0">
+              <span class="order-last sm:order-none basis-full sm:basis-0 sm:flex-1 min-w-0">
                 <span class="block text-[13.5px] font-semibold text-ink" x-text="(window.__store.getPatient(c.patient_id) || {}).full_name || 'Pasien'"></span>
-                <span class="block text-[11px] text-slate-400" x-text="[window.__store.lamaMenunggu(c), c.time_slot ? 'Jadwal ' + c.time_slot : '', c.jam ? 'Diperiksa ' + jam(c.jam) : '', c.rx_id ? 'Resep dikirim ' + jam(c.jam_resep) : '', c.td ? 'TD ' + c.td : '', c.nadi ? 'Nadi ' + c.nadi : '', c.suhu ? 'Suhu ' + c.suhu : '', c.notes || ''].filter(Boolean).join(' · ')"></span>
+                <span class="block text-[11px] text-slate-500" x-text="[window.__store.lamaMenunggu(c), c.time_slot ? 'Jadwal ' + c.time_slot : '', c.jam ? 'Diperiksa ' + jam(c.jam) : '', c.rx_id ? 'Resep dikirim ' + jam(c.jam_resep) : '', c.td ? 'TD ' + c.td : '', c.nadi ? 'Nadi ' + c.nadi : '', c.suhu ? 'Suhu ' + c.suhu : '', c.notes || ''].filter(Boolean).join(' · ')"></span>
                 <span data-ttv-cepat x-show="c.status === 'menunggu' && window.__store.ttvPerluCepat(c)" x-cloak class="inline-block mt-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-red-50 text-red-700" x-text="window.__store.ttvPerluCepat(c) + ', dahulukan'"></span>
               </span>
               <span data-status class="px-2 py-0.5 rounded-full text-[10.5px] font-bold shrink-0" :class="window.__store.statusKunjungan(c).kelas" x-text="window.__store.statusKunjungan(c).label"></span>
               <span class="ms text-[20px] text-slate-300 hidden sm:inline">chevron_right</span>
             </button>
-            <a x-show="c.status === 'menunggu' || c.status === 'terjadwal'" :href="'#/doctor/resep-cepat/' + c.patient_id" class="shrink-0 mr-3 px-3 py-2 rounded-lg text-xs font-medium text-purple-700 bg-purple-50 hover:bg-purple-100 transition">Resep Cepat</a>
-            <button type="button" data-buka-tagihan x-show="bisaTagih(c)" x-cloak @click="bukaTagihan(c)" class="shrink-0 mr-3 px-3 py-2 rounded-lg text-xs font-medium text-orange-800 bg-orange-50 hover:bg-orange-100 transition" x-text="c.tagihan ? 'Ubah Tagihan' : 'Isi Tagihan'"></button>
+            <a x-show="c.status === 'menunggu' || c.status === 'terjadwal'" :href="'#/doctor/resep-cepat/' + c.patient_id" class="shrink-0 self-start sm:self-auto ml-4 sm:ml-0 mb-4 sm:mb-0 mr-3 px-3 py-2 rounded-lg text-xs font-medium text-purple-700 bg-purple-50 hover:bg-purple-100 transition">Resep Cepat</a>
+            <button type="button" data-buka-tagihan x-show="bisaTagih(c)" x-cloak @click="bukaTagihan(c)" class="shrink-0 self-start sm:self-auto ml-4 sm:ml-0 mb-4 sm:mb-0 mr-3 px-3 py-2 rounded-lg text-xs font-medium text-orange-800 bg-orange-50 hover:bg-orange-100 transition" x-text="c.tagihan ? 'Ubah Tagihan' : 'Isi Tagihan'"></button>
             </div>
           </template>
         </div>

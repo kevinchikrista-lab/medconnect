@@ -2599,11 +2599,11 @@ export function adminKunjunganHariIni() {
           <template x-if="loading"><p class="p-6 text-center text-slate-400 text-sm">Memuat&hellip;</p></template>
           <template x-if="!loading && !gagal && daftar.length === 0"><p class="p-6 text-center text-slate-400 text-sm">Belum ada kunjungan hari ini.</p></template>
           <template x-for="c in (loading ? [] : daftar)" :key="c.patient_id + '-' + (c.checkin ? c.checkin.id : '')">
-            <div class="p-4 flex items-center gap-3 flex-wrap sm:flex-nowrap">
+            <div class="p-4 flex items-center gap-2 sm:gap-3 flex-wrap sm:flex-nowrap">
               <span x-show="c.payment_type" x-cloak class="px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0" :class="c.payment_type === 'bpjs' ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-700'" x-text="c.payment_type === 'bpjs' ? 'BPJS' : 'UMUM'"></span>
-              <span class="flex-1 min-w-0">
+              <span class="order-last sm:order-none basis-full sm:basis-0 sm:flex-1 min-w-0">
                 <a :href="'#/admin/patients/' + c.patient_id" class="text-[13.5px] font-semibold text-ink hover:underline" x-text="(window.__store.getPatient(c.patient_id) || {}).full_name || 'Pasien'"></a>
-                <span class="block text-[11px] text-slate-400" x-text="[window.__store.lamaMenunggu(c), c.time_slot ? 'Jadwal ' + c.time_slot : '', c.jam ? 'Diperiksa ' + jam(c.jam) : '', c.rx_id ? 'Resep dikirim ' + jam(c.jam_resep) : '', namaDokter(c.doctor_id), c.td ? 'TD ' + c.td : '', c.nadi ? 'Nadi ' + c.nadi : '', c.suhu ? 'Suhu ' + c.suhu : '', c.checkin && c.checkin.bb ? 'BB ' + c.checkin.bb : '', c.checkin && c.checkin.tb ? 'TB ' + c.checkin.tb : '', c.notes || ''].filter(Boolean).join(' · ')"></span>
+                <span class="block text-[11px] text-slate-500" x-text="[window.__store.lamaMenunggu(c), c.time_slot ? 'Jadwal ' + c.time_slot : '', c.jam ? 'Diperiksa ' + jam(c.jam) : '', c.rx_id ? 'Resep dikirim ' + jam(c.jam_resep) : '', namaDokter(c.doctor_id), c.td ? 'TD ' + c.td : '', c.nadi ? 'Nadi ' + c.nadi : '', c.suhu ? 'Suhu ' + c.suhu : '', c.checkin && c.checkin.bb ? 'BB ' + c.checkin.bb : '', c.checkin && c.checkin.tb ? 'TB ' + c.checkin.tb : '', c.notes || ''].filter(Boolean).join(' · ')"></span>
                 <span data-ttv-cepat x-show="c.status === 'menunggu' && window.__store.ttvPerluCepat(c)" x-cloak class="inline-block mt-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-red-50 text-red-700" x-text="window.__store.ttvPerluCepat(c) + ', beri tahu dokter'"></span>
               </span>
               <span data-status class="px-2 py-0.5 rounded-full text-[10.5px] font-bold shrink-0" :class="window.__store.statusKunjungan(c).kelas" x-text="window.__store.statusKunjungan(c).label"></span>
