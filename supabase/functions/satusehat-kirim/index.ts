@@ -231,7 +231,9 @@ async function siapkan(recordId: string, saya: Isi, dariLayar: Isi) {
     { nilai: 'klinik', nama: tempatKlinik()?.name || 'Klinik' },
     ...(TEMPAT_KEDUA ? [{ nilai: 'praktik', nama: `Praktik mandiri (${tempatPraktik()?.name || TEMPAT_KEDUA})` }] : []),
   ] : [];
-  const dipilih = pilihan.some((p) => p.nilai === dariLayar.akun) ? String(dariLayar.akun) : '';
+  // Pilihan di layar kirim mengalahkan yang dicatat saat kunjungan diisi.
+  const mau = String(dariLayar.akun || rm.satusehat_akun || '');
+  const dipilih = pilihan.some((p) => p.nilai === mau) ? mau : '';
   const kedua = rumah ? dipilih === 'praktik' : !!TEMPAT_KEDUA && namaTempat === TEMPAT_KEDUA;
   const akun = kedua ? KEDUA : KLINIK;
   const lokasi = rumah
