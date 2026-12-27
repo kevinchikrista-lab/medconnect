@@ -14,7 +14,7 @@ import { saranPasienDropdown } from '../saran-pasien.js';
 import { kolomTanggalLahir } from '../usia.js';
 import { suaraXData, suaraCard } from '../rekam-suara.js';
 import { kfaBlok } from '../kfa.js';
-import { rmHapusXData, rmHapusTombol, rmHapusStatus, rmUsulanKotak, rmHapusDialog } from '../rm-hapus.js';
+import { rmHapusXData, rmHapusTombol, rmHapusStatus, rmUsulanKotak, rmHapusDialog, rmJenisPilihan } from '../rm-hapus.js';
 import { produkVaksin, kunciKfaVaksin, kunciBatch } from '../vaksin-satusehat.js';
 import { keAngka, LAB_PANEL, KELOMPOK, teksRujukan, susunHasil, kalimatNarkoba, CATATAN_NARKOBA } from '../lab-panel.js';
 
@@ -3670,29 +3670,23 @@ export function doctorVaksin() {
 
 export function doctorRmDebt() {
   const doc = getDoctor();
+  // Kunjungan yang sudah tercatat ikut dibawa untuk pilihan "tautkan ke
+  // kunjungan yang sudah ada".
   const ambil = () => store.rmDebtsForDoctor(doc?.id).map(h => ({
     ...h, tanggal: tanggalHari(h.date), sebelumnya: teksKunjunganSebelum(h.patient_id, h.date),
-  }));
-  const hutang = ambil();
-  // Kunjungan yang sudah tercatat untuk tiap pasien pada daftar ini —
-  // dipakai pilihan "tautkan ke kunjungan yang sudah ada".
-  const kunjungan = {};
-  [...new Set(hutang.map(h => h.patient_id))].forEach(pid => {
-    kunjungan[pid] = store.getRecords(pid).map(r => ({
+    kunjungan: store.getRecords(h.patient_id).map(r => ({
       id: r.id,
       label: (r.visit_date ? formatDate(r.visit_date) : '') + ' — ' + (r.diagnosis || r.anamnesis || 'Kunjungan'),
-    }));
-  });
-  window.__rmKunjungan = kunjungan;
+    })),
+  }));
   return `
   <div x-data="{
     sideOpen: window.innerWidth > 1024,
     docId: '${doc?.id || ''}',
     ${rmHapusXData(ambil)}
-    kunjungan: window.__rmKunjungan || {},
     pilihan: {},
     sibuk: '',
-    kunjunganUntuk(h) { return this.kunjungan[h.patient_id] || []; },
+    kunjunganUntuk(h) { return h.kunjungan || []; },
     urlBuatRm(h) { return '#/doctor/emr/' + h.patient_id + '/new/' + h.kind + '/' + h.id; },
     lamaHari(h) {
       if (!h.date) return null;
@@ -3729,8 +3723,9 @@ export function doctorRmDebt() {
           </div>
         </template>
 
+        ${rmJenisPilihan()}
         <div class="space-y-3">
-          <template x-for="h in hutang" :key="h.kind + ':' + h.id">
+          <template x-for="h in tampil" :key="h.kind + ':' + h.id">
             <div class="bg-white border border-slate-100 rounded-3xl p-4">
               <div class="flex items-start justify-between gap-3 flex-wrap">
                 <div class="min-w-[220px]">

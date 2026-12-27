@@ -14,7 +14,9 @@ export function rmHapusXData(ambil) {
     hutang: window.__rmHutang || [], usulan: window.__rmUsulan || [], pemilik: ${pemilik()},
     dlg: null, alasan: '', hapusSibuk: false, hapusGalat: '',
     segarkan() { this.hutang = window.__rmAmbil(); this.usulan = window.__store.rmUsulanHapus(); },
-    async muatHapus() { await window.__store.loadRmHapus(); this.segarkan(); },
+    jenis: '',
+    get tampil() { return this.jenis ? this.hutang.filter(h => h.kind === this.jenis) : this.hutang; },
+    async muatHapus() { await Promise.all([window.__store.loadRmHapus(), window.__store.loadSurat()]); this.segarkan(); },
     bukaHapus(h) { this.dlg = h; this.alasan = ''; this.hapusGalat = ''; },
     get dariUsulan() { return !!(this.dlg && this.dlg.hapus && this.dlg.hapus.status === 'usul'); },
     get sudahDilayani() { return !!this.dlg && this.dlg.kind === 'rx' && ['preparing', 'ready', 'delivering', 'completed'].includes(this.dlg.status_resep); },
@@ -35,6 +37,12 @@ export function rmHapusXData(ambil) {
       this.hapusSibuk = false; this.segarkan();
       window.__showToast && window.__showToast(r.error ? 'Gagal' : 'Usulan ditolak', r.error || u.label + ' tetap ada di daftar.');
     },`;
+}
+
+// Saringan Semua / Resep / Surat: suratnya bisa puluhan dan menenggelamkan resep.
+export function rmJenisPilihan() {
+  const tombol = (nilai, nama) => `<button type="button" data-jenis="${nilai}" @click="jenis = '${nilai}'" :class="jenis === '${nilai}' ? 'bg-teal-600 text-white border-teal-600' : 'bg-white text-gray-600 border-gray-200'" class="px-3 py-1.5 rounded-full text-xs font-semibold border transition"><span>${nama}</span> <span x-text="${nilai ? `hutang.filter(h => h.kind === '${nilai}').length` : 'hutang.length'}"></span></button>`;
+  return `<div x-show="hutang.length" class="flex gap-2 flex-wrap mb-3">${tombol('', 'Semua')}${tombol('rx', 'Resep')}${tombol('skd', 'Surat')}</div>`;
 }
 
 // Tombol pada satu kewajiban (variabel h di dalam x-for).

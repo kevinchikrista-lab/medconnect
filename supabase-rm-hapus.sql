@@ -54,7 +54,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $fn$
   LEFT JOIN LATERAL (
     SELECT x.id, x.full_name FROM public.doctors x
     WHERE CASE WHEN coalesce(c.details->'approval'->>'doctor_id', '') <> '' THEN x.id::text = c.details->'approval'->>'doctor_id'
-               ELSE lower(trim(x.full_name)) = lower(trim(coalesce(c.doctor_name, ''))) END
+               ELSE trim(regexp_replace(lower(x.full_name), '[^a-z0-9]+', ' ', 'g')) = trim(regexp_replace(lower(coalesce(c.doctor_name, '')), '[^a-z0-9]+', ' ', 'g')) END
     LIMIT 1) d ON true
   WHERE p_kind = 'skd' AND c.id = p_id AND c.cert_type = 'skd' AND c.record_id IS NULL
     AND coalesce(c.details->>'record_id', '') = '' AND coalesce(c.details->'approval'->>'status', 'approved') = 'approved'

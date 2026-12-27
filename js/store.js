@@ -544,7 +544,9 @@ class Store {
     if (!CONFIG.DEMO_MODE) {
       try {
         const inserted = await supabase.insert('certificates', cert);
-        if (inserted && inserted.id) return inserted; // use server-generated UUID
+        // Salinan lokalnya memakai id server juga, supaya tautan ke rekam
+        // medis dan perubahannya sampai ke baris yang benar.
+        if (inserted && inserted.id) { record.id = inserted.id; this._save(); return inserted; }
       } catch (e) { console.warn('Failed to log certificate to Supabase:', e); }
     }
     return record;
@@ -1179,7 +1181,10 @@ class Store {
       this.loadTasks().catch(() => {});
       this.loadVaxPlanReminders().catch(() => {});
       this.loadCustomIcd().catch(() => {});
-      if (['owner', 'superadmin', 'manager', 'doctor'].includes(this._peranSesi())) this.loadRmHapus().catch(() => {});
+      if (['owner', 'superadmin', 'manager', 'doctor'].includes(this._peranSesi())) {
+        this.loadRmHapus().catch(() => {});
+        this.loadSurat().catch(() => {});
+      }
       this.loadPatientAddresses().catch(() => {});
       // Surat, kedatangan, dan home care tidak dimuat utuh di sini, jadi
       // pasangan pasien-dokternya diminta ke server untuk tanda "Pasien saya".
@@ -3063,6 +3068,29 @@ class Store {
       .sort((a, b) => String(a.date).localeCompare(String(b.date)));
   }
 
+  // Surat keterangan dari server. Tanpa ini Kewajiban RM hanya mengenal surat
+  // yang dibuat di perangkat yang sedang dipakai.
+  async loadSurat() {
+    if (CONFIG.DEMO_MODE) return;
+    const r = await supabase.selectStrict('certificates', { cert_type: 'skd' });
+    if (r.error) return; // gagal dimuat bukan berarti kosong
+    const nomor = new Map(r.rows.map(c => [c.cert_number, c]));
+    const sisa = [];
+    for (const c of (this.data.certificates || [])) {
+      if (c.cert_type !== 'skd') { sisa.push(c); continue; }
+      const server = nomor.get(c.cert_number);
+      if (!server) { if (String(c.id).startsWith('id_')) sisa.push(c); continue; }
+      // Tautan yang dulu hanya tersimpan di perangkat ini disusulkan ke server.
+      if (c.record_id && !server.record_id && (this.data.medical_records || []).some(m => m.id === c.record_id && m.patient_id === server.patient_id)
+        && !String(c.record_id).startsWith('id_')) {
+        const u = await supabase.update('certificates', server.id, { record_id: c.record_id });
+        if (!(u && u.error)) server.record_id = c.record_id;
+      }
+    }
+    this.data.certificates = sisa.concat(r.rows);
+    this._save();
+  }
+
   // ---- Hapus kewajiban RM (supabase-rm-hapus.sql) --------------------------
   // Hanya pemilik klinik yang menghapus; yang lain mengusulkan. Semuanya
   // diputuskan server, jadi yang gagal di sana tidak pernah hilang di sini.
@@ -3139,14 +3167,14 @@ class Store {
       if (c.patient_id && rec.patient_id && c.patient_id !== rec.patient_id) {
         return { error: 'Rekam medis itu milik pasien yang berbeda.' };
       }
+      if (!CONFIG.DEMO_MODE) {
+        const galat = 'Surat ' + (c.cert_number || '') + ' belum tersambung ke rekam medis ini. Sambungkan lewat menu Kewajiban RM.';
+        if (String(id).startsWith('id_') || String(recordId).startsWith('id_')) return { error: galat };
+        const r = await supabase.update('certificates', id, { record_id: recordId });
+        if (r && r.error) return { error: galat };
+      }
       c.record_id = recordId;
       this._save();
-      if (!CONFIG.DEMO_MODE && !String(id).startsWith('id_') && !String(recordId).startsWith('id_')) {
-        // Kolomnya baru ada setelah supabase-rm-obligation.sql dijalankan.
-        // Kalau belum, tautannya tetap tersimpan lokal dan tercatat ulang saat
-        // SQL-nya dijalankan — bukan hilang tanpa kabar.
-        supabase.update('certificates', id, { record_id: recordId }).catch(() => {});
-      }
       return { success: true };
     }
 

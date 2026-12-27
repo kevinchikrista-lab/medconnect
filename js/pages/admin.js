@@ -1,5 +1,5 @@
 import { tandaPasien } from '../tanda-pasien.js';
-import { rmHapusXData, rmHapusTombol, rmHapusStatus, rmUsulanKotak, rmHapusDialog } from '../rm-hapus.js';
+import { rmHapusXData, rmHapusTombol, rmHapusStatus, rmUsulanKotak, rmHapusDialog, rmJenisPilihan } from '../rm-hapus.js';
 import { tanggalHari } from './doctor.js';
 import { store } from '../store.js';
 import { CONFIG } from '../config.js';
@@ -1901,8 +1901,9 @@ export function adminRmDebt() {
         <p class="text-sm text-gray-500 mb-6">Resep dan surat keterangan sah yang belum punya rekam medis, dari semua dokter.${store._peranSesi() === 'owner' ? '' : ' Anda bisa mengusulkan penghapusan; pemilik klinik yang memutuskan.'}</p>
         ${rmUsulanKotak()}
         <p x-show="!hutang.length" class="bg-white rounded-3xl border border-slate-100 p-8 text-center text-sm font-semibold text-green-700">Tidak ada kewajiban yang tertunggak.</p>
+        ${rmJenisPilihan()}
         <div class="space-y-3">
-          <template x-for="h in hutang" :key="h.kind + ':' + h.id">
+          <template x-for="h in tampil" :key="h.kind + ':' + h.id">
             <div class="bg-white border border-slate-100 rounded-3xl p-4 flex items-start justify-between gap-3 flex-wrap">
               <div class="min-w-[220px] flex-1">
                 <p class="font-semibold text-gray-800" x-text="h.patient_name"></p>

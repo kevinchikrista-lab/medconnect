@@ -43,7 +43,7 @@ INSERT INTO public.prescriptions (id, rx_number, doctor_id, patient_id, record_i
 INSERT INTO public.prescription_items (prescription_id, drug_name) SELECT id, 'obat' FROM public.prescriptions;
 INSERT INTO public.certificates (cert_type, details) SELECT 'resep', jsonb_build_object('rx_id', id) FROM public.prescriptions;
 INSERT INTO public.certificates (id, cert_type, cert_number, patient_name, doctor_name, details) VALUES
- (t.u('71'), 'skd', 'S1', 'Budi', 'DR. LAIN', '{}'), (t.u('72'), 'skd', 'S2', 'Budi', 'x', jsonb_build_object('approval', jsonb_build_object('status','approved','doctor_id', t.u('31'))));
+ (t.u('71'), 'skd', 'S1', 'Budi', 'DR.LAIN', '{"record_id":""}'), (t.u('72'), 'skd', 'S2', 'Budi', 'x', jsonb_build_object('approval', jsonb_build_object('status','approved','doctor_id', t.u('31'))));
 SET ROLE authenticated;
 
 SELECT t.sebagai(n), t.tolak('akun '||n||' menghapus langsung', format('SELECT public.rm_hapus_jalankan(''rx'', %L, '''')', t.u('61'))) FROM unnest(ARRAY['12','13','14','15','16']) n;

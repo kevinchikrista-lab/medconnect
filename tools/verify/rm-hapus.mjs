@@ -57,5 +57,25 @@ daftar = [{ kind: 'skd', id: 's1', status: 'dihapus', alasan: '' }];
 await f.kirimHapus();
 ok('surat: keluar dari daftar, suratnya tetap ada', !f.hutang.some(h => h.kind === 'skd') && store.data.certificates.some(c => c.id === 's1'));
 
+// Surat dari server
+const surat = (id, no, x = {}) => ({ id, cert_type: 'skd', cert_number: no, patient_id: 'p_1', patient_name: 'Budi', doctor_name: 'x', record_id: null, details: { record_id: '', approval: { status: 'approved', doctor_id: 'd_1' } }, issued_at: '2026-12-02T03:00:00Z', ...x });
+daftar = []; store.data.rm_hapus = []; store.data.medical_records = [{ id: 'mr_x', patient_id: 'p_1', doctor_id: 'd_1', visit_date: '2026-12-02' }];
+store.data.certificates = [{ id: 'c9', cert_type: 'resep', details: {} }, surat('id_1', 'N1', { record_id: 'mr_x' }), surat('id_2', 'BARU')];
+let diubah = [], galatUbah = null;
+supabase.update = async (t, id, d) => { diubah.push([t, id, d.record_id]); return galatUbah ? { error: galatUbah } : { success: true }; };
+supabase.selectStrict = async () => ({ error: 'putus' });
+await store.loadSurat();
+ok('gagal memuat: surat di perangkat tidak hilang', store.data.certificates.length === 3);
+supabase.selectStrict = async () => ({ rows: [surat('u1', 'N1'), surat('u2', 'N2'), surat('u3', 'N3')] });
+f = xdata(doctorRmDebt()); await f.muatHapus();
+ok('surat dari perangkat lain muncul tanpa kembar, yang belum terkirim tetap ada', f.hutang.filter(h => h.kind === 'skd').map(h => h.id).sort().join() === 'id_2,u2,u3' && store.data.certificates.some(c => c.id === 'c9'));
+ok('tautan lama yang hanya ada di perangkat disusulkan ke server', diubah.join() === 'certificates,u1,mr_x');
+f.jenis = 'rx'; const nRx = f.tampil.length; f.jenis = 'skd';
+ok('saringan resep dan surat', nRx + f.tampil.length === f.hutang.length && f.tampil.every(h => h.kind === 'skd'));
+galatUbah = 'ditolak';
+ok('tautan surat yang ditolak server dilaporkan', !!(await store.linkRecordTo('skd', 'u2', 'mr_x')).error && !store.data.certificates.find(c => c.id === 'u2').record_id);
+galatUbah = null; await store.linkRecordTo('skd', 'u2', 'mr_x');
+ok('surat yang tertaut keluar dari daftar', !store.rmDebtsForDoctor('d_1').some(h => h.id === 'u2'));
+
 console.log('\n' + (fails ? `❌ ${fails} gagal` : '✅ semua lolos'));
 process.exit(fails ? 1 : 0);
