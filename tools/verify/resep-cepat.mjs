@@ -13,7 +13,7 @@ const { supabase } = await import('../../js/supabase.js');
 window.__store = store;
 sessionStorage.setItem('medconnect_user', JSON.stringify({ id: 'u_doc1', role: 'doctor' }));
 await import('../../js/rekam-suara.js');
-const { doctorResepCepat, doctorEMRNew, doctorPrescriptions } = await import('../../js/pages/doctor.js');
+const { doctorResepCepat, doctorEMRNew, doctorPrescriptions, doctorRmDebt } = await import('../../js/pages/doctor.js');
 
 let fails = 0;
 const ok = (n, c) => { if (!c) fails++; console.log(`  ${c ? '✅' : '❌'} ${n}`); };
@@ -65,6 +65,24 @@ ok('tanggal rekam medisnya mengikuti hari resepnya', susul.visitDate === tgl);
 await simpan(susul);
 ok('kedua resep hari itu tersambung', ['rx_k1', 'rx_k2'].every(id => store.data.prescriptions.find(r => r.id === id).record_id === susul.rmBaru.id));
 ok('jenis kunjungan diambil dari kedatangan hari itu, bukan hari ini', susul.rmBaru.payment_type === 'bpjs' && !store.data.patient_checkins.find(c => c.id === 'c_kini').medical_record_id);
+
+// Tanggal di daftar kewajiban, banner, dan surat
+store.data.prescriptions.push(lama('rx_k4'));
+store.data.medical_records.push({ id: 'mr_dulu', patient_id: P, doctor_id: dok, visit_date: '2026-01-05', diagnosis: 'Gastritis' });
+store.data.medical_records = store.data.medical_records.filter(r => r.patient_id !== P || r.id === 'mr_dulu');
+const panjang = d => new Date(d + 'T00:00:00').toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+doctorRmDebt();
+const kartu = window.__rmHutang.find(h => h.id === 'rx_k4');
+ok('daftar kewajiban menyebut tanggal resep dan konsultasi sebelumnya', kartu.tanggal === panjang(tgl) && kartu.sebelumnya === panjang('2026-01-05') + ', Gastritis');
+const biasa = bukaRm();
+ok('Kunjungan Baru biasa: bertanggal hari ini dan menawarkan tanggal resep lama', biasa.f.visitDate === hariIni && biasa.html.includes('data-hutang-lama') && biasa.html.includes('/new/rx/rx_k4'));
+const dariHutang = bukaRm({ debtKind: 'rx', debtId: 'rx_k4' }).html;
+ok('formulirnya menyebut tanggal resep dan konsultasi sebelumnya', dariHutang.includes('Tanggal resep: <b>' + panjang(tgl)) && dariHutang.includes(panjang('2026-01-05') + ', Gastritis'));
+const besok = new Date(); besok.setDate(besok.getDate() + 1);
+const surat = (id, letter_date) => ({ id, cert_type: 'skd', patient_id: P, doctor_name: store.getDoctor(dok).full_name, details: { letter_date }, issued_at: new Date().toISOString() });
+store.data.certificates = [surat('s_lalu', tgl), surat('s_besok', besok.toLocaleDateString('en-CA'))];
+ok('dari surat: tanggalnya mengikuti surat', bukaRm({ debtKind: 'skd', debtId: 's_lalu' }).f.visitDate === tgl);
+ok('surat bertanggal besok: memakai hari surat dibuat', bukaRm({ debtKind: 'skd', debtId: 's_besok' }).f.visitDate === hariIni);
 
 // Server menolak tautan
 store.data.prescriptions.push({ ...lama('rx_k3') });

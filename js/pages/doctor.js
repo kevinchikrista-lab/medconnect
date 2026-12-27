@@ -28,6 +28,21 @@ function formatDate(d) {
   return date.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+// Nama harinya ikut disebut: itu yang membantu mengingat kunjungannya.
+function tanggalHari(d) {
+  if (!d) return '-';
+  const t = new Date(String(d).slice(0, 10) + 'T00:00:00');
+  return isNaN(t) ? String(d) : t.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+// 'Konsultasi sebelumnya' pada kewajiban rekam medis: teks biasa, belum di-escape.
+function teksKunjunganSebelum(patientId, tanggal) {
+  const r = store.kunjunganSebelum(patientId, tanggal);
+  if (!r) return 'belum ada yang tercatat';
+  const hari = String(r.visit_date).slice(0, 10);
+  return tanggalHari(hari) + (hari === tanggal ? ' (hari yang sama)' : '') + (r.diagnosis ? ', ' + r.diagnosis : '');
+}
+
 // ---------------------------------------------------------------------------
 // PRIVASI REKAM MEDIS
 //
@@ -1868,8 +1883,13 @@ export function doctorEMRNew(params) {
   const daftarHutang = store.rmDebtsForVisit(doc && doc.id, patient.id, params.debtKind, params.debtId);
   const hutangIni = daftarHutang[0] || null;
   window.__rmDebt = daftarHutang.map(h => ({ kind: h.kind, id: h.id }));
-  // Rekam medis yang diisi belakangan tetap bertanggal hari resepnya ditulis.
-  const tanggalAwal = (hutangIni && hutangIni.kind === 'rx' && hutangIni.date) || todayLocal();
+  // Rekam medis yang diisi belakangan tetap bertanggal hari resep/suratnya dibuat.
+  const tanggalAwal = (hutangIni && hutangIni.date) || todayLocal();
+  // Dibuka lewat Kunjungan Baru biasa: resep/surat lama yang belum punya rekam
+  // medis ditawarkan, satu tombol per tanggal.
+  const hutangLama = params.debtKind || !doc ? [] : store.rmDebtsForDoctor(doc.id)
+    .filter(h => h.patient_id === patient.id && !daftarHutang.some(x => x.id === h.id))
+    .filter((h, i, a) => h.kind !== 'rx' || a.findIndex(x => x.kind === 'rx' && x.date === h.date) === i);
   const oldRecords = store.getRecords(patient.id);
   window.__oldRecords = oldRecords.map(r => ({
     id: r.id, visit_date: r.visit_date || '', diagnosis: r.diagnosis || '', diagnosis_secondary: r.diagnosis_secondary || '', anamnesis: r.anamnesis || '',
@@ -2043,9 +2063,17 @@ export function doctorEMRNew(params) {
         ${hutangIni ? `
         <div data-hutang-rm class="mb-4 px-4 py-3 rounded-2xl bg-amber-50 border-2 border-amber-200">
           <p class="text-sm font-bold text-amber-900">${resepSudahAda ? 'Rekam medis untuk resep yang sudah dikirim' : 'Melunasi kewajiban rekam medis'}</p>
+          <p data-tanggal-rm class="text-[13px] text-amber-900 mt-1">Tanggal ${hutangIni.kind === 'rx' ? 'resep' : 'surat'}: <b>${tanggalHari(hutangIni.date)}</b></p>
+          <p class="text-[12.5px] text-amber-900 break-words">Konsultasi sebelumnya: ${escHtml(teksKunjunganSebelum(patient.id, hutangIni.date))}</p>
           ${daftarHutang.map(h => `<p class="text-[12.5px] text-amber-900 leading-relaxed mt-0.5 break-words"><b>${escHtml(h.label)}</b>: ${escHtml(h.detail)}</p>`).join('')}
           <p class="text-[12px] text-amber-800 leading-relaxed mt-0.5">${resepSudahAda ? 'Resepnya tersambung ke rekam medis ini saat disimpan dan tidak dikirim ulang.' : 'Tautannya dipasang otomatis begitu tersimpan.'}</p>
           ${resepSudahAda && !params.debtKind ? `<a href="#/doctor/emr/${patient.id}/new/terpisah/0" class="inline-block mt-1.5 text-[12px] font-semibold text-amber-900 underline">Ini kunjungan lain, jangan sambungkan</a>` : ''}
+        </div>` : ''}
+        ${hutangLama.length ? `
+        <div data-hutang-lama class="mb-4 px-4 py-3 rounded-2xl bg-amber-50 border border-amber-200">
+          <p class="text-sm font-bold text-amber-900">Pasien ini masih punya kewajiban rekam medis</p>
+          <p class="text-[12px] text-amber-800 mt-0.5">Untuk melunasinya, pilih tanggalnya. Tanggal kunjungan akan terisi sendiri.</p>
+          <div class="flex flex-wrap gap-2 mt-2">${hutangLama.map(h => `<a href="#/doctor/emr/${patient.id}/new/${h.kind}/${h.id}" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-amber-900 bg-white border border-amber-300">${h.kind === 'rx' ? 'Resep' : 'Surat'} ${tanggalHari(h.date)}</a>`).join('')}</div>
         </div>` : ''}
         <div class="grid lg:grid-cols-[1fr_320px] gap-4 items-start">
         <div class="min-w-0">
@@ -2070,7 +2098,7 @@ export function doctorEMRNew(params) {
               </div>
               <p class="text-xs text-gray-400 mt-1" x-show="visitType==='both'">Akan membuat 2 rekam medis terpisah (konsultasi + vaksinasi) di waktu yang sama.</p>
             </div>
-            <div><label class="block text-xs text-gray-500 mb-1">Tanggal Kunjungan *</label><input type="date" x-model="visitDate" @change="vaxPola && isiOtomatisVax()" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
+            <div><label class="block text-xs text-gray-500 mb-1">Tanggal Kunjungan *</label><input type="date" x-model="visitDate" @change="vaxPola && isiOtomatisVax()" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50">${hutangIni ? `<p x-show="visitDate === '${tanggalAwal}'" class="text-[11px] text-amber-700 mt-1">Terisi otomatis dari tanggal ${hutangIni.kind === 'rx' ? 'resep' : 'surat'}.</p>` : ''}</div>
             <div><label class="block text-xs text-gray-500 mb-1">Lokasi / Tempat *</label><select x-model="form.location" @change="onLokasiBerubah()" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50">${locations.map(l=>`<option>${l}</option>`).join('')}<option>Lainnya</option></select></div>
             <div x-show="form.location === 'Home Care'" x-cloak class="sm:col-span-3">
               <label class="block text-xs text-gray-500 mb-1">Alamat Home Care (rumah yang dikunjungi) *</label>
@@ -3611,14 +3639,16 @@ export function doctorVaksin() {
 
 export function doctorRmDebt() {
   const doc = getDoctor();
-  const hutang = store.rmDebtsForDoctor(doc?.id);
+  const hutang = store.rmDebtsForDoctor(doc?.id).map(h => ({
+    ...h, tanggal: tanggalHari(h.date), sebelumnya: teksKunjunganSebelum(h.patient_id, h.date),
+  }));
   // Kunjungan yang sudah tercatat untuk tiap pasien pada daftar ini —
   // dipakai pilihan "tautkan ke kunjungan yang sudah ada".
   const kunjungan = {};
   [...new Set(hutang.map(h => h.patient_id))].forEach(pid => {
     kunjungan[pid] = store.getRecords(pid).map(r => ({
       id: r.id,
-      label: (r.visit_date || '') + ' — ' + (r.diagnosis || r.anamnesis || 'Kunjungan'),
+      label: (r.visit_date ? formatDate(r.visit_date) : '') + ' — ' + (r.diagnosis || r.anamnesis || 'Kunjungan'),
     }));
   });
   window.__rmHutang = hutang;
@@ -3678,7 +3708,9 @@ export function doctorRmDebt() {
                     <span x-show="h.from_pharmacy" x-cloak class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600">dari apotek</span>
                   </div>
                   <p class="font-semibold text-gray-800 mt-2" x-text="h.patient_name"></p>
-                  <p class="text-xs text-gray-500" x-text="h.label + (h.date ? ' · ' + h.date : '')"></p>
+                  <p class="text-[13px] text-gray-800 mt-0.5"><span x-text="h.kind === 'rx' ? 'Tanggal resep: ' : 'Tanggal surat: '"></span><b x-text="h.tanggal"></b></p>
+                  <p class="text-xs text-gray-500 break-words" x-text="'Konsultasi sebelumnya: ' + h.sebelumnya"></p>
+                  <p class="text-xs text-gray-500 mt-1" x-text="h.label"></p>
                   <p class="text-xs text-gray-500 mt-0.5" x-text="h.detail"></p>
                   <!-- Umur hutangnya disebut: yang menua paling sulit ditulis,
                        karena kejadiannya sudah tidak diingat lagi. -->
