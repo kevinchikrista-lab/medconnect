@@ -1,3 +1,4 @@
+import { kolomDiagnosisSehat } from '../diagnosis-sehat.js';
 import { fotoResepXData, fotoResepTombol, fotoResepModal } from '../foto-resep.js';
 import { store } from '../store.js';
 import { CONFIG } from '../config.js';
@@ -1030,7 +1031,7 @@ export function pharmacyCertificates() {
     dokterId: (window.__skdDokterApotek && window.__skdDokterApotek[0] && window.__skdDokterApotek[0].id) || '',
     skd: { letter_date: '${hariIni}', birth_date: '', gender: '', address: '',
       berat_badan: '', tinggi_badan: '', tekanan_darah: '', nadi: '',
-      keperluan: '', kesimpulan: 'SEHAT FISIK DAN MENTAL',
+      keperluan: '', diagnosis_rm: '', kesimpulan: 'SEHAT FISIK DAN MENTAL',
       diagnosis: '', rest_days: '', from_date: '${hariIni}', to_date: '' },
     ${pasienBaruXData("this.pasienId = p.id; this.cari = p.full_name || p.name || '';")}
     get pasienTersaring() {
@@ -1202,7 +1203,7 @@ export function pharmacyCertificates() {
                 <div><label class="block text-xs text-gray-600 mb-1">Tekanan Darah (MMHG)</label><input type="text" x-model="skd.tekanan_darah" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="120/80"></div>
                 <div><label class="block text-xs text-gray-600 mb-1">Nadi (X/MIN)</label><input type="text" x-model="skd.nadi" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
               </div>
-              <div><label class="block text-xs text-gray-600 mb-1">Dipergunakan untuk</label><input type="text" x-model="skd.keperluan" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="cth: Melamar pekerjaan"></div>
+              <div><label class="block text-xs text-gray-600 mb-1">Dipergunakan untuk</label><input type="text" x-model="skd.keperluan" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="cth: Melamar pekerjaan"></div>${kolomDiagnosisSehat()}
               <div><label class="block text-xs text-gray-600 mb-1">Kesimpulan</label><input type="text" x-model="skd.kesimpulan" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
             </div>
 

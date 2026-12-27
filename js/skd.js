@@ -122,6 +122,7 @@ export async function createSKD(opts) {
     tinggi_badan: isSehat ? (opts.tinggi_badan || '') : '',
     tekanan_darah: isSehat ? (opts.tekanan_darah || '') : '',
     nadi: isSehat ? (opts.nadi || '') : '',
+    diagnosis_rm: isSehat ? (opts.diagnosis_rm || '') : '',
     golongan_darah: isSehat ? (opts.golongan_darah || '') : '',
     buta_warna: isSehat ? (opts.buta_warna || '') : '',
     diagnosis: isSehat ? '' : (opts.diagnosis || ''),

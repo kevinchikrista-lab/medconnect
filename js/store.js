@@ -3,7 +3,7 @@ import { sandiAwal } from './sandi.js';
 import { teksUsia } from './usia.js';
 import { CONFIG } from './config.js';
 import { supabase } from './supabase.js';
-import { ICD10, kodeVaksin } from './icd10.js';
+import { ICD10, kodeVaksin, kodeSuratSehat } from './icd10.js';
 import { produkVaksin, kunciKfaVaksin, kunciBatch } from './vaksin-satusehat.js';
 import { IDAI_META, IDAI_SEED, AMBANG_TELAT_HARI, KOLOM_USIA, tambahUsia, selisihHari as selisihHariIdai, umurLabel, usiaKeBulan, kolomUntukBulan } from './idai.js';
 
@@ -717,17 +717,84 @@ class Store {
     return certs.filter(c => c.details && c.details.approval && c.details.approval.status === 'pending' && c.details.approval.doctor_id === doctorId);
   }
 
-  async approveSKD(certId) {
+  async approveSKD(certId, kodeDiagnosis = '') {
     const cert = await this.getCertificateById(certId);
     if (!cert) return { error: 'Surat tidak ditemukan' };
     const prev = cert.details || {};
     const details = { ...prev, approval: { ...(prev.approval || {}), status: 'approved', reject_reason: '', approved_at: new Date().toISOString() } };
+    if (kodeDiagnosis) details.diagnosis_rm = kodeDiagnosis;
     await this.updateCertificate(certId, { details });
     // Let the admin who drafted it know it's now valid.
     if (prev.approval && prev.approval.created_by) {
       this.addNotification(prev.approval.created_by, 'Surat Disahkan', `Surat Keterangan ${cert.perihal || ''} untuk ${cert.patient_name || 'pasien'} (${cert.cert_number || ''}) telah disetujui (ACC) & sah.`, 'system');
     }
-    return { success: true };
+    if (String(cert.perihal || '').toUpperCase() !== 'SEHAT') return { success: true };
+    return { success: true, rm: await this.rmDariSuratSehat(certId, kodeDiagnosis) };
+  }
+
+  // Isi rekam medis dari surat sehat. Hanya menyalin yang tertulis di suratnya;
+  // yang tidak diperiksa tidak ditulis seolah-olah normal.
+  isiRmSuratSehat(c, kodeDiagnosis = '') {
+    const d = c.details || {}, v = (x) => String(x || '').trim();
+    const dokterId = (d.approval && d.approval.doctor_id) || ((this.data.doctors || []).find(x => this._skdMilikDokter(c, x.id)) || {}).id || '';
+    const dx = ICD10.find(x => x.code === (kodeDiagnosis || d.diagnosis_rm || kodeSuratSehat(d.keperluan)));
+    const norm = (x) => this.normalizeName(x);
+    const kop = norm(d.kop && d.kop.name), tempat = this.getLocationNames();
+    const klinik = tempat.find(n => norm(n).includes('kasih anugerah prima')) || tempat.find(n => /klinik/i.test(n)) || tempat[0] || '';
+    return {
+      patient_id: c.patient_id, doctor_id: dokterId, visit_type: 'consultation', visit_date: this._tanggalSurat(c),
+      location: (kop && tempat.find(n => norm(n) === kop)) || klinik,
+      anamnesis: 'Pemeriksaan untuk surat keterangan sehat.' + (v(d.keperluan) ? ' Keperluan: ' + v(d.keperluan) + '.' : ''),
+      examination: [v(d.buta_warna) && 'Buta warna: ' + v(d.buta_warna), v(d.golongan_darah) && 'Golongan darah: ' + v(d.golongan_darah),
+        v(d.kesimpulan) && 'Kesimpulan: ' + v(d.kesimpulan)].filter(Boolean).join('\n'),
+      diagnosis: dx.code + ' - ' + dx.name_id, diagnosis_code: dx.code, diagnosis_secondary: '', therapy: '',
+      vital_signs: { td: v(d.tekanan_darah), nadi: v(d.nadi), suhu: '', rr: '', spo2: '', bb: v(d.berat_badan), tb: v(d.tinggi_badan) },
+      follow_up_date: '', follow_up_notes: '',
+      notes: 'Dibuat otomatis dari Surat Keterangan Sehat ' + (c.cert_number || '') + ' yang di-ACC dokter.',
+    };
+  }
+
+  // Konsultasi dokter yang sama di hari surat itu: suratnya ditautkan ke sana,
+  // supaya tidak ada rekam medis kembar.
+  _rmHariSurat(isi) {
+    return (this.data.medical_records || []).find(r => r.patient_id === isi.patient_id && r.doctor_id === isi.doctor_id
+      && String(r.visit_date || '').slice(0, 10) === isi.visit_date && r.visit_type !== 'vaccination') || null;
+  }
+
+  // Kalau gagal, suratnya tetap sah dan tetap tercatat di Kewajiban RM.
+  async rmDariSuratSehat(certId, kodeDiagnosis = '') {
+    const c = await this.getCertificateById(certId);
+    if (!c) return { error: 'Surat tidak ditemukan.' };
+    if (c.record_id || (c.details && c.details.record_id)) return { success: true, sudahAda: true };
+    if (String(c.perihal || '').toUpperCase() !== 'SEHAT') return { error: 'Hanya untuk surat keterangan sehat.' };
+    if (((c.details && c.details.approval && c.details.approval.status) || 'approved') !== 'approved') return { error: 'Surat ini belum di-ACC.' };
+    const isi = this.isiRmSuratSehat(c, kodeDiagnosis);
+    if (!isi.patient_id || !isi.doctor_id || !isi.visit_date) return { error: 'Pasien, dokter, atau tanggal pada surat tidak lengkap.' };
+    if (!this.data.certificates) this.data.certificates = [];
+    const lokal = this.data.certificates.findIndex(x => x.id === c.id);
+    if (lokal < 0) this.data.certificates.push(c); else this.data.certificates[lokal] = c;
+    const ada = this._rmHariSurat(isi);
+    const rec = ada || await this.createRecord(isi);
+    if (!CONFIG.DEMO_MODE && String(rec.id).startsWith('id_')) {
+      if (!ada) { this.data.medical_records = this.data.medical_records.filter(r => r !== rec); this._save(); }
+      return { error: 'Rekam medis belum tersimpan di server.' };
+    }
+    const t = await this.linkRecordTo('skd', c.id, rec.id);
+    return t.error ? t : { success: true, record: rec, ditautkan: !!ada };
+  }
+
+  // Surat sehat lama milik dokter ini yang belum punya rekam medis, untuk
+  // diperiksa dulu sebelum rekam medisnya dibuat sekaligus.
+  suratSehatTanpaRm(doctorId) {
+    return this.rmDebtsForDoctor(doctorId).filter(h => h.kind === 'skd').map(h => {
+      const c = (this.data.certificates || []).find(x => x.id === h.id);
+      if (!c || String(c.perihal || '').toUpperCase() !== 'SEHAT' || (h.hapus && h.hapus.status === 'usul')) return null;
+      const isi = this.isiRmSuratSehat(c), v = isi.vital_signs;
+      const kurang = [!v.td && 'tensi', !v.nadi && 'nadi', !v.bb && 'berat', !v.tb && 'tinggi'].filter(Boolean);
+      return { id: c.id, nama: h.patient_name, nomor: c.cert_number || '', date: h.date, keperluan: (c.details || {}).keperluan || '',
+        ttv: [v.td && 'TD ' + v.td, v.nadi && 'Nadi ' + v.nadi, v.bb && 'BB ' + v.bb + ' kg', v.tb && 'TB ' + v.tb + ' cm'].filter(Boolean).join(' · '),
+        kode: isi.diagnosis_code, kurang: kurang.join(', '), sudahAdaRm: !!this._rmHariSurat(isi) };
+    }).filter(Boolean);
   }
 
   async rejectSKD(certId, reason) {

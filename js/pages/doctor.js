@@ -1,3 +1,4 @@
+import { kolomDiagnosisSehat, pilihanDiagnosisSehat } from '../diagnosis-sehat.js';
 import { tandaPasien } from '../tanda-pasien.js';
 import { store } from '../store.js';
 import { CONFIG } from '../config.js';
@@ -890,7 +891,7 @@ export function doctorEMR(params) {
       birth_date: '${skdPrefill.birth_date}', gender: '${skdPrefill.gender}', address: '${skdPrefill.address}',
       berat_badan: '${skdPrefill.bb}', tinggi_badan: '${skdPrefill.tb}', tekanan_darah: '${skdPrefill.td}', nadi: '${skdPrefill.nadi}',
       golongan_darah: '${skdPrefill.golongan_darah}', buta_warna: '',
-      keperluan: '', kesimpulan: 'SEHAT FISIK DAN MENTAL',
+      keperluan: '', diagnosis_rm: '', kesimpulan: 'SEHAT FISIK DAN MENTAL',
       diagnosis: '${skdPrefill.diagnosis}', rest_days: '', from_date: '${skdPrefill.today}', to_date: '',
       tujuan_faskes: '', tujuan_dokter: '', anamnesis: '', pemeriksaan: '', penunjang: '',
       terapi: '', alasan: '', harapan: 'Mohon pemeriksaan dan penanganan lebih lanjut sesuai kompetensi.',
@@ -976,7 +977,13 @@ export function doctorEMR(params) {
           surat.lab_catatan = [window.__labCatatanNarkoba, String(this.skd.lab_catatan || '').trim()].filter(Boolean).join(' ');
         }
       }
-      window.__generateSKD(surat);
+      // Surat sehat yang diterbitkan dokter sendiri: sama seperti saat di-ACC.
+      const buatRm = this.skdType === 'sehat' && !this.skdRecordId;
+      Promise.resolve(window.__generateSKD(surat)).then(async function(cert) {
+        if (!buatRm || !cert || !cert.id) return;
+        const r = await window.__store.rmDariSuratSehat(cert.id);
+        window.__showToast && window.__showToast(r.error ? 'RM belum dibuat' : 'RM dibuat', r.error ? r.error + ' Suratnya ada di Kewajiban RM.' : 'Diisi dari surat sehat ini.');
+      });
       this.skdOpen = false;
       this.skdRecordId = '';
       setTimeout(() => this.loadSKD && this.loadSKD(), 600);
@@ -1702,7 +1709,7 @@ export function doctorEMR(params) {
                 <div><label class="block text-xs text-gray-600 mb-1">Golongan Darah</label><select x-model="skd.golongan_darah" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"><option value="">&mdash; pilih &mdash;</option><option>A</option><option>B</option><option>AB</option><option>O</option></select></div>
                 <div><label class="block text-xs text-gray-600 mb-1">Pemeriksaan Buta Warna</label><select x-model="skd.buta_warna" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"><option value="">&mdash; pilih &mdash;</option><option>Normal</option><option>Buta warna parsial (defisiensi merah-hijau)</option><option>Buta warna total</option></select></div>
               </div>
-              <div><label class="block text-xs text-gray-600 mb-1">Dipergunakan untuk</label><input type="text" x-model="skd.keperluan" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="cth: Melamar pekerjaan"></div>
+              <div><label class="block text-xs text-gray-600 mb-1">Dipergunakan untuk</label><input type="text" x-model="skd.keperluan" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="cth: Melamar pekerjaan"></div>${kolomDiagnosisSehat()}
               <div><label class="block text-xs text-gray-600 mb-1">Kesimpulan</label><input type="text" x-model="skd.kesimpulan" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
             </div>
 
@@ -3367,6 +3374,7 @@ export function doctorSKDApproval() {
     async load() {
       this.loading = true;
       try { this.items = await window.__store.getPendingSKDForDoctor(this.docId); } catch(e) { this.items = []; }
+      this.items.forEach(i => { if (!this.kodeSehat[i.id]) this.kodeSehat[i.id] = window.__store.isiRmSuratSehat(i).diagnosis_code; });
       try { this.vaxItems = await window.__store.getPendingVaccinationsForDoctor(this.docId); } catch(e) { this.vaxItems = []; }
       // Resep yang disusun apotek ikut di sini, bukan hanya di halaman
       // E-Resep. Selama tersebar di dua tempat, yang terlewat di salah satunya
@@ -3428,13 +3436,17 @@ export function doctorSKDApproval() {
       this.load();
     },
     preview(id) { window.__printSKD(id); },
+    // Diagnosis surat sehat: terisi dari keperluannya, bisa diganti sebelum ACC.
+    kodeSehat: {},
     async approve(item) {
-      if (!confirm('Setujui & sahkan surat ' + item.cert_number + ' untuk ' + item.patient_name + '?')) return;
+      const sehat = String(item.perihal || '').toUpperCase() === 'SEHAT';
+      if (!confirm('Setujui & sahkan surat ' + item.cert_number + ' untuk ' + item.patient_name + '?' + (sehat ? ' Rekam medisnya dibuat otomatis dari isi surat ini.' : ''))) return;
       // Open the print window now (still inside the click) so it isn't blocked
       // after the async approve; fill it with the finalized letter afterwards.
       const w = window.open('', '_blank');
       if (w) w.document.write(window.__skdLoadingDoc);
-      await window.__store.approveSKD(item.id);
+      const acc = await window.__store.approveSKD(item.id, this.kodeSehat[item.id] || '');
+      if (acc && acc.rm) window.__showToast && window.__showToast(acc.rm.error ? 'Surat sah, RM belum dibuat' : 'Surat sah, RM dibuat', acc.rm.error ? acc.rm.error + ' Suratnya ada di Kewajiban RM.' : (acc.rm.ditautkan ? 'Suratnya ditautkan ke kunjungan hari itu.' : 'Tanda vital diambil dari surat.'));
       const cert = await window.__store.getCertificateById(item.id);
       window.__renderSKDInto(w, cert);
       this.load();
@@ -3603,6 +3615,10 @@ export function doctorSKDApproval() {
                   <p class="text-xs text-gray-500" x-text="'No. ' + item.cert_number"></p>
                   <p class="text-xs text-gray-500" x-show="item.details && item.details.diagnosis" x-text="'Diagnosis: ' + (item.details && item.details.diagnosis)"></p>
                   <p class="text-xs text-gray-500" x-show="item.details && item.details.keperluan" x-text="'Keperluan: ' + (item.details && item.details.keperluan)"></p>
+                  <label x-show="(item.perihal||'').toUpperCase()==='SEHAT'" class="block mt-2">
+                    <span class="block text-xs text-gray-600 mb-1">Diagnosis di rekam medis</span>
+                    <select data-dx-sehat x-model="kodeSehat[item.id]" class="w-full max-w-sm px-2 py-1.5 border border-gray-200 rounded-lg text-xs bg-white">${pilihanDiagnosisSehat()}</select>
+                  </label>
                 </div>
                 <div class="flex gap-2 flex-wrap">
                   <button @click="preview(item.id)" class="px-3 py-1.5 rounded-lg text-xs font-medium text-gray-600 border border-gray-200 hover:bg-gray-50 transition">Lihat Draft</button>
@@ -3668,8 +3684,47 @@ export function doctorVaksin() {
   </div>`;
 }
 
+function sehatDialog() {
+  return `
+    <template x-if="sehatOpen">
+      <div class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <div data-dialog-sehat class="bg-white rounded-3xl w-full max-w-lg max-h-[90vh] flex flex-col">
+          <div class="p-5 pb-3">
+            <h3 class="text-lg font-bold text-gray-800">Buat RM dari surat sehat</h3>
+            <p class="text-xs text-gray-500 mt-1">Hilangkan centang pada surat yang isinya tidak sesuai. Tanggal, tanda vital, dan kesimpulan diambil dari suratnya.</p>
+          </div>
+          <div class="px-5 overflow-y-auto flex-1 divide-y divide-slate-100">
+            <template x-for="s in sehatDaftar" :key="s.id">
+              <div class="py-2.5">
+              <label class="flex items-start gap-3 cursor-pointer">
+                <input type="checkbox" x-model="sehatPilih[s.id]" :disabled="sehatSibuk" class="mt-1 w-4 h-4 shrink-0">
+                <span class="min-w-0">
+                  <span class="block text-sm font-semibold text-gray-800" x-text="s.nama"></span>
+                  <span class="block text-xs text-gray-600 break-words" x-text="s.tanggal + (s.keperluan ? ' · ' + s.keperluan : '')"></span>
+                  <span class="block text-xs text-gray-600" x-text="s.ttv"></span>
+                  <span x-show="s.kurang" class="block text-[11.5px] font-semibold text-red-600" x-text="'Belum ada di surat: ' + s.kurang"></span>
+                  <span x-show="s.sudahAdaRm" class="block text-[11.5px] text-teal-700">Sudah ada kunjungan hari itu, suratnya hanya ditautkan.</span>
+                </span>
+              </label>
+              <select x-show="!s.sudahAdaRm" x-model="s.kode" :disabled="sehatSibuk" aria-label="Diagnosis" class="mt-1.5 ml-7 w-[calc(100%-1.75rem)] px-2 py-1.5 border border-gray-200 rounded-lg text-xs bg-white">${pilihanDiagnosisSehat()}</select>
+              </div>
+            </template>
+          </div>
+          <div class="p-5 pt-3 border-t border-slate-100">
+            <p x-show="sehatHasil" class="text-xs text-gray-700 mb-2 break-words" x-text="sehatHasil"></p>
+            <div class="flex gap-2 justify-end">
+              <button type="button" @click="sehatOpen = false" :disabled="sehatSibuk" class="px-4 py-2 rounded-lg text-sm font-medium text-gray-600 border border-gray-200 disabled:opacity-50">Tutup</button>
+              <button type="button" data-buat-sehat @click="buatSehat()" :disabled="sehatSibuk || !sehatDipilih.length" class="px-4 py-2 rounded-lg text-sm font-medium text-white bg-teal-600 disabled:opacity-50" x-text="'Buat ' + sehatDipilih.length + ' Rekam Medis'"></button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </template>`;
+}
+
 export function doctorRmDebt() {
   const doc = getDoctor();
+  window.__tanggalHari = tanggalHari;
   // Kunjungan yang sudah tercatat ikut dibawa untuk pilihan "tautkan ke
   // kunjungan yang sudah ada".
   const ambil = () => store.rmDebtsForDoctor(doc?.id).map(h => ({
@@ -3686,6 +3741,30 @@ export function doctorRmDebt() {
     ${rmHapusXData(ambil)}
     pilihan: {},
     sibuk: '',
+    // Surat sehat lama: daftarnya diperiksa dokter dulu, baru dibuatkan RM.
+    sehatOpen: false, sehatDaftar: [], sehatPilih: {}, sehatSibuk: false, sehatHasil: '',
+    get sehatJumlah() { return this.hutang.length ? window.__store.suratSehatTanpaRm(this.docId).length : 0; },
+    get sehatDipilih() { return this.sehatDaftar.filter(s => this.sehatPilih[s.id]); },
+    bukaSehat() {
+      this.sehatDaftar = window.__store.suratSehatTanpaRm(this.docId).map(s => ({ ...s, tanggal: window.__tanggalHari(s.date) }));
+      this.sehatPilih = Object.fromEntries(this.sehatDaftar.map(s => [s.id, !s.kurang]));
+      this.sehatHasil = ''; this.sehatOpen = true;
+    },
+    async buatSehat() {
+      if (this.sehatSibuk || !this.sehatDipilih.length) return;
+      this.sehatSibuk = true;
+      const daftar = this.sehatDipilih; let jadi = 0; const gagal = [];
+      for (const s of daftar) {
+        this.sehatHasil = 'Membuat ' + (jadi + gagal.length + 1) + ' dari ' + daftar.length + '...';
+        const r = await window.__store.rmDariSuratSehat(s.id, s.kode).catch(e => ({ error: e.message }));
+        if (r.error) gagal.push(s.nama + ': ' + r.error); else jadi++;
+      }
+      this.sehatSibuk = false; this.segarkan();
+      const sisa = window.__store.suratSehatTanpaRm(this.docId).map(s => s.id);
+      this.sehatDaftar = this.sehatDaftar.filter(s => sisa.includes(s.id));
+      this.sehatHasil = jadi + ' rekam medis selesai.' + (gagal.length ? ' Gagal: ' + gagal.join('; ') : '');
+      if (!gagal.length) { this.sehatOpen = false; window.__showToast && window.__showToast('Selesai', this.sehatHasil); }
+    },
     kunjunganUntuk(h) { return h.kunjungan || []; },
     urlBuatRm(h) { return '#/doctor/emr/' + h.patient_id + '/new/' + h.kind + '/' + h.id; },
     lamaHari(h) {
@@ -3707,6 +3786,7 @@ export function doctorRmDebt() {
   }" x-init="muatHapus()" class="min-h-screen bg-wash">
     ${doctorSidebar('rm-debt')}
     ${rmHapusDialog()}
+    ${sehatDialog()}
     <div class="transition-all duration-300" :class="sideOpen ? 'lg:ml-64' : 'ml-0'">
       ${doctorHeader(doc)}
       <main class="p-4 lg:p-6 max-w-4xl mx-auto">
@@ -3716,6 +3796,13 @@ export function doctorRmDebt() {
         </div>
         <p class="text-sm text-gray-500 mb-6">Resep dan surat keterangan yang sudah <b>sah atas nama Anda</b> tetapi belum punya rekam medis. Setiap tindakan medis perlu dasar tertulis &mdash; tanpa itu, resep atau suratnya tidak bisa dipertanggungjawabkan bila dipersoalkan.</p>
         ${rmUsulanKotak()}
+        <div data-sehat x-show="sehatJumlah > 0" x-cloak class="mb-5 bg-teal-50 border border-teal-200 rounded-3xl p-4 flex items-center justify-between gap-3 flex-wrap">
+          <div class="flex-1 min-w-[200px]">
+            <p class="text-sm font-bold text-teal-900"><span x-text="sehatJumlah"></span> surat sehat belum punya rekam medis</p>
+            <p class="text-xs text-teal-800 mt-0.5">Rekam medisnya bisa dibuat dari isi suratnya. Periksa daftarnya dulu.</p>
+          </div>
+          <button type="button" @click="bukaSehat()" class="px-3 py-2 rounded-lg text-xs font-semibold text-white bg-teal-600 shrink-0">Periksa Daftar</button>
+        </div>
         <template x-if="hutang.length === 0">
           <div class="bg-white rounded-3xl border border-slate-100 p-8 text-center">
             <p class="text-sm font-semibold text-green-700">Tidak ada kewajiban yang tertunggak.</p>
