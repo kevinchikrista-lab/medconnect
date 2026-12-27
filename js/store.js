@@ -732,6 +732,23 @@ class Store {
     return { success: true, rm: await this.rmDariSuratSehat(certId, kodeDiagnosis) };
   }
 
+  // Pencarian pasien di halaman Buat Surat. Kasir & apoteker tidak membaca
+  // tabel pasien, jadi server yang mencarikan identitasnya saja.
+  async cariPasienSurat(q) {
+    if (CONFIG.DEMO_MODE || !['kasir', 'apoteker'].includes(this._peranSesi())) return this.searchPatients(q, 10);
+    const r = await supabase.rpc('surat_cari_pasien', { p_q: q });
+    return Array.isArray(r) ? r : { error: (r && (r.message || r.error)) || 'Pencarian gagal. Coba lagi.' };
+  }
+
+  // Melengkapi data pasien sebelum suratnya dibuat.
+  async siapkanPasienSurat(p, isi) {
+    if (CONFIG.DEMO_MODE || !['kasir', 'apoteker'].includes(this._peranSesi())) return this.updatePatientProfile(p.id, isi) || {};
+    const r = await supabase.rpc('surat_lengkapi_pasien', { p_id: p.id, p: isi });
+    if (!r || !r.id) return { error: (r && (r.message || r.error)) || 'Data pasien gagal disiapkan.' };
+    this.data.patients = this.data.patients.filter(x => x.id !== r.id).concat(r);
+    return r;
+  }
+
   // Isi rekam medis dari surat sehat. Hanya menyalin yang tertulis di suratnya;
   // yang tidak diperiksa tidak ditulis seolah-olah normal.
   isiRmSuratSehat(c, kodeDiagnosis = '') {
@@ -750,7 +767,7 @@ class Store {
       diagnosis: dx.code + ' - ' + dx.name_id, diagnosis_code: dx.code, diagnosis_secondary: '', therapy: '',
       vital_signs: { td: v(d.tekanan_darah), nadi: v(d.nadi), suhu: '', rr: '', spo2: '', bb: v(d.berat_badan), tb: v(d.tinggi_badan) },
       follow_up_date: '', follow_up_notes: '',
-      notes: 'Dibuat otomatis dari Surat Keterangan Sehat ' + (c.cert_number || '') + ' yang di-ACC dokter.',
+      notes: 'Dibuat otomatis dari Surat Keterangan Sehat ' + (c.cert_number || '') + ' yang di-ACC dokter.' + (v(d.ttv_oleh) ? ' Tanda vital diperiksa oleh ' + v(d.ttv_oleh) + '.' : ''),
     };
   }
 
@@ -793,7 +810,7 @@ class Store {
       const kurang = [!v.td && 'tensi', !v.nadi && 'nadi', !v.bb && 'berat', !v.tb && 'tinggi'].filter(Boolean);
       return { id: c.id, nama: h.patient_name, nomor: c.cert_number || '', date: h.date, keperluan: (c.details || {}).keperluan || '',
         ttv: [v.td && 'TD ' + v.td, v.nadi && 'Nadi ' + v.nadi, v.bb && 'BB ' + v.bb + ' kg', v.tb && 'TB ' + v.tb + ' cm'].filter(Boolean).join(' · '),
-        kode: isi.diagnosis_code, kurang: kurang.join(', '), sudahAdaRm: !!this._rmHariSurat(isi) };
+        ttvOleh: (c.details || {}).ttv_oleh || '', kode: isi.diagnosis_code, kurang: kurang.join(', '), sudahAdaRm: !!this._rmHariSurat(isi) };
     }).filter(Boolean);
   }
 
@@ -2568,6 +2585,13 @@ class Store {
       const baru = { ...r, user_id: r.profile_id };
       this.data.patients.push(baru); this._save();
       return { success: true, patient: baru };
+    }
+
+    if (['kasir', 'apoteker'].includes(this._peranSesi())) {
+      const r = await supabase.rpc('surat_daftar_pasien', { p: isi });
+      if (!r || !r.id) return { success: false, error: (r && (r.message || r.error)) || 'Gagal menyimpan data pasien.' };
+      this.data.patients.push(r); this._save();
+      return { success: true, patient: r };
     }
 
     const profileRes = await supabase.insert('profiles', {
@@ -7690,6 +7714,10 @@ class Store {
     this._save();
     if (!CONFIG.DEMO_MODE && this._peranSesi() === 'pharmacy') {
       supabase.rpc('apotek_beri_tahu', { p_profile: userId, p_title: title, p_message: message, p_type: type }).catch(() => {});
+      return;
+    }
+    if (!CONFIG.DEMO_MODE && ['kasir', 'apoteker'].includes(this._peranSesi())) {
+      supabase.rpc('surat_beri_tahu', { p_profile: userId, p_title: title, p_message: message }).catch(() => {});
       return;
     }
     // Dokter tidak selalu boleh membaca pemberitahuan orang lain, jadi barisnya

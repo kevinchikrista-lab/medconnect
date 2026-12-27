@@ -1196,6 +1196,7 @@ export function posPage() {
         <nav class="flex-1 flex gap-1 overflow-x-auto mx-2">${tabsHtml()}</nav>
         <div class="flex items-center gap-2 shrink-0">
           <span class="hidden md:block text-right leading-tight"><span class="block text-sm font-semibold text-ink" x-text="myName"></span><span class="block text-[10.5px] text-faint" x-text="isOwner ? 'Owner' : (isManager ? 'Manajemen' : 'Kasir')"></span></span>
+          <a href="#/surat" class="px-3 py-2 rounded-lg text-sm font-semibold text-teal-700 bg-teal-50 whitespace-nowrap">Surat Sehat</a>
           <a x-show="home" :href="home" class="p-2 rounded-lg hover:bg-wash" title="Kembali ke dashboard"><span class="ms text-[21px] text-muted">dashboard</span></a>
           <button type="button" @click="logout()" class="p-2 rounded-lg hover:bg-wash" title="Keluar"><span class="ms text-[21px] text-muted">logout</span></button>
         </div>

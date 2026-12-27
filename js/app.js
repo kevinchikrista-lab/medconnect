@@ -15,6 +15,7 @@ import { verifyPage } from './pages/verify.js';
 import { konfirmasiPage } from './pages/konfirmasi.js';
 import { publicLandingPage, publicArticleDetail, publicGuestBooking } from './pages/landing.js';
 import { adminHakAkses, hakAksesData } from './pages/hakakses.js';
+import { suratPage, suratApp, PERAN_SURAT } from './pages/surat.js';
 import { apotekerPage, apotekerApp } from './pages/apoteker.js';
 import { issueSKD, printSKDById, renderSKDInto, SKD_LOADING_DOC } from './skd.js';
 import { editSKD } from './skdedit.js';
@@ -26,6 +27,7 @@ window.__store = store;
 window.adminUsersData = adminUsersData;
 window.hakAksesData = hakAksesData;
 window.apotekerApp = apotekerApp;
+window.suratApp = suratApp;
 window.__issueSKD = issueSKD;
 window.__generateSKD = issueSKD; // backward-compatible alias
 window.__printSKD = printSKDById;
@@ -233,6 +235,13 @@ router.beforeEach = (path, meta) => {
     return false;
   }
 
+  // Buat Surat Sehat: akun staf mana pun. Dokter dan apotek punya formnya sendiri.
+  if (path === '/surat') {
+    if (PERAN_SURAT.includes(user.role)) return true;
+    window.location.hash = { doctor: '#/doctor/dashboard', pharmacy: '#/pharmacy/certificates' }[user.role] || '#/login';
+    return false;
+  }
+
   // POS Kasir (myprima.id/poscashier): kasir, manager, Super Admin (manajemen)
   // dan Owner. Pembatasan per menu di dalamnya ditegakkan lagi di server
   // (lihat supabase-pos.sql).
@@ -299,6 +308,7 @@ router.add('/booking-tamu/:serviceId', (p) => render(publicGuestBooking, p));
 // Auth pages
 router.add('/login', () => render(loginPage));
 router.add('/poscashier', () => render(posPage));
+router.add('/surat', () => render(suratPage));
 router.add('/apoteker', () => render(apotekerPage));
 router.add('/register', () => render(registerPage));
 router.add('/forgot-password', () => render(forgotPasswordPage));

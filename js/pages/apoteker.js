@@ -90,6 +90,7 @@ export function apotekerPage() {
       <div class="px-4 h-[60px] flex items-center gap-3">
         <img src="assets/logos/medconnect-logo.svg" alt="${CONFIG.APP_NAME}" class="h-7 w-auto shrink-0">
         <nav class="flex-1 flex gap-1 overflow-x-auto">${tab('stok', 'Stok')}${tab('beli', '<span x-text="antre.length ? \'Pembelian (\' + antre.length + \')\' : \'Pembelian\'">Pembelian</span>')}</nav>
+        <a href="#/surat" class="px-3 py-2 rounded-lg text-sm font-semibold text-teal-700 bg-teal-50 whitespace-nowrap">Surat Sehat</a>
         <span class="hidden sm:block text-sm font-semibold text-ink" x-text="nama"></span>
         <button type="button" @click="keluar()" class="p-2 rounded-lg hover:bg-wash" title="Keluar" aria-label="Keluar"><span class="ms text-[21px] text-muted">logout</span></button>
       </div>
