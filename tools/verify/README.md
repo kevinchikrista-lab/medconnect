@@ -51,3 +51,5 @@ Semuanya di dalam satu transaksi yang dibatalkan di akhir.
 `rm-hapus.sql` membuat tabel dasarnya sendiri; cukup siapkan peran `anon`/`authenticated` dan `auth.uid()` di database kosong.
 
 `alur-kunjungan.sql` diuji di database yang sama dengan `stok-keuangan.sql`, sesudah `supabase-alur-kunjungan.sql`.
+
+`arus-kas-peringatan.sql` diuji di database yang sama, sesudah `supabase-arus-kas-peringatan.sql`.

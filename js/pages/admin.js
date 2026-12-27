@@ -8,6 +8,7 @@ import { kfaBlok } from '../kfa.js';
 import { supabase } from '../supabase.js';
 import { homeCareNewPage, homeCareHistoryPage } from './homecare.js';
 import { waHref, waKontrolMsg, waVaksinMsg, waButton, waSapaMsg, waMsgB64 } from '../wa.js';
+import { peringatanDashboardHtml } from './pos-keuangan.js';
 import { crmSetup, crmXData, crmBody } from './crm.js';
 import { stockXData, stockBody } from './stock.js';
 import { tasksSetup, tasksXData, tasksBody, calendarTasksSetup, calendarTasksXData, calendarTasksBlock } from './tasks.js';
@@ -49,6 +50,7 @@ export function adminDashboard() {
       ${adminHeader()}
       <main class="p-4 lg:p-6 max-w-7xl mx-auto">
         <h2 class="text-2xl font-bold text-gray-800 mb-6">Dashboard ${{ owner: 'Owner', manager: 'Manager' }[me?.role] || 'SuperAdmin'}</h2>
+        ${peringatanDashboardHtml()}
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
           <div class="bg-white rounded-xl p-4 border border-slate-100 shadow-sm"><div class="flex items-center gap-3"><div class="w-10 h-10 rounded-lg bg-brand flex items-center justify-center"><span class="ms text-[22px] text-white">group</span></div><div><p class="text-2xl font-bold text-ink">${stats.totalPatients}</p><p class="text-xs text-faint">Total Pasien</p></div></div></div>
           <div class="bg-white rounded-xl p-4 border border-slate-100 shadow-sm"><div class="flex items-center gap-3"><div class="w-10 h-10 rounded-lg flex items-center justify-center" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)"><span class="ms text-[22px] text-white">stethoscope</span></div><div><p class="text-2xl font-bold text-ink">${stats.totalDoctors}</p><p class="text-xs text-faint">Dokter Aktif</p></div></div></div>
