@@ -3397,6 +3397,7 @@ export function doctorSKDApproval() {
       // menahan apotek dan pasien tanpa ada yang tahu di mana tertahannya.
       try { this.rxItems = window.__store.getPendingRxForDoctor(this.docId); } catch(e) { this.rxItems = []; }
       this.loading = false;
+      window.__segarkanAngkaAcc();
     },
     get totalMenunggu() { return this.items.length + this.vaxItems.length + this.rxItems.length; },
     rxObat(id) { return window.__store.getPrescriptionItems(id); },
@@ -4300,6 +4301,16 @@ function openTaskCount(user) {
   catch (e) { return 0; }
 }
 
+// Memperbarui angka "Menunggu ACC" di menu yang sudah tergambar.
+window.__segarkanAngkaAcc = () => {
+  const doc = getDoctor();
+  const n = doc ? store.pendingAccCounts(doc.id).total : 0;
+  document.querySelectorAll('[data-acc-count]').forEach(el => {
+    el.textContent = String(n);
+    el.style.display = n > 0 ? '' : 'none';
+  });
+};
+
 function doctorSidebar(active) {
   const doc = getDoctor();
   const user = JSON.parse(sessionStorage.getItem('medconnect_user') || 'null');
@@ -4321,7 +4332,7 @@ function doctorSidebar(active) {
     { id: 'emr', label: 'Rekam Medis', icon: 'clinical_notes', href: '#/doctor/records' },
     { id: 'resep-cepat', label: 'Resep Cepat', icon: 'bolt', href: '#/doctor/resep-cepat' },
     { id: 'prescriptions', label: 'E-Resep', icon: 'prescriptions', href: '#/doctor/prescriptions' },
-    { id: 'skd-approval', label: 'Menunggu ACC', icon: 'assignment_turned_in', href: '#/doctor/skd-approval', badge: accMenunggu },
+    { id: 'skd-approval', label: 'Menunggu ACC', icon: 'assignment_turned_in', href: '#/doctor/skd-approval', badge: accMenunggu, hidup: 'data-acc-count' },
     { id: 'rm-debt', label: 'Kewajiban RM', icon: 'assignment_late', href: '#/doctor/rm-debt', badge: rmHutang },
     ...(CONFIG.VAKSIN_ANAK_AKTIF ? [{ id: 'vaksin', label: 'Vaksin Anak', icon: 'vaccines', href: '#/doctor/vaksin' }] : []),
     { id: 'crm', label: 'CRM Prospek', icon: 'contacts', href: '#/doctor/crm' },
@@ -4343,7 +4354,7 @@ function doctorSidebar(active) {
       <div class="flex items-center gap-2"><img src="assets/logos/medconnect-logo.svg" alt="MedConnect" class="h-7 w-auto"><div><span class="font-extrabold text-[13.5px] block leading-none">MedConnect</span><span class="block text-[10.5px] text-faint font-semibold mt-0.5">Ruang Dokter</span></div></div>
       <button @click="sideOpen=false" class="lg:hidden text-faint hover:text-ink"><span class="ms text-[20px]">close</span></button>
     </div>
-    <nav class="p-3 space-y-1 flex-1 min-h-0 overflow-y-auto overscroll-contain side-scroll">${items.map(i => `<a href="${i.href}" @click="sideOpen=window.innerWidth>1024" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13.5px] transition ${active === i.id ? 'bg-tint text-brand font-bold' : 'text-muted font-semibold hover:bg-slate-50'}"><span class="ms ${active === i.id ? 'ms-fill' : ''} text-[20px] ${active === i.id ? 'text-brand' : 'text-faint'}">${i.icon}</span><span class="flex-1">${i.label}</span>${i.badge ? `<span class="w-5 h-5 rounded-full bg-[#ff5436] text-white text-[10.5px] font-bold flex items-center justify-center">${i.badge}</span>` : ''}</a>`).join('')}</nav>
+    <nav class="p-3 space-y-1 flex-1 min-h-0 overflow-y-auto overscroll-contain side-scroll">${items.map(i => `<a href="${i.href}" @click="sideOpen=window.innerWidth>1024" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13.5px] transition ${active === i.id ? 'bg-tint text-brand font-bold' : 'text-muted font-semibold hover:bg-slate-50'}"><span class="ms ${active === i.id ? 'ms-fill' : ''} text-[20px] ${active === i.id ? 'text-brand' : 'text-faint'}">${i.icon}</span><span class="flex-1">${i.label}</span>${i.badge || i.hidup ? `<span ${i.hidup || ''} ${i.badge ? '' : 'style="display:none"'} class="w-5 h-5 rounded-full bg-[#ff5436] text-white text-[10.5px] font-bold flex items-center justify-center">${i.badge}</span>` : ''}</a>`).join('')}</nav>
     ${user?.role === 'owner' ? `<div class="p-3 border-t border-slate-100" style="flex-shrink:0"><a href="#/admin/dashboard" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13.5px] font-semibold text-brand hover:bg-slate-50 transition w-full"><span class="ms text-[20px]">shield_person</span>Lihat sebagai SuperAdmin</a></div>` : ''}
     <div class="px-3 pt-3" style="flex-shrink:0"><button onclick="window.__laporBug&&window.__laporBug()" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13.5px] font-semibold text-muted hover:bg-slate-50 hover:text-ink transition w-full"><span class="ms text-[20px] text-faint">bug_report</span>Lapor Bug</button></div>
     <div class="p-3 border-t border-slate-100" style="flex-shrink:0"><button onclick="sessionStorage.clear();window.location.hash='/login';window.dispatchEvent(new CustomEvent('auth-changed'))" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13.5px] font-semibold text-muted hover:bg-slate-50 hover:text-ink transition w-full"><span class="ms text-[20px] text-faint">logout</span>Keluar</button></div>
