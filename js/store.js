@@ -732,17 +732,17 @@ class Store {
     return { success: true, rm: await this.rmDariSuratSehat(certId, kodeDiagnosis) };
   }
 
-  // Pencarian pasien di halaman Buat Surat. Kasir & apoteker tidak membaca
-  // tabel pasien, jadi server yang mencarikan identitasnya saja.
+  // Pencarian pasien di halaman Buat Surat. Untuk kasir,
+  // server yang mencarikan dan hanya mengembalikan identitasnya.
   async cariPasienSurat(q) {
-    if (CONFIG.DEMO_MODE || !['kasir', 'apoteker'].includes(this._peranSesi())) return this.searchPatients(q, 10);
+    if (CONFIG.DEMO_MODE || this._peranSesi() !== 'kasir') return this.searchPatients(q, 10);
     const r = await supabase.rpc('surat_cari_pasien', { p_q: q });
     return Array.isArray(r) ? r : { error: (r && (r.message || r.error)) || 'Pencarian gagal. Coba lagi.' };
   }
 
   // Melengkapi data pasien sebelum suratnya dibuat.
   async siapkanPasienSurat(p, isi) {
-    if (CONFIG.DEMO_MODE || !['kasir', 'apoteker'].includes(this._peranSesi())) return this.updatePatientProfile(p.id, isi) || {};
+    if (CONFIG.DEMO_MODE || this._peranSesi() !== 'kasir') return this.updatePatientProfile(p.id, isi) || {};
     const r = await supabase.rpc('surat_lengkapi_pasien', { p_id: p.id, p: isi });
     if (!r || !r.id) return { error: (r && (r.message || r.error)) || 'Data pasien gagal disiapkan.' };
     this.data.patients = this.data.patients.filter(x => x.id !== r.id).concat(r);
@@ -2587,7 +2587,7 @@ class Store {
       return { success: true, patient: baru };
     }
 
-    if (['kasir', 'apoteker'].includes(this._peranSesi())) {
+    if (this._peranSesi() === 'kasir') {
       const r = await supabase.rpc('surat_daftar_pasien', { p: isi });
       if (!r || !r.id) return { success: false, error: (r && (r.message || r.error)) || 'Gagal menyimpan data pasien.' };
       this.data.patients.push(r); this._save();
@@ -7716,7 +7716,7 @@ class Store {
       supabase.rpc('apotek_beri_tahu', { p_profile: userId, p_title: title, p_message: message, p_type: type }).catch(() => {});
       return;
     }
-    if (!CONFIG.DEMO_MODE && ['kasir', 'apoteker'].includes(this._peranSesi())) {
+    if (!CONFIG.DEMO_MODE && this._peranSesi() === 'kasir') {
       supabase.rpc('surat_beri_tahu', { p_profile: userId, p_title: title, p_message: message }).catch(() => {});
       return;
     }

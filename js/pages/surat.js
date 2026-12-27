@@ -1,14 +1,13 @@
 // BUAT SURAT SEHAT (#/surat): untuk akun staf mana pun yang memeriksa tanda
 // vital. Rekam medis pasien tidak ditampilkan di sini. Suratnya draft sampai
-// dokter meng-ACC. Batas kasir & apoteker ditegakkan server
+// dokter meng-ACC. Batas kasir ditegakkan server
 // (supabase-surat-staf.sql).
 import { store } from '../store.js';
 import { CONFIG } from '../config.js';
 import { createSKD } from '../skd.js';
 import { kolomDiagnosisSehat, namaPemeriksa } from '../diagnosis-sehat.js';
 
-export const PERAN_SURAT = ['owner', 'superadmin', 'manager', 'kasir', 'apoteker'];
-const RUMAH = { kasir: '#/poscashier', apoteker: '#/apoteker' };
+export const PERAN_SURAT = ['owner', 'superadmin', 'manager', 'kasir'];
 
 export function suratApp() {
   const me = JSON.parse(sessionStorage.getItem('medconnect_user') || 'null') || {};
@@ -17,7 +16,7 @@ export function suratApp() {
   const kosong = () => ({ letter_date: hariIni, birth_date: '', gender: '', address: '', tekanan_darah: '', nadi: '', berat_badan: '', tinggi_badan: '',
     golongan_darah: '', buta_warna: '', keperluan: '', diagnosis_rm: '', ttv_oleh: namaPemeriksa(), kesimpulan: 'SEHAT FISIK DAN MENTAL' });
   return {
-    userId: me.id || '', rumah: RUMAH[me.role] || '#/admin/dashboard',
+    userId: me.id || '', rumah: me.role === 'kasir' ? '#/staf' : '#/admin/dashboard',
     dokters: (store.data.doctors || []).filter(x => x.full_name).map(x => ({ id: x.id, full_name: x.full_name, sip_number: x.sip_number || '' })),
     cari: '', hasil: [], mencari: false, pasien: null, baru: false, np: {}, skd: kosong(), dokterId: '',
     sibuk: false, err: '', daftar: [], memuat: true,
@@ -158,6 +157,23 @@ export function suratPage() {
             <button type="button" x-show="status(s) === 'approved'" @click="cetak(s)" class="block mt-1.5 ml-auto px-3 py-1.5 rounded-lg text-xs font-semibold text-teal-700 bg-teal-50">Cetak</button></div>
         </div></template></div>
       </section>
+    </main>
+  </div>`;
+}
+
+// Beranda akun kasir: POS dan surat sehat adalah dua pekerjaan yang terpisah.
+export function berandaStaf() {
+  const kartu = (href, judul, ket) => `<a href="${href}" class="block bg-white border border-slate-100 rounded-2xl p-5 hover:border-teal-300">
+        <span class="block text-base font-bold text-ink">${judul}</span><span class="block text-sm text-muted mt-1">${ket}</span></a>`;
+  return `
+  <div class="min-h-screen bg-wash">
+    <header class="bg-white border-b border-slate-100"><div class="px-4 h-[60px] flex items-center justify-between max-w-3xl mx-auto">
+      <img src="assets/logos/medconnect-logo.svg" alt="${CONFIG.APP_NAME}" class="h-7 w-auto">
+      <button type="button" onclick="sessionStorage.clear();window.location.hash='/login';window.dispatchEvent(new CustomEvent('auth-changed'))" class="px-3 py-2 rounded-lg text-sm font-semibold text-muted border border-slate-200">Keluar</button>
+    </div></header>
+    <main class="p-4 max-w-3xl mx-auto grid sm:grid-cols-2 gap-4">
+      ${kartu('#/surat', 'Buat Surat Sehat', 'Isi tanda vital pasien, lalu kirim ke dokter untuk ACC.')}
+      ${kartu('#/poscashier', 'Kasir (POS)', 'Penjualan, pembayaran, dan struk.')}
     </main>
   </div>`;
 }

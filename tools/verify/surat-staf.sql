@@ -39,7 +39,7 @@ INSERT INTO public.patients (id, full_name, birth_date, gender, phone, address, 
 INSERT INTO public.patients (full_name, rm_number) SELECT 'Orang ' || g, lpad((500+g)::text, 6, '0') FROM generate_series(1, 30) g;
 SET ROLE authenticated;
 
-SELECT t.sebagai(n), t.tolak('akun '||n||' mencari', 'SELECT public.surat_cari_pasien(''budi'')'), t.tolak('akun '||n||' menyusun', t.surat('2'||right(n,1))) FROM unnest(ARRAY['14','15','17']) n;
+SELECT t.sebagai(n), t.tolak('akun '||n||' mencari', 'SELECT public.surat_cari_pasien(''budi'')'), t.tolak('akun '||n||' menyusun', t.surat('2'||right(n,1))) FROM unnest(ARRAY['12','14','15','17']) n;
 SELECT t.sebagai('11');
 SELECT t.ya('dua huruf: tidak ada hasil', public.surat_cari_pasien('bu') = '[]');
 SELECT t.ya('nama, HP, dan nomor RM ditemukan', jsonb_array_length(public.surat_cari_pasien('BUDI')) = 1 AND jsonb_array_length(public.surat_cari_pasien('34567890')) = 1 AND jsonb_array_length(public.surat_cari_pasien('000505')) = 1);
@@ -59,7 +59,6 @@ SELECT t.ya('tabel pasien dan rekam medis tetap tertutup', (SELECT count(*) FROM
 SELECT public.surat_beri_tahu(t.u('26'), 'a', 'b'); SELECT public.surat_beri_tahu(t.u('24'), 'a', 'b');
 SELECT t.ya('hanya dokter yang bisa diberi tahu', t.n('SELECT count(*) FROM public.notifications') = 1);
 SELECT t.sebagai('13'); SELECT t.ya('kasir lain tidak melihat suratnya', (SELECT count(*) FROM public.certificates) = 0);
-SELECT t.sebagai('12'); SELECT t.ya('apoteker juga bisa', t.kena(t.surat('22')) = 1); SELECT t.ya('apoteker melihat suratnya sendiri saja', (SELECT count(*) FROM public.certificates) = 1);
 RESET ROLE; SET ROLE anon;
 SELECT t.tolak('tanpa login', 'SELECT public.surat_cari_pasien(''budi'')');
 RESET ROLE; ROLLBACK;

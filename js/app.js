@@ -15,7 +15,7 @@ import { verifyPage } from './pages/verify.js';
 import { konfirmasiPage } from './pages/konfirmasi.js';
 import { publicLandingPage, publicArticleDetail, publicGuestBooking } from './pages/landing.js';
 import { adminHakAkses, hakAksesData } from './pages/hakakses.js';
-import { suratPage, suratApp, PERAN_SURAT } from './pages/surat.js';
+import { suratPage, suratApp, berandaStaf, PERAN_SURAT } from './pages/surat.js';
 import { apotekerPage, apotekerApp } from './pages/apoteker.js';
 import { issueSKD, printSKDById, renderSKDInto, SKD_LOADING_DOC } from './skd.js';
 import { editSKD } from './skdedit.js';
@@ -212,7 +212,7 @@ router.beforeEach = (path, meta) => {
   // every route in the app and disable the login gate entirely.
   if (path === '/') {
     if (user) {
-      const routes = { superadmin: '#/admin/dashboard', owner: '#/admin/dashboard', doctor: '#/doctor/dashboard', patient: '#/patient/dashboard', pharmacy: '#/pharmacy/dashboard', kasir: '#/poscashier', apoteker: '#/apoteker', manager: '#/admin/dashboard' };
+      const routes = { superadmin: '#/admin/dashboard', owner: '#/admin/dashboard', doctor: '#/doctor/dashboard', patient: '#/patient/dashboard', pharmacy: '#/pharmacy/dashboard', kasir: '#/staf', apoteker: '#/apoteker', manager: '#/admin/dashboard' };
       window.location.hash = routes[user.role] || '#/login';
       return false;
     }
@@ -223,7 +223,7 @@ router.beforeEach = (path, meta) => {
 
   if (publicPaths.some(p => path.startsWith(p))) {
     if (user) {
-      const routes = { superadmin: '#/admin/dashboard', owner: '#/admin/dashboard', doctor: '#/doctor/dashboard', patient: '#/patient/dashboard', pharmacy: '#/pharmacy/dashboard', kasir: '#/poscashier', apoteker: '#/apoteker', manager: '#/admin/dashboard' };
+      const routes = { superadmin: '#/admin/dashboard', owner: '#/admin/dashboard', doctor: '#/doctor/dashboard', patient: '#/patient/dashboard', pharmacy: '#/pharmacy/dashboard', kasir: '#/staf', apoteker: '#/apoteker', manager: '#/admin/dashboard' };
       window.location.hash = routes[user.role] || '#/login';
       return false;
     }
@@ -250,8 +250,9 @@ router.beforeEach = (path, meta) => {
     window.location.hash = user.role === 'pharmacy' ? '#/pharmacy/dashboard' : '#/login';
     return false;
   }
-  // Akun kasir hanya punya halaman POS.
-  if (user.role === 'kasir') { window.location.hash = '#/poscashier'; return false; }
+  // Akun kasir hanya punya beranda, Buat Surat Sehat, dan POS.
+  if (path === '/staf' && user.role === 'kasir') return true;
+  if (user.role === 'kasir') { window.location.hash = '#/staf'; return false; }
   // Apoteker klinik hanya punya halaman Stok & Pembelian.
   if (path.startsWith('/apoteker')) { if (user.role === 'apoteker') return true; window.location.hash = '#/login'; return false; }
   if (user.role === 'apoteker') { window.location.hash = '#/apoteker'; return false; }
@@ -308,6 +309,7 @@ router.add('/booking-tamu/:serviceId', (p) => render(publicGuestBooking, p));
 // Auth pages
 router.add('/login', () => render(loginPage));
 router.add('/poscashier', () => render(posPage));
+router.add('/staf', () => render(berandaStaf));
 router.add('/surat', () => render(suratPage));
 router.add('/apoteker', () => render(apotekerPage));
 router.add('/register', () => render(registerPage));

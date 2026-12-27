@@ -1,7 +1,7 @@
 -- =============================================================================
 -- SURAT SEHAT DISUSUN AKUN STAF MANA PUN
 --
--- Kasir dan apoteker boleh menyusun surat sehat beserta tanda vitalnya. Surat
+-- Kasir boleh menyusun surat sehat beserta tanda vitalnya. Surat
 -- itu selalu menunggu ACC dokter. Tabel pasien dan rekam medis tidak dibuka:
 -- pencarian pasien lewat fungsi yang hanya mengembalikan identitas.
 -- Owner, manager, dan dokter sudah punya izinnya; akun apotek punya aturannya
@@ -13,7 +13,7 @@ BEGIN;
 
 CREATE OR REPLACE FUNCTION public.surat_penyusun()
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $fn$
-  SELECT coalesce(public.pos_my_role() IN ('kasir','apoteker'), false)
+  SELECT coalesce(public.pos_my_role() = 'kasir', false)
 $fn$;
 
 CREATE OR REPLACE FUNCTION public.surat_identitas(r public.patients)
