@@ -3002,7 +3002,7 @@ class Store {
         kind: 'skd', id: c.id,
         patient_id: c.patient_id,
         patient_name: c.patient_name || 'Pasien',
-        date: String(d.letter_date || c.issued_at || '').slice(0, 10),
+        date: this._tanggalSurat(c),
         label: 'Surat ' + this.suratJenisLabel(c) + ' ' + (c.cert_number || ''),
         detail: d.diagnosis || d.keperluan || d.tujuan_faskes || '(tanpa keterangan)',
         from_pharmacy: !!(d.approval && d.approval.by_pharmacy),
@@ -3012,6 +3012,23 @@ class Store {
     // Yang paling lama menunggu didahulukan: hutang yang menua adalah hutang
     // yang paling sulit ditulis, karena dokternya sudah lupa kejadiannya.
     return hutang.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  }
+
+  // Tanggal pemeriksaan di balik sebuah surat: tanggal suratnya. Surat sakit
+  // yang izinnya baru mulai besok bertanggal besok, padahal pasiennya diperiksa
+  // saat surat itu dibuat, jadi tidak pernah melewati hari penerbitannya.
+  _tanggalSurat(c) {
+    const surat = String((c.details && c.details.letter_date) || '').slice(0, 10);
+    const terbit = c.issued_at ? tanggalLokal(c.issued_at) : '';
+    return surat && terbit ? (surat < terbit ? surat : terbit) : (surat || terbit);
+  }
+
+  // Konsultasi terakhir yang tercatat sampai tanggal itu, sebagai pengingat
+  // dokter saat menulis rekam medis yang tertinggal.
+  kunjunganSebelum(patientId, tanggal) {
+    return (this.data.medical_records || [])
+      .filter(r => r.patient_id === patientId && r.visit_date && (!tanggal || String(r.visit_date).slice(0, 10) <= tanggal))
+      .sort((a, b) => String(b.visit_date).localeCompare(String(a.visit_date)))[0] || null;
   }
 
   // Yang dilunasi oleh SATU rekam medis baru untuk pasien ini. Resep pasien
