@@ -327,7 +327,7 @@ function persetujuanCard(patientId) {
 // pasien, dipakai bersama oleh semua kartunya.
 let kirimanPasien = null;
 window.kirimSatusehat = (recordId, doctorId) => ({
-  ssBoleh: false, ssKiriman: null, ssCek: null, ssSibuk: '', ssGalat: '',
+  ssBoleh: false, ssKiriman: null, ssCek: null, ssAkun: '', ssSibuk: '', ssGalat: '',
   async ssMuat() {
     const r = await kirimanPasien;
     if (!r) return;
@@ -340,7 +340,7 @@ window.kirimSatusehat = (recordId, doctorId) => ({
   async ssJalan(aksi) {
     if (this.ssSibuk) return;
     this.ssSibuk = aksi; this.ssGalat = '';
-    const r = await window.__store.satusehatRekam(recordId, aksi);
+    const r = await window.__store.satusehatRekam(recordId, aksi, this.ssAkun);
     this.ssSibuk = '';
     if (!r || r.error) { this.ssGalat = (r && r.error) || 'Gagal menghubungi server.'; return; }
     if (r.terkirim) { this.ssKiriman = r.kiriman; this.ssCek = null; } else this.ssCek = r;
@@ -362,6 +362,12 @@ function kirimSatusehatBlok() {
       <template x-if="ssCek">
         <div class="bg-white border border-gray-200 rounded-xl p-3 text-xs text-gray-700">
           <p class="font-semibold text-gray-800 mb-1.5">Periksa dulu sebelum dikirim</p>
+          <fieldset x-show="ssCek.pilihan?.length" class="mb-2 p-2 rounded-lg bg-slate-50">
+            <legend class="font-semibold text-gray-700">Dilayani atas nama</legend>
+            <template x-for="p in (ssCek.pilihan || [])" :key="p.nilai">
+              <label class="flex items-center gap-2 py-0.5 cursor-pointer"><input type="radio" :value="p.nilai" x-model="ssAkun" @change="ssJalan('periksa')" :disabled="!!ssSibuk" class="accent-teal-600"><span x-text="p.nama"></span></label>
+            </template>
+          </fieldset>
           <dl class="grid grid-cols-[5.5rem_1fr] gap-x-2 gap-y-1">
             <dt class="text-gray-500">Pasien</dt><dd x-text="ssCek.isi.pasien"></dd>
             <dt class="text-gray-500">Dokter</dt><dd x-text="ssCek.isi.dokter"></dd>

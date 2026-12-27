@@ -2713,6 +2713,22 @@ export function adminSatusehat() {
     },
   });
 
+  window.siapKedua = () => ({
+    sibuk: '', galat: '', namaOrg: '', tempat: '', kode: '', titik: '',
+    async jalan(aksi) {
+      if (this.sibuk) return;
+      const [lintang, bujur] = this.titik.split(',').map(x => parseFloat(x));
+      this.sibuk = aksi; this.galat = '';
+      const r = await window.__store.satusehatProduksi({ aksi, akun: 2, lintang, bujur });
+      this.sibuk = '';
+      if (!r || r.error) { this.galat = (r && r.error) || 'Tidak ada jawaban.'; return; }
+      // Fungsi lama mengabaikan "akun" dan menjawab untuk klinik.
+      if (r.akun !== 2) { this.galat = 'Fungsi satusehat-produksi di Supabase belum diperbarui untuk tempat kedua.'; return; }
+      if (aksi === 'tes') { this.namaOrg = r.klinik; this.tempat = r.tempat; }
+      else this.kode = r.lokasi.kode;
+    },
+  });
+
   const persen = k.kunjungan.total ? Math.round((k.kunjungan.siap / k.kunjungan.total) * 100) : 0;
 
   return `
@@ -2793,6 +2809,21 @@ export function adminSatusehat() {
               : '<p class="mt-1 text-[12.5px] text-amber-800">Klinik belum ada di daftar tempat praktik.</p>'}
             </div>
           </div>
+          <p x-show="galat" x-cloak class="mt-3 p-3 rounded-lg bg-red-50 border border-red-200 text-[12.5px] text-red-800 break-words" x-text="galat"></p>
+        </div>
+
+        <div x-data="siapKedua()" data-kedua class="mt-5 rounded-2xl border border-slate-200 bg-white p-5">
+          <h3 class="font-bold text-[13.5px] text-ink">Tempat praktik kedua</h3>
+          <p class="text-[11.5px] text-muted leading-relaxed mt-1">Untuk tempat praktik Anda sendiri yang punya kode fasyankes dan Organization ID tersendiri. Kunci dan nama tempatnya disimpan di Supabase Secrets (SATUSEHAT_PRODUKSI2_...). Tidak ada data pasien yang dikirim dari kotak ini.</p>
+          <button type="button" @click="jalan('tes')" :disabled="!!sibuk" class="mt-3 px-4 py-2 rounded-lg text-[12.5px] font-semibold text-white bg-brand-dark disabled:opacity-60" x-text="sibuk === 'tes' ? 'Menghubungi SATUSEHAT...' : 'Tes Koneksi Tempat Kedua'"></button>
+          <div x-show="namaOrg" x-cloak class="mt-3">
+            <p class="p-3 rounded-lg bg-green-50 border border-green-200 text-[12.5px] text-green-800"><b>Terhubung.</b> <span x-text="tempat"></span>, terdaftar di SATUSEHAT atas nama <span class="font-semibold" x-text="namaOrg"></span>.</p>
+            <label class="mt-3 block text-[11.5px] text-slate-600">Titik tempat ini di Google Maps (contoh format: -0.03, 109.31)
+              <input type="text" x-model="titik" class="mt-1 block w-full max-w-xs px-3 py-2 rounded-lg border border-slate-200 text-[12.5px] text-ink">
+            </label>
+            <button type="button" @click="jalan('lokasi')" :disabled="!!sibuk" class="mt-3 px-4 py-2 rounded-lg text-[12.5px] font-semibold text-white bg-brand-dark disabled:opacity-60" x-text="sibuk === 'lokasi' ? 'Mendaftarkan...' : 'Daftarkan Lokasi Tempat Kedua'"></button>
+          </div>
+          <p x-show="kode" x-cloak class="mt-3 text-[12.5px] text-green-700">Lokasi sudah terdaftar di SATUSEHAT.</p>
           <p x-show="galat" x-cloak class="mt-3 p-3 rounded-lg bg-red-50 border border-red-200 text-[12.5px] text-red-800 break-words" x-text="galat"></p>
         </div>
 
