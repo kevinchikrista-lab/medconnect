@@ -2760,8 +2760,17 @@ export function adminSatusehat() {
       if (!r || r.error) { this.galat = (r && r.error) || 'Tidak ada jawaban.'; return; }
       // Fungsi lama mengabaikan "akun" dan menjawab untuk klinik.
       if (r.akun !== 2) { this.galat = 'Fungsi satusehat-produksi di Supabase belum diperbarui untuk tempat kedua.'; return; }
-      if (aksi === 'tes') { this.namaOrg = r.klinik; this.tempat = r.tempat; }
-      else this.kode = r.lokasi.kode;
+      // Nama tempatnya baru diketahui dari jawaban tes, jadi status lokasinya
+      // dibaca sesudah itu: yang sudah terdaftar tidak ditanya titiknya lagi.
+      const rapi = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+      if (aksi === 'tes') {
+        this.namaOrg = r.klinik; this.tempat = r.tempat;
+        this.kode = (window.__store.data.practice_locations || []).find(t => rapi(t.name) === rapi(r.tempat))?.ihs_id || '';
+      } else {
+        this.kode = r.lokasi.kode;
+        const t = (window.__store.data.practice_locations || []).find(x => rapi(x.name) === rapi(this.tempat));
+        if (t) t.ihs_id = r.lokasi.kode;
+      }
     },
   });
 
@@ -2854,12 +2863,14 @@ export function adminSatusehat() {
           <button type="button" @click="jalan('tes')" :disabled="!!sibuk" class="mt-3 px-4 py-2 rounded-lg text-[12.5px] font-semibold text-white bg-brand-dark disabled:opacity-60" x-text="sibuk === 'tes' ? 'Menghubungi SATUSEHAT...' : 'Tes Koneksi Tempat Kedua'"></button>
           <div x-show="namaOrg" x-cloak class="mt-3">
             <p class="p-3 rounded-lg bg-green-50 border border-green-200 text-[12.5px] text-green-800"><b>Terhubung.</b> <span x-text="tempat"></span>, terdaftar di SATUSEHAT atas nama <span class="font-semibold" x-text="namaOrg"></span>.</p>
-            <label class="mt-3 block text-[11.5px] text-slate-600">Titik tempat ini di Google Maps (contoh format: -0.03, 109.31)
-              <input type="text" x-model="titik" class="mt-1 block w-full max-w-xs px-3 py-2 rounded-lg border border-slate-200 text-[12.5px] text-ink">
-            </label>
-            <button type="button" @click="jalan('lokasi')" :disabled="!!sibuk" class="mt-3 px-4 py-2 rounded-lg text-[12.5px] font-semibold text-white bg-brand-dark disabled:opacity-60" x-text="sibuk === 'lokasi' ? 'Mendaftarkan...' : 'Daftarkan Lokasi Tempat Kedua'"></button>
+            <div x-show="!kode">
+              <label class="mt-3 block text-[11.5px] text-slate-600">Titik tempat ini di Google Maps (contoh format: -0.03, 109.31)
+                <input type="text" x-model="titik" class="mt-1 block w-full max-w-xs px-3 py-2 rounded-lg border border-slate-200 text-[12.5px] text-ink">
+              </label>
+              <button type="button" @click="jalan('lokasi')" :disabled="!!sibuk" class="mt-3 px-4 py-2 rounded-lg text-[12.5px] font-semibold text-white bg-brand-dark disabled:opacity-60" x-text="sibuk === 'lokasi' ? 'Mendaftarkan...' : 'Daftarkan Lokasi Tempat Kedua'"></button>
+            </div>
           </div>
-          <p x-show="kode" x-cloak class="mt-3 text-[12.5px] text-green-700">Lokasi sudah terdaftar di SATUSEHAT.</p>
+          <p x-show="kode" x-cloak class="mt-3 text-[12.5px] text-green-700">Lokasi sudah terdaftar di SATUSEHAT. Tidak perlu diisi lagi.</p>
           <p x-show="galat" x-cloak class="mt-3 p-3 rounded-lg bg-red-50 border border-red-200 text-[12.5px] text-red-800 break-words" x-text="galat"></p>
         </div>
 

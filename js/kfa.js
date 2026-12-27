@@ -1,6 +1,7 @@
 // Saran kode KFA untuk obat yang belum dipetakan: peringatan di form resep dan
 // pencarian di halaman Kesiapan SATUSEHAT. Kode tidak pernah dipilih otomatis.
 import { store } from './store.js';
+import { namaKunci } from './nama-obat.js';
 
 const escHtml = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -67,6 +68,28 @@ export function namaMirip(nama, terpakai, berkode = []) {
     .slice(0, 3).map(c => c.teks);
 }
 
+const ANGKA_KUAT = /\d+(?:[.,]\d+)?\s*(?:mg|mcg|µg|gram|g|iu|ml|%)(?![a-z])(?:\s*\/\s*(?:\d+(?:[.,]\d+)?\s*)?(?:mg|mcg|µg|ml|g|dosis)(?![a-z]))?/gi;
+const hurufAwal = (s) => (s === s.toUpperCase() ? s.toLowerCase().replace(/(^|\s)\p{L}/gu, h => h.toUpperCase()) : s);
+// Cara menulis resep di sini: Nama Obat berisi merek atau generik saja
+// ("Lameson"), kekuatannya di kolom Dosis ("8 mg"). Keduanya disalin apa adanya
+// dari nama KFA. `dikenal` = nama yang sudah pernah dipakai di resep.
+export function ringkas(p, ketikan = '', dikenal = []) {
+  const [depan, ...kurung] = String(p.nama || '').split(' (');
+  const pokok = depan.trim();
+  const kuat = [...pokok.matchAll(ANGKA_KUAT)].map(m => m[0]);
+  const ketik = String(ketikan || '').replace(/\s+/g, ' ').trim();
+  const kecil = ketik.toLowerCase();
+  const diKurung = kurung.join(' (').split(/[(),]/).map(s => s.trim()).filter(Boolean);
+  const awal = kataCari(ketik).toLowerCase().split(' ')[0] || '';
+  const merek = String(p.dagang || '').trim() || (awal.length >= 4 && !pokok.toLowerCase().includes(awal) && diKurung.find(s => s.toLowerCase().startsWith(awal))) || '';
+  const generik = pokok.split(/\s+\d/)[0].trim();
+  // Nama yang sudah diketik utuh dipertahankan; potongan ("kenal") dilengkapi.
+  const utuh = kecil && !/\d/.test(kecil) && (dikenal.some(n => String(n).trim().toLowerCase() === kecil)
+    || ` ${merek} ${generik} `.toLowerCase().includes(` ${kecil} `));
+  const nama = utuh ? ketik : hurufAwal(merek || generik);
+  return { nama: nama.replace(/^\p{Ll}/u, h => h.toUpperCase()), dosis: kuat.join(' / ') };
+}
+
 export function urutkanSaran(produk, nama, dosis) {
   const kata = kataCari(nama).toLowerCase().split(' ').filter(Boolean);
   const mau = kekuatan(nama) || kekuatan(dosis);
@@ -92,13 +115,13 @@ export function urutkanSaran(produk, nama, dosis) {
 
 window.kfaObat = () => ({
   aktif: false, versi: 0, buka: false, sibuk: false, galat: '', info: '', saran: null, pilihan: null, dicari: '',
-  lalu: null, tunda: null, urut: 0, kataLain: '',
+  lalu: null, tunda: null, urut: 0, kataLain: '', namaBaru: '', dosisBaru: '',
   async muat() { this.aktif = await muatIzin(); },
-  kode(nama) { void this.versi; return store.isianSatusehat.kfa[String(nama || '').trim().toLowerCase()] || ''; },
-  perlu(item) { return this.aktif && !item.is_compound && String(item.drug_name || '').trim().length >= 3 && !this.kode(item.drug_name); },
+  kode(item) { void this.versi; return store.isianSatusehat.kfa[namaKunci(item.drug_name, item.dosage).toLowerCase()] || ''; },
+  perlu(item) { return this.aktif && !item.is_compound && String(item.drug_name || '').trim().length >= 3 && !this.kode(item); },
   mirip(item) {
     void this.versi;
-    if (!this.aktif || item.is_compound || item.frequency === undefined || this.kode(item.drug_name)) return [];
+    if (!this.aktif || item.is_compound || item.frequency === undefined || this.kode(item)) return [];
     return namaMirip(item.drug_name, (store.data.prescription_items || []).filter(o => !o.is_compound).map(o => o.drug_name), Object.keys(store.isianSatusehat.kfa || {}));
   },
   // Mencari sendiri sesudah berhenti mengetik. Isian yang sudah ada saat form
@@ -130,20 +153,56 @@ window.kfaObat = () => ({
     if (i) this.info = `KFA membalas ${i.diterima} produk dari ${i.total}` + (i.contoh?.length ? `, contohnya: ${i.contoh.join('; ')}` : '') + '.';
     this.saran = urutkanSaran(r.produk || [], lain ? `${lain} ${kekuatan(nama)}` : item.cari || nama, item.dosage);
   },
-  // Kode disimpan per nama obat. Nama tanpa kekuatan ("Lameson") di form resep
-  // diberi kekuatan produk yang dipilih, supaya 4 mg dan 8 mg tidak tertukar.
-  namaSimpan(item) {
-    const nama = String(item.drug_name).trim();
-    const k = this.pilihan && kekuatan(this.pilihan.nama);
-    return item.frequency !== undefined && k && !/\d/.test(nama) ? `${nama} ${k}` : nama;
+  pilih(item, p) {
+    this.pilihan = p;
+    if (item.frequency === undefined) return;
+    const r = ringkas(p, item.drug_name, (store.data.prescription_items || []).map(o => o.drug_name));
+    this.namaBaru = r.nama;
+    this.dosisBaru = String(item.dosage || '').trim() || r.dosis;
   },
+  // Kode disimpan per nama + dosis (lihat nama-obat.js).
+  namaSimpan(item) {
+    if (item.frequency === undefined) return String(item.drug_name).trim();
+    return namaKunci(this.namaBaru.trim() || item.drug_name, this.dosisBaru);
+  },
+  // Dosis satu angka yang berbeda dari produknya tidak boleh disimpan.
+  tidakCocok(item) {
+    if (item.frequency === undefined || !this.pilihan) return false;
+    const satu = (s) => (String(s).match(ANGKA_KUAT) || []).length === 1 && !/\d\s*\/\s*\d+\s*(mg|mcg)/i.test(s);
+    const tulis = `${this.namaBaru} ${this.dosisBaru}`, produk = this.pilihan.nama.split(' (')[0];
+    return satu(tulis) && satu(produk) && kekuatan(tulis) !== kekuatan(produk) && !!kekuatan(tulis) && !!kekuatan(produk);
+  },
+  // Obat yang pernah diresepkan, supaya tidak perlu mengetik lengkap.
+  pernah(item) {
+    const ketik = String(item.drug_name || '').trim().toLowerCase();
+    if (item.is_compound || item.frequency === undefined || ketik.length < 3) return [];
+    const ada = new Map();
+    for (const o of store.data.prescription_items || []) {
+      const nama = String(o.drug_name || '').replace(/\s+/g, ' ').trim();
+      if (o.is_compound || !nama.toLowerCase().startsWith(ketik)) continue;
+      const dosis = String(o.dosage || '').trim();
+      const k = namaKunci(nama, dosis).toLowerCase();
+      const e = ada.get(k) || { k, nama: hurufAwal(nama), dosis, jumlah: 0 };
+      e.jumlah++; ada.set(k, e);
+    }
+    // Yang sedang terisi persis tidak ditawarkan lagi.
+    ada.delete(namaKunci(item.drug_name, item.dosage).toLowerCase());
+    if (!String(item.dosage || '').trim()) return [...ada.values()].sort((a, b) => b.jumlah - a.jumlah).slice(0, 4);
+    return [];
+  },
+  pakai(item, m) { item.drug_name = m.nama; if (m.dosis) item.dosage = m.dosis; },
   async simpan(item) {
     const nama = this.namaSimpan(item);
     this.sibuk = true; this.galat = '';
     const r = await store.simpanIsianSatusehat('kfa', nama, this.pilihan.kode);
     this.sibuk = false;
     if (r.error) { this.galat = r.error; return; }
-    if (item.frequency !== undefined) item.drug_name = nama;
+    if (item.frequency !== undefined) {
+      // Nama dan dosis ditulis terpisah, seperti biasanya di resep.
+      const tulis = this.namaBaru.trim() || String(item.drug_name).trim();
+      item.dosage = this.dosisBaru.trim();
+      item.drug_name = tulis;
+    }
     this.buka = false; this.pilihan = null; this.versi++;
     window.dispatchEvent(new CustomEvent('kfa-tersimpan'));
   },
@@ -156,6 +215,9 @@ export function kfaBlok(itemExpr) {
     <p x-show="mirip(${i}).length" x-cloak class="mb-1 text-gray-600">Mungkin maksud Anda:
       <template x-for="m in mirip(${i})" :key="m"><button type="button" @click="${i}.drug_name = m" class="ml-1 font-semibold text-teal-700 underline" x-text="m + '?'"></button></template>
     </p>
+    <p x-show="pernah(${i}).length" x-cloak class="mb-1 text-gray-600">Pernah dipakai:
+      <template x-for="m in pernah(${i})" :key="m.k"><button type="button" @click="pakai(${i}, m)" class="mr-2 font-semibold text-teal-700 underline" x-text="m.nama + (m.dosis ? ' ' + m.dosis : '')"></button></template>
+    </p>
     <div x-show="perlu(${i})" x-cloak class="text-amber-800">
       <span>Belum punya kode KFA.</span>
       <button type="button" @click="cari(${i})" :disabled="sibuk" class="ml-1 font-semibold text-teal-700 underline disabled:opacity-50" x-text="sibuk ? 'Mencari, bisa sampai 20 detik...' : 'Cari di KFA'"></button>
@@ -165,7 +227,7 @@ export function kfaBlok(itemExpr) {
           <p x-show="!saran.length">Tidak ada yang mirip di KFA. Cari dengan nama generik (zat aktifnya) di bawah ini.</p>
           <p x-show="!saran.length && info" class="mt-1 text-[11px] text-gray-500" x-text="info"></p>
           <template x-for="p in saran" :key="p.kode">
-            <button type="button" @click="pilihan = p" class="block w-full text-left rounded px-1.5 py-1 hover:bg-teal-50" :class="pilihan?.kode === p.kode ? 'bg-teal-50' : ''">
+            <button type="button" @click="pilih(${i}, p)" class="block w-full text-left rounded px-1.5 py-1 hover:bg-teal-50" :class="pilihan?.kode === p.kode ? 'bg-teal-50' : ''">
               <span x-text="p.nama"></span>
               <span class="block text-[11px] text-gray-500"><span x-text="[p.kode, p.pabrik].filter(Boolean).join(' · ')"></span><b x-show="p.cocok" class="text-green-700"> · kekuatan cocok</b><b x-show="p.beda" class="text-red-700"> · kekuatan beda</b></span>
             </button>
@@ -175,8 +237,13 @@ export function kfaBlok(itemExpr) {
             <button type="button" @click="cari(${i}, kataLain.trim())" :disabled="sibuk || kataLain.trim().length < 3" class="px-3 py-1.5 rounded-lg font-medium text-teal-700 border border-teal-600 disabled:opacity-50">Cari</button>
           </div>
           <div x-show="pilihan" class="mt-2 border-t border-gray-100 pt-2">
+            <label x-show="${i}.frequency !== undefined" class="block mb-1">Nama di resep (boleh diringkas)
+              <input type="text" x-model="namaBaru" @keydown.enter.prevent class="mt-0.5 block w-full px-2 py-1.5 border border-gray-200 rounded text-sm"></label>
+            <label x-show="${i}.frequency !== undefined" class="block mb-1">Dosis
+              <input type="text" x-model="dosisBaru" @keydown.enter.prevent class="mt-0.5 block w-full px-2 py-1.5 border border-gray-200 rounded text-sm"></label>
+            <p x-show="tidakCocok(${i})" class="mb-1 text-red-700">Dosisnya beda dengan obat yang dipilih. Perbaiki dulu atau pilih obat lain.</p>
             <p>Kode ini akan dipakai untuk <b>semua</b> resep bernama "<span x-text="pilihan ? namaSimpan(${i}) : ''"></span>". Pastikan kekuatan dan bentuknya sama.</p>
-            <button type="button" @click="simpan(${i})" :disabled="sibuk" class="mt-1 px-3 py-1.5 rounded-lg font-medium text-white bg-teal-600 disabled:opacity-50">Simpan kode</button>
+            <button type="button" @click="simpan(${i})" :disabled="sibuk || tidakCocok(${i})" class="mt-1 px-3 py-1.5 rounded-lg font-medium text-white bg-teal-600 disabled:opacity-50">Simpan kode</button>
           </div>
           <button type="button" @click="buka = false" class="mt-1 text-gray-500 underline">Tutup</button>
         </div>

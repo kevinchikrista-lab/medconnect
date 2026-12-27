@@ -1,3 +1,4 @@
+import { namaKunci } from './nama-obat.js';
 import { sandiAwal } from './sandi.js';
 import { teksUsia } from './usia.js';
 import { CONFIG } from './config.js';
@@ -4425,7 +4426,7 @@ class Store {
     // puluh kali tetap satu pekerjaan.
     const namaObat = new Map();
     obat.forEach(o => {
-      const n = String(o.drug_name || '').trim();
+      const n = namaKunci(o.drug_name, o.is_compound ? '' : o.dosage);
       if (!n) return;
       const k = n.toLowerCase();
       if (!namaObat.has(k)) namaObat.set(k, { nama: n, kfa: '', jumlah: 0, racikan: false });
