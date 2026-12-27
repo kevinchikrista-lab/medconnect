@@ -217,21 +217,35 @@ async function siapkan(recordId: string, saya: Isi, dariLayar: Isi) {
   if (!nikSah(jati.nik)) kurang.push('NIK dokter belum diisi di halaman Kesiapan SATUSEHAT.');
 
   const namaTempat = namaRapi(rm.location);
-  const lokasi = tempat.find((t) => namaRapi(t.name) === namaTempat);
+  const [pemilik] = TEMPAT_KEDUA && dokter.profile_id || namaTempat === 'home care'
+    ? await db(`profiles?id=eq.${dokter.profile_id}&select=role`) : [];
+  const milikPemilik = pemilik?.role === 'owner';
+  const tempatKlinik = () => tempat.find((t) => t.kind !== 'service' && /^klinik\b/.test(namaRapi(t.name)) && t.ihs_id);
+  const tempatPraktik = () => (TEMPAT_KEDUA ? tempat.find((t) => namaRapi(t.name) === TEMPAT_KEDUA) : undefined);
+
   // Sambungan dipilih dari tempat kunjungannya, supaya data tidak pernah masuk
-  // atas nama tempat lain.
-  const kedua = !!TEMPAT_KEDUA && namaTempat === TEMPAT_KEDUA;
+  // atas nama tempat lain. Hanya home care milik dokter pemilik yang dipilih
+  // sendiri, karena tempatnya tidak menentukan dilayani sebagai siapa.
+  const rumah = namaTempat === 'home care' && milikPemilik;
+  const pilihan = rumah ? [
+    { nilai: 'klinik', nama: tempatKlinik()?.name || 'Klinik' },
+    ...(TEMPAT_KEDUA ? [{ nilai: 'praktik', nama: `Praktik mandiri (${tempatPraktik()?.name || TEMPAT_KEDUA})` }] : []),
+  ] : [];
+  const dipilih = pilihan.some((p) => p.nilai === dariLayar.akun) ? String(dariLayar.akun) : '';
+  const kedua = rumah ? dipilih === 'praktik' : !!TEMPAT_KEDUA && namaTempat === TEMPAT_KEDUA;
   const akun = kedua ? KEDUA : KLINIK;
-  if (!lokasi || lokasi.kind === 'service') kurang.push(`Kunjungan di "${rm.location || 'tempat tidak diisi'}" bukan kunjungan di klinik, jadi tidak dikirim.`);
+  const lokasi = rumah
+    ? (dipilih === 'praktik' ? tempatPraktik() : dipilih ? tempatKlinik() : undefined)
+    : tempat.find((t) => namaRapi(t.name) === namaTempat);
+
+  if (rumah && !dipilih) kurang.push('Pilih dulu home care ini dilayani atas nama siapa.');
+  else if (!lokasi || lokasi.kind === 'service') kurang.push(rumah ? 'Lokasi SATUSEHAT untuk pilihan ini belum terdaftar.' : `Kunjungan di "${rm.location || 'tempat tidak diisi'}" bukan kunjungan di klinik, jadi tidak dikirim.`);
   // Selain tempat kedua, hanya klinik yang dikirim: apotek atau praktik lain
   // tidak boleh terkirim atas nama klinik walau kode lokasinya terisi.
-  else if (!kedua && !/^klinik\b/.test(namaTempat)) kurang.push(`Kunjungan di "${rm.location}" bukan kunjungan di klinik, jadi tidak dikirim.`);
+  else if (!kedua && !/^klinik\b/.test(namaTempat) && !rumah) kurang.push(`Kunjungan di "${rm.location}" bukan kunjungan di klinik, jadi tidak dikirim.`);
+  // Kode lokasi hanya diisi untuk tempat milik sendiri.
   else if (!lokasi.ihs_id) kurang.push(`"${lokasi.name}" belum punya kode lokasi SATUSEHAT, jadi kunjungannya tidak dikirim.`);
-
-  if (kedua) {
-    const [pemilik] = dokter.profile_id ? await db(`profiles?id=eq.${dokter.profile_id}&select=role`) : [];
-    if (pemilik?.role !== 'owner') kurang.push(`Di "${rm.location}" hanya kunjungan dokter pemilik praktik yang dikirim.`);
-  }
+  if (kedua && !milikPemilik) kurang.push(`Di "${rm.location}" hanya kunjungan dokter pemilik praktik yang dikirim.`);
 
   // Kode vaksinasi diturunkan browser dari nama vaksinnya (kodeVaksin()).
   const namaIcd: Isi = dariLayar.nama_icd && typeof dariLayar.nama_icd === 'object' ? dariLayar.nama_icd : {};
@@ -275,7 +289,7 @@ async function siapkan(recordId: string, saya: Isi, dariLayar: Isi) {
   }
   if (resep.length > resepSah.length) catatan.push('Ada resep yang belum disetujui dokter, jadi tidak ikut dikirim.');
 
-  return { rm, pasien, dokter, nikDokter: jati.nik, lokasi, akun, diagnosis, obat, vaksin, datang, selesai, kurang, catatan };
+  return { rm, pasien, dokter, nikDokter: jati.nik, lokasi, akun, pilihan, dipilih, sambungan: kedua ? 'praktik' : 'klinik', rumah, diagnosis, obat, vaksin, datang, selesai, kurang, catatan };
 }
 
 // SATUSEHAT meminta waktu dalam UTC dengan akhiran +00:00, tanpa milidetik.
@@ -288,7 +302,7 @@ function susunBundle(k: Awaited<ReturnType<typeof siapkan>>, ihsPasien: string, 
   const pasien = { reference: `Patient/${ihsPasien}`, display: k.pasien.full_name };
   const dokter = { reference: `Practitioner/${ihsDokter}`, display: k.dokter.full_name };
   const klinik = { reference: `Organization/${akun.org}` };
-  const rawatJalan = { system: 'http://terminology.hl7.org/CodeSystem/v3-ActCode', code: 'AMB', display: 'ambulatory' };
+  const rawatJalan = { system: 'http://terminology.hl7.org/CodeSystem/v3-ActCode', ...(k.rumah ? { code: 'HH', display: 'home health' } : { code: 'AMB', display: 'ambulatory' }) };
   const [datang, selesai] = [k.datang, k.selesai].map(waktu);
   const entri = (fullUrl: string, resource: Isi) => ({ fullUrl, resource, request: { method: 'POST', url: resource.resourceType } });
 
@@ -483,6 +497,7 @@ Deno.serve(async (req) => {
 
     const ringkasan = {
       ok: true, terkirim: false, aktif: k.akun.aktif, kurang: k.kurang, catatan: k.catatan,
+      pilihan: k.pilihan, dipilih: k.dipilih,
       isi: {
         pasien: k.pasien.full_name, dokter: k.dokter.full_name, tempat: k.rm.location, tanggal: k.rm.visit_date,
         diagnosis: k.diagnosis.map((d) => `${d.kode} ${d.nama}`), obat: k.obat.map((o) => o.nama),
@@ -495,8 +510,10 @@ Deno.serve(async (req) => {
 
     // Rekam medis yang sama tidak boleh terkirim dua kali walau tombolnya
     // ditekan dari dua layar: hanya satu yang berhasil memegang barisnya.
+    const sebelumnya = lama?.resource_ids?.akun?.[0];
+    if (sebelumnya && sebelumnya !== k.sambungan) return json({ error: `Percobaan sebelumnya atas nama ${sebelumnya === 'praktik' ? 'praktik mandiri' : 'klinik'} belum pasti gagal. Kirim ulang dengan pilihan itu supaya tidak ganda.` }, 409);
     const SEDANG = 'Rekam medis ini sedang dikirim. Tunggu beberapa menit, lalu muat ulang.';
-    const klaim = { status: 'mengirim', error: null, sent_by: saya.id, updated_at: new Date().toISOString() };
+    const klaim = { status: 'mengirim', resource_ids: { akun: [k.sambungan] }, error: null, sent_by: saya.id, updated_at: new Date().toISOString() };
     if (lama) {
       const basi = new Date(Date.now() - 5 * 60_000).toISOString();
       [kiriman] = await db(`satusehat_sends?id=eq.${lama.id}&or=(status.eq.gagal,and(status.eq.mengirim,updated_at.lt.${basi}))`, { method: 'PATCH', body: klaim });
@@ -511,6 +528,7 @@ Deno.serve(async (req) => {
     }
 
     const nomor = await kirim(k, !!lama, k.akun);
+    nomor.akun = [k.sambungan];
     if (k.vaksin.length) nomor.vaksin = k.vaksin.map((v) => v.id);
     const kini = new Date().toISOString();
     const baris = { status: 'terkirim', encounter_id: nomor.Encounter[0], resource_ids: nomor, error: null, sent_at: kini, updated_at: kini };
@@ -521,7 +539,7 @@ Deno.serve(async (req) => {
     for (const r of [KLINIK.rahasia, KLINIK.id, KEDUA.rahasia, KEDUA.id, PERANTARA_KUNCI]) if (r) pesan = pesan.split(r).join('***');
     if (!(e instanceof Gagal)) console.error('satusehat-kirim:', e instanceof Error ? e.name : 'galat');
     if (kiriman) {
-      await db(`satusehat_sends?id=eq.${kiriman.id}&status=eq.mengirim`, { method: 'PATCH', body: { status: 'gagal', error: pesan, updated_at: new Date().toISOString() } }).catch(() => {});
+      await db(`satusehat_sends?id=eq.${kiriman.id}&status=eq.mengirim`, { method: 'PATCH', body: { status: 'gagal', error: pesan, ...(e instanceof Gagal && e.pasti ? { resource_ids: null } : {}), updated_at: new Date().toISOString() } }).catch(() => {});
       if (!(e instanceof Gagal && e.pasti)) pesan += ' Belum pasti apakah kunjungannya sampai; saat dikirim lagi, itu diperiksa dulu supaya tidak ganda.';
     }
     return json({ error: pesan }, 502);

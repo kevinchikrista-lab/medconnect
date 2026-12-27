@@ -4456,14 +4456,14 @@ class Store {
   // aksi: 'periksa' (hanya menyebut isi dan kekurangannya) atau 'kirim'.
   // Isi rekam medisnya dibaca server sendiri; dari sini hanya nama resmi ICD-10
   // dan kode vaksin, karena keduanya hanya ada di daftar aplikasi.
-  async satusehatRekam(recordId, aksi) {
+  async satusehatRekam(recordId, aksi, akun = '') {
     const rec = (this.data.medical_records || []).find(r => r.id === recordId);
     if (!rec) return { error: 'Rekam medis tidak ditemukan. Muat ulang halaman ini.' };
     const utama = this.kodeDiagnosis(rec);
     const kode = [utama, ...String(rec.diagnosis_secondary || '').split(';').map(t => this.pisahDiagnosis(t).code)].filter(Boolean);
     const nama_icd = Object.fromEntries(this.icdAll(ICD10).filter(d => kode.includes(d.code)).map(d => [d.code, d.name]));
     const r = await supabase.invoke('satusehat-kirim', {
-      record_id: recordId, aksi, nama_icd, kode_vaksin: rec.visit_type === 'vaccination' ? utama : '',
+      record_id: recordId, aksi, akun, nama_icd, kode_vaksin: rec.visit_type === 'vaccination' ? utama : '',
     }, { timeoutMs: 150000 });
     return r?.status === 404 ? { error: 'Fungsi satusehat-kirim belum dipasang di Supabase.' } : r;
   }
@@ -4480,8 +4480,11 @@ class Store {
     c.rows.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))).forEach(x => { setuju[x.patient_id] = x.agreed; });
     const hari = (t) => t ? new Date(t).toLocaleDateString('sv-SE', { timeZone: 'Asia/Jakarta' }) : '';
     const klinik = new Set((this.data.practice_locations || []).filter(t => t.ihs_id).map(t => String(t.name || '').trim().toLowerCase()));
+    // Home care hanya milik dokter pemilik: di sana ia memilih atas nama siapa.
+    const pemilik = new Set((this.data.doctors || []).filter(d => (this.data.users || []).some(u => u.id === d.profile_id && u.role === 'owner')).map(d => d.id));
+    const rumah = (v) => String(v.location || '').trim().toLowerCase() === 'home care' && pemilik.has(v.administered_by);
     const vaks = (this.data.vaccinations || []).filter(v => v.approval_status === 'approved' && v.date_given >= '2022-08-31'
-      && klinik.has(String(v.location || '').trim().toLowerCase()));
+      && (klinik.has(String(v.location || '').trim().toLowerCase()) || rumah(v)));
     const pasien = new Map((this.data.patients || []).map(p => [p.id, p]));
     const produk = (v) => produkVaksin(v, pasien.get(v.patient_id)?.birth_date);
     const edBatch = new Set();
