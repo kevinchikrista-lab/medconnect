@@ -76,14 +76,21 @@ Deno.serve(async (req) => {
     const hasil = await panggil('Mencari di KFA', `${PRODUKSI}/kfa-v2/products/all?page=1&size=100&product_type=farmasi&keyword=${encodeURIComponent(kata)}`,
       { headers: { Authorization: `Bearer ${masuk.access_token}` } });
     const awal = kata.toLowerCase().split(' ')[0];
-    const produk = (hasil.items?.data || []).map((p: Isi) => ({
+    const diterima: Isi[] = Array.isArray(hasil.items?.data) ? hasil.items.data : [];
+    const produk = diterima.map((p: Isi) => ({
       kode: String(p.kfa_code || ''), nama: String(p.name || ''), dagang: String(p.nama_dagang || ''),
       pabrik: String(p.manufacturer || ''), aktif: p.active !== false,
     }))
       // Hanya produk (93) dan produk virtual (92); yang tidak memuat kata pertama
       // dibuang, supaya daftar acak tidak pernah ditawarkan sebagai saran.
       .filter((p: Isi) => /^9[23][0-9]{6}$/.test(p.kode) && p.aktif && `${p.nama} ${p.dagang}`.toLowerCase().includes(awal));
-    return json({ ok: true, produk });
+    // Kalau kosong, sertakan apa yang sebenarnya dibalas KFA (katalog umum, bukan
+    // data pasien), supaya bisa dibedakan: memang tidak ada, atau pencariannya salah.
+    const info = produk.length ? undefined : {
+      diterima: diterima.length, total: Number(hasil.total) || 0,
+      contoh: diterima.slice(0, 3).map((p: Isi) => String(p.name || '').slice(0, 80)),
+    };
+    return json({ ok: true, produk, info });
   } catch (e) {
     let pesan = e instanceof Gagal ? e.message : 'Kesalahan tak terduga. Coba lagi.';
     for (const r of [CLIENT_SECRET, CLIENT_ID, PERANTARA_KUNCI]) if (r) pesan = pesan.split(r).join('***');
