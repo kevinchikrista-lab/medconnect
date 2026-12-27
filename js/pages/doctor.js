@@ -343,7 +343,7 @@ window.kirimSatusehat = (recordId, doctorId) => ({
     const r = await window.__store.satusehatRekam(recordId, aksi, this.ssAkun);
     this.ssSibuk = '';
     if (!r || r.error) { this.ssGalat = (r && r.error) || 'Gagal menghubungi server.'; return; }
-    if (r.terkirim) { this.ssKiriman = r.kiriman; this.ssCek = null; } else this.ssCek = r;
+    if (r.terkirim) { this.ssKiriman = r.kiriman; this.ssCek = null; } else { this.ssCek = r; this.ssAkun = r.dipilih || ''; }
   },
 });
 
@@ -1862,6 +1862,23 @@ export function doctorEMR(params) {
   </div>`;
 }
 
+// Home care: tempatnya tidak menentukan dilayani atas nama siapa, jadi pemilik
+// klinik memilihnya saat mengisi kunjungan. Hanya muncul untuk akun Owner.
+function akunIniPemilik() {
+  return JSON.parse(sessionStorage.getItem('medconnect_user') || '{}')?.role === 'owner';
+}
+function pilihAtasNama(syarat, kelas = '') {
+  if (!akunIniPemilik()) return '';
+  return `
+            <fieldset x-show="${syarat}" x-cloak data-atas-nama class="${kelas}">
+              <legend class="block text-xs text-gray-500 mb-1">Dilayani atas nama (SATUSEHAT)</legend>
+              <div class="flex flex-wrap gap-4 text-sm text-gray-700">
+                <label class="flex items-center gap-2 cursor-pointer"><input type="radio" value="klinik" x-model="akunSs" class="accent-teal-600"> Klinik</label>
+                <label class="flex items-center gap-2 cursor-pointer"><input type="radio" value="praktik" x-model="akunSs" class="accent-teal-600"> Praktik mandiri</label>
+              </div>
+            </fieldset>`;
+}
+
 export function doctorEMRNew(params) {
   const doc = getDoctor();
   const patient = store.getPatient(params.patientId);
@@ -1931,6 +1948,8 @@ export function doctorEMRNew(params) {
     visitDate: '${tanggalAwal}',
     form: { anamnesis:'', examination:'', diagnosis:'', diagnosis_code:'', diagnosis_secondary:'', therapy:'', follow_up_date:'', follow_up_notes:'', vital_signs: {td:'',nadi:'',suhu:'',rr:'',spo2:'',bb:'',tb:''}, notes:'', location:'${locations[0]}', location_detail:'', visit_type:'consultation' },
     homeCareAddrChoices: window.__homeCareAddrChoices || [],
+    akunSs: '',
+    akunUntuk(lokasi) { return lokasi === 'Home Care' && this.akunSs ? { satusehat_akun: this.akunSs } : {}; },
     // Begitu Lokasi diganti ke Home Care, kolom alamatnya diisi otomatis
     // dengan alamat pasien yang sudah dikenal (bukan dibiarkan kosong) --
     // tapi HANYA kalau dokter belum mengetik apa pun di situ, supaya
@@ -1997,7 +2016,7 @@ export function doctorEMRNew(params) {
         var result = null;
         if (self.visitType === 'consultation' || self.visitType === 'both') {
           self.form.examination = self.peCompile();
-          result = await window.__store.createRecord({patient_id:'${patient.id}', doctor_id:'${doc?.id}', ...self.form, visit_date: self.visitDate});
+          result = await window.__store.createRecord({patient_id:'${patient.id}', doctor_id:'${doc?.id}', ...self.form, visit_date: self.visitDate, ...self.akunUntuk(self.form.location)});
         }
         if (self.visitType === 'vaccination' || self.visitType === 'both') {
           const vd = {...self.vaxForm};
@@ -2014,7 +2033,7 @@ export function doctorEMRNew(params) {
           if (self.visitType === 'vaccination') {
             const followDate = vd.next_dose_date || '';
             const modeLabel = vd.vax_mode === 'booster' ? ' (Booster tiap '+vd.booster_interval_months+' bulan)' : ' Dosis '+vd.dose_number+'/'+vd.total_doses;
-            window.__store.createRecord({patient_id:'${patient.id}', doctor_id:'${doc?.id}', visit_type:'vaccination', visit_date: self.visitDate, location:vd.location, anamnesis:'Vaksinasi '+vd.vaccine_name+' '+vd.vaccine_brand+modeLabel, diagnosis:'Vaksinasi '+vd.vaccine_name, therapy:'Pemberian vaksin '+vd.vaccine_brand+modeLabel, vital_signs:self.form.vital_signs, follow_up_date:followDate, follow_up_notes:vd.vax_mode==='booster'?'Booster berikutnya':'Vaksin dosis berikutnya', notes:'Batch: '+vd.batch_number });
+            window.__store.createRecord({patient_id:'${patient.id}', doctor_id:'${doc?.id}', visit_type:'vaccination', visit_date: self.visitDate, location:vd.location, ...self.akunUntuk(vd.location), anamnesis:'Vaksinasi '+vd.vaccine_name+' '+vd.vaccine_brand+modeLabel, diagnosis:'Vaksinasi '+vd.vaccine_name, therapy:'Pemberian vaksin '+vd.vaccine_brand+modeLabel, vital_signs:self.form.vital_signs, follow_up_date:followDate, follow_up_notes:vd.vax_mode==='booster'?'Booster berikutnya':'Vaksin dosis berikutnya', notes:'Batch: '+vd.batch_number });
           }
         }
         const savedId = result && result.id ? String(result.id) : '';
@@ -2106,6 +2125,7 @@ export function doctorEMRNew(params) {
             </div>
             <div><label class="block text-xs text-gray-500 mb-1">Tanggal Kunjungan *</label><input type="date" x-model="visitDate" @change="vaxPola && isiOtomatisVax()" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50">${hutangIni ? `<p x-show="visitDate === '${tanggalAwal}'" class="text-[11px] text-amber-700 mt-1">Terisi otomatis dari tanggal ${hutangIni.kind === 'rx' ? 'resep' : 'surat'}.</p>` : ''}</div>
             <div><label class="block text-xs text-gray-500 mb-1">Lokasi / Tempat *</label><select x-model="form.location" @change="onLokasiBerubah()" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50">${locations.map(l=>`<option>${l}</option>`).join('')}<option>Lainnya</option></select></div>
+            ${pilihAtasNama("form.location === 'Home Care'", 'sm:col-span-3')}
             <div x-show="form.location === 'Home Care'" x-cloak class="sm:col-span-3">
               <label class="block text-xs text-gray-500 mb-1">Alamat Home Care (rumah yang dikunjungi) *</label>
               <input type="text" x-model="form.location_detail" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="Alamat lengkap tempat kunjungan">
@@ -2223,6 +2243,7 @@ export function doctorEMRNew(params) {
                   </div>
                 </template>
                 <div><label class="block text-xs text-gray-500 mb-1">Lokasi Vaksinasi</label><select x-model="vaxForm.location" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-400/50">${locations.map(l=>`<option>${l}</option>`).join('')}</select></div>
+                ${pilihAtasNama("visitType === 'vaccination' && vaxForm.location === 'Home Care'", 'sm:col-span-2')}
                 <div class="col-span-2"><label class="block text-xs text-gray-500 mb-1">Catatan KIPI / Lainnya</label><input type="text" x-model="vaxForm.notes" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-400/50" placeholder="Reaksi pasca vaksinasi, dll"></div>
               </div>
               <!-- Dynamic Dose Schedule (Seri Dosis) -->
@@ -3208,6 +3229,7 @@ export function doctorEMREdit(params) {
     therapy: record.therapy || '', location: record.location || locations[0], location_detail: record.location_detail || '', follow_up_date: record.follow_up_date || '',
     follow_up_notes: record.follow_up_notes || '', notes: record.notes || ''
   };
+  window.__emrAkun = record.satusehat_akun || '';
   window.__emrSecondaries = parseSecondaries(record.diagnosis_secondary);
   window.__peSystems = CONFIG.PHYSICAL_EXAM_SYSTEMS || [];
   const __pe = buildPeState(record);
@@ -3225,6 +3247,7 @@ export function doctorEMREdit(params) {
     sideOpen: window.innerWidth > 1024, saving: false, saved: false, tautGalat: '', resepSudahAda: false,
     form: JSON.parse(JSON.stringify(window.__emrEdit)),
     homeCareAddrChoices: window.__homeCareAddrChoices || [],
+    akunSs: window.__emrAkun,
     onLokasiBerubah() {
       if (this.form.location === 'Home Care' && !this.form.location_detail) this.form.location_detail = this.homeCareAddrChoices[0] || '';
       this.kopIkutTempat(this.form.location);
@@ -3253,7 +3276,7 @@ export function doctorEMREdit(params) {
         // Yang sudah diketik tapi belum ditekan Tambah tetap ikut tersimpan.
         self.addSecondary();
         self.form.diagnosis_secondary = self.secondaries.join('; ');
-        window.__store.updateRecord('${record.id}', self.form);
+        window.__store.updateRecord('${record.id}', { ...self.form, ...((self.akunSs || window.__emrAkun) ? { satusehat_akun: self.form.location === 'Home Care' ? self.akunSs || null : null } : {}) });
         self.rmBaru = window.__store.data.medical_records.find(r => r.id === '${record.id}');
         if (self.rxIsi.length) await self.kirimResepKunjungan();
         // Semua obatnya dihapus dokter: tidak ada lagi yang perlu diselesaikan.
@@ -3279,6 +3302,7 @@ export function doctorEMREdit(params) {
           <div class="bg-white border border-slate-100 rounded-3xl p-4">
             <div class="grid sm:grid-cols-2 gap-3">
               <div><label class="block text-xs text-gray-500 mb-1">Lokasi / Tempat</label><select x-model="form.location" @change="onLokasiBerubah()" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50">${locations.map(l=>`<option>${l}</option>`).join('')}<option>Lainnya</option></select></div>
+              ${pilihAtasNama("form.location === 'Home Care'", 'sm:col-span-2')}
               <div x-show="form.location === 'Home Care'" x-cloak class="sm:col-span-2">
                 <label class="block text-xs text-gray-500 mb-1">Alamat Home Care (rumah yang dikunjungi) *</label>
                 <input type="text" x-model="form.location_detail" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="Alamat lengkap tempat kunjungan">

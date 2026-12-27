@@ -211,7 +211,7 @@ const KOLOM_VAX_BARU = ['off_schedule', 'off_schedule_reason', 'off_schedule_not
 // Kolom yang baru ditambahkan supabase-satusehat-isian.sql. Sama seperti di
 // atas: kalau migrasinya belum dijalankan, baris tetap tersimpan tanpa kolom
 // ini — bukan gagal seluruhnya.
-const KOLOM_RM_BARU = ['diagnosis_code', 'payment_type', 'location_detail'];
+const KOLOM_RM_BARU = ['diagnosis_code', 'payment_type', 'location_detail', 'satusehat_akun'];
 
 // Parses the published Google Sheet CSV for home care BMHP/Jasa prices.
 // Handles quoted fields (commas inside item names) and looks columns up by
@@ -4141,8 +4141,8 @@ class Store {
     // kolom baru, bukan cuma kolom itu sendiri.
     if (!CONFIG.DEMO_MODE) {
       supabase.update('medical_records', recordId, updates).then(res => {
-        if (res && res.error && 'location_detail' in updates) {
-          const { location_detail, ...tanpaLokasiDetail } = updates;
+        if (res && res.error && ('location_detail' in updates || 'satusehat_akun' in updates)) {
+          const { location_detail, satusehat_akun, ...tanpaLokasiDetail } = updates;
           console.warn('Update rekam medis ditolak — mencoba ulang tanpa kolom location_detail. Jalankan migrasi supabase-homecare-address.sql agar kolom ini ikut tersimpan.', res.error);
           return supabase.update('medical_records', recordId, tanpaLokasiDetail);
         }
