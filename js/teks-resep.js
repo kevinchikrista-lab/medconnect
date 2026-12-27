@@ -28,6 +28,15 @@ const KALI = String.raw`[1-9]\s*(?:d\.?\s?d\b\.?|x)\s*(?!\d+(?:[.,]\d+)?\s*(?:mg
 const SIGNA_TANPA_S = new RegExp('^' + KALI, 'i');
 const SIGNA_SEBARIS = new RegExp(String.raw`^(.*?\S)\s+(?:s\s*[.:]?\s*(${KALI}.*|p\.?r\.?n\b.*)|(${KALI}.*))$`, 'i');
 const RACIK = /^(?:m\.?\s*f\b|m\.?\s*f\.|m\.?f\.?l\.?\s*a\b|d\.?\s*t\.?\s*d\b|da\s+in\b)/i;
+
+// Perintah racik ("mfla da in caps") disimpan sebagai baris terakhir komposisi
+// tanpa jumlahnya: jumlah ikut kolom Jumlah, supaya tidak ada dua angka yang
+// bisa berbeda setelah resepnya diubah.
+export const barisRacik = baris => RACIK.test(baris.trim());
+// "mfla da in 12 caps" -> "mfla da in caps": hanya angkanya yang dibuang.
+export const tanpaJumlah = baris => rapi(JUMLAH.test(baris) ? bacaJumlah(baris).sisa
+  : baris.replace(JUMLAH_AKHIR, m => m.replace(/^\d+/, '')));
+
 const LANJUTAN = /^(?:no\b|jml\b|jumlah\b|#|\d|tab\b|tablet\b|caps?\b|kapsul\b|tube\b|botol\b)/i;
 const CATATAN_PAKAI = /^(?:\(|habiskan|dihabiskan|bila|jika|kalau|sebelum|sesudah|setelah|saat|selama|iter|tiap|setiap|oles|dioles|kocok|minum|diminum|[ap]\.?c\b|h\.?s\b|prn\b)/i;
 const JUDUL = /^(?:r\/?|racikan|puyer|resep|obat|terapi|therapy)\s*:?$/i;
@@ -68,7 +77,9 @@ function bacaRacikan(bahan, perintah) {
   const unit = /\b(?:caps?|capsul|kapsul)\b/i.test(perintah) ? 'Kapsul Racikan' : (/\b(?:pulv\w*|puyer)\b/i.test(perintah) ? 'Puyer' : '');
   return {
     drug_name: 'Obat Racikan', dosage: '', quantity: bacaJumlah(perintah).jumlah, unit,
-    is_compound: true, compound_details: bahan.join('\n'),
+    is_compound: true,
+    // Tanpa bahan, komposisinya tetap kosong supaya dilaporkan belum terbaca.
+    compound_details: bahan.length ? [...bahan, tanpaJumlah(perintah)].join('\n') : '',
   };
 }
 

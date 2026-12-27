@@ -1,6 +1,7 @@
 import { teksUsia } from './usia.js';
 import { store } from './store.js';
 import { CONFIG } from './config.js';
+import { barisRacik, tanpaJumlah } from './teks-resep.js';
 
 // Kertas resep yang bisa dicetak (kop klinik + format R/ + SIP + QR verifikasi).
 // Sama seperti SKD/sertifikat vaksin: nomor unik dicatat sebagai certificate
@@ -185,6 +186,25 @@ async function ensureResepCert(rx, patient, doctor, items) {
   }
 }
 
+// Perintah racik bila dokter tidak menuliskannya (foto, ketik manual, resep
+// lama). Hanya untuk satuan yang bentuk racikannya pasti.
+const PERINTAH_RACIK = { 'kapsul racikan': 'Mfla da in caps', 'kapsul': 'Mfla da in caps', 'puyer': 'Mfla pulv' };
+
+// Komposisi racikan untuk dicetak, ditutup "Mfla da in caps No. XII". Jumlahnya
+// selalu dari kolom Jumlah. `lengkap` = jumlah sudah tertulis di baris itu.
+function komposisiCetak(i, qty) {
+  const baris = String(i.compound_details || '').split(/\r\n|\r|\n/).map(b => b.trim()).filter(Boolean);
+  if (!baris.length) return { teks: '', lengkap: false };
+  let letak = baris.findIndex(barisRacik);
+  if (letak === -1) {
+    const perintah = PERINTAH_RACIK[String(i.unit || '').toLowerCase()];
+    if (!perintah) return { teks: baris.join('\n'), lengkap: false };
+    letak = baris.push(perintah) - 1;
+  }
+  if (qty) baris[letak] = tanpaJumlah(baris[letak]) + ' ' + qty;
+  return { teks: baris.join('\n'), lengkap: !!qty };
+}
+
 function itemHtml(i, idx) {
   const qty = i.quantity ? 'No. ' + toRoman(i.quantity) : '';
   const sig = signatura(i);
@@ -193,10 +213,11 @@ function itemHtml(i, idx) {
   if (i.is_compound) {
     // Pada racikan, yang ditulis sebagai isi resep adalah KOMPOSISInya.
     // Nama tampil ("Obat Batuk") hanya keterangan untuk pasien/apoteker.
-    const komposisi = escMultiline(i.compound_details) || esc(i.drug_name) || ('Racikan ' + (idx + 1));
+    const { teks, lengkap } = komposisiCetak(i, qty);
+    const komposisi = escMultiline(teks) || esc(i.drug_name) || ('Racikan ' + (idx + 1));
     return `
       <div class="rx-item">
-        <div class="rx-line"><span class="rx-mark">R/</span><span class="rx-name">${komposisi}</span><span class="rx-qty">${qty}</span></div>
+        <div class="rx-line"><span class="rx-mark">R/</span><span class="rx-name">${komposisi}</span><span class="rx-qty">${lengkap ? '' : qty}</span></div>
         <div class="rx-sig">${esc(sig)}${extra ? ' &middot; ' + extra : ''}</div>
         ${i.drug_name ? `<div class="rx-sub">Ket: ${esc(i.drug_name)}</div>` : ''}
       </div>`;

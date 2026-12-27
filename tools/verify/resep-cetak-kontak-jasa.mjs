@@ -53,6 +53,27 @@ ok('No. HP wali tercetak (081399988877)', () => captured.includes('081399988877'
 ok('jasa yang sungguhan aktif tercetak dengan nominalnya (Rp 50.000)', () => captured.includes('Rp 50.000'));
 ok('peringatan "mohon ditarik dari pasien" muncul saat jasanya memang ada', () => captured.includes('mohon ditarik dari pasien'));
 
+// Perintah racik ("mfla da in caps No. XII") ikut tercetak, sekali saja.
+const racikan = store.data.prescription_items.find(i => i.id === 'rxi_8');
+const backupRacikan = { ...racikan };
+const cetakRacikan = async isi => {
+  Object.assign(racikan, backupRacikan, { quantity: 12 }, isi);
+  captured = '';
+  await R.printResepById('rx_1');
+  return captured.split('<div class="rx-item">').find(b => b.includes('Ket: Obat Batuk Racikan')).replace(/\s+/g, ' ');
+};
+let html = await cetakRacikan({ compound_details: 'A tab No. V\nMfla da in caps' });
+ok('perintah racik dari teks tercetak dengan jumlahnya', () => html.includes('A tab No. V<br>Mfla da in caps No. XII</span><span class="rx-qty"></span>'));
+html = await cetakRacikan({ compound_details: 'A tab No. V\nm.f. pulv dtd No. X', unit: 'Puyer' });
+ok('jumlah lama di baris itu mengikuti kolom Jumlah', () => html.includes('m.f. pulv dtd No. XII<') && !html.includes('No. X<'));
+html = await cetakRacikan({ compound_details: 'A tab No. V' });
+ok('tidak ditulis dokter: dilengkapi menurut satuan kapsul', () => html.includes('A tab No. V<br>Mfla da in caps No. XII<'));
+html = await cetakRacikan({ compound_details: 'A tab No. V', unit: 'Puyer' });
+ok('satuan puyer', () => html.includes('<br>Mfla pulv No. XII<'));
+html = await cetakRacikan({ compound_details: 'A cream', unit: 'Tube' });
+ok('satuan lain tidak ditebak, jumlah tetap di kanan', () => !/mfla/i.test(html) && html.includes('<span class="rx-qty">No. XII</span>'));
+Object.assign(racikan, backupRacikan);
+
 // Kembalikan data demo seperti semula -- berkas verify lain memakai p_1/rx_1 juga.
 Object.assign(p1, backupP1);
 Object.assign(rx1, backupRx1);
