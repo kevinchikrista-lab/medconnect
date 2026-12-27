@@ -14,6 +14,7 @@ import { saranPasienDropdown } from '../saran-pasien.js';
 import { kolomTanggalLahir } from '../usia.js';
 import { suaraXData, suaraCard } from '../rekam-suara.js';
 import { kfaBlok } from '../kfa.js';
+import { rmHapusXData, rmHapusTombol, rmHapusStatus, rmUsulanKotak, rmHapusDialog, rmJenisPilihan } from '../rm-hapus.js';
 import { produkVaksin, kunciKfaVaksin, kunciBatch } from '../vaksin-satusehat.js';
 import { keAngka, LAB_PANEL, KELOMPOK, teksRujukan, susunHasil, kalimatNarkoba, CATATAN_NARKOBA } from '../lab-panel.js';
 
@@ -29,7 +30,7 @@ function formatDate(d) {
 }
 
 // Nama harinya ikut disebut: itu yang membantu mengingat kunjungannya.
-function tanggalHari(d) {
+export function tanggalHari(d) {
   if (!d) return '-';
   const t = new Date(String(d).slice(0, 10) + 'T00:00:00');
   return isNaN(t) ? String(d) : t.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -3669,29 +3670,23 @@ export function doctorVaksin() {
 
 export function doctorRmDebt() {
   const doc = getDoctor();
-  const hutang = store.rmDebtsForDoctor(doc?.id).map(h => ({
+  // Kunjungan yang sudah tercatat ikut dibawa untuk pilihan "tautkan ke
+  // kunjungan yang sudah ada".
+  const ambil = () => store.rmDebtsForDoctor(doc?.id).map(h => ({
     ...h, tanggal: tanggalHari(h.date), sebelumnya: teksKunjunganSebelum(h.patient_id, h.date),
-  }));
-  // Kunjungan yang sudah tercatat untuk tiap pasien pada daftar ini —
-  // dipakai pilihan "tautkan ke kunjungan yang sudah ada".
-  const kunjungan = {};
-  [...new Set(hutang.map(h => h.patient_id))].forEach(pid => {
-    kunjungan[pid] = store.getRecords(pid).map(r => ({
+    kunjungan: store.getRecords(h.patient_id).map(r => ({
       id: r.id,
       label: (r.visit_date ? formatDate(r.visit_date) : '') + ' — ' + (r.diagnosis || r.anamnesis || 'Kunjungan'),
-    }));
-  });
-  window.__rmHutang = hutang;
-  window.__rmKunjungan = kunjungan;
+    })),
+  }));
   return `
   <div x-data="{
     sideOpen: window.innerWidth > 1024,
     docId: '${doc?.id || ''}',
-    hutang: window.__rmHutang || [],
-    kunjungan: window.__rmKunjungan || {},
+    ${rmHapusXData(ambil)}
     pilihan: {},
     sibuk: '',
-    kunjunganUntuk(h) { return this.kunjungan[h.patient_id] || []; },
+    kunjunganUntuk(h) { return h.kunjungan || []; },
     urlBuatRm(h) { return '#/doctor/emr/' + h.patient_id + '/new/' + h.kind + '/' + h.id; },
     lamaHari(h) {
       if (!h.date) return null;
@@ -3709,8 +3704,9 @@ export function doctorRmDebt() {
       window.__showToast && window.__showToast('Tertaut', h.label + ' kini punya dasar rekam medis.');
       setTimeout(function(){ window.__rerender && window.__rerender() }, 400);
     }
-  }" class="min-h-screen bg-wash">
+  }" x-init="muatHapus()" class="min-h-screen bg-wash">
     ${doctorSidebar('rm-debt')}
+    ${rmHapusDialog()}
     <div class="transition-all duration-300" :class="sideOpen ? 'lg:ml-64' : 'ml-0'">
       ${doctorHeader(doc)}
       <main class="p-4 lg:p-6 max-w-4xl mx-auto">
@@ -3719,7 +3715,7 @@ export function doctorRmDebt() {
           <span x-show="hutang.length > 0" x-cloak class="px-2 py-0.5 rounded-full bg-[#ff5436] text-white text-xs font-bold" x-text="hutang.length"></span>
         </div>
         <p class="text-sm text-gray-500 mb-6">Resep dan surat keterangan yang sudah <b>sah atas nama Anda</b> tetapi belum punya rekam medis. Setiap tindakan medis perlu dasar tertulis &mdash; tanpa itu, resep atau suratnya tidak bisa dipertanggungjawabkan bila dipersoalkan.</p>
-
+        ${rmUsulanKotak()}
         <template x-if="hutang.length === 0">
           <div class="bg-white rounded-3xl border border-slate-100 p-8 text-center">
             <p class="text-sm font-semibold text-green-700">Tidak ada kewajiban yang tertunggak.</p>
@@ -3727,8 +3723,9 @@ export function doctorRmDebt() {
           </div>
         </template>
 
+        ${rmJenisPilihan()}
         <div class="space-y-3">
-          <template x-for="h in hutang" :key="h.kind + ':' + h.id">
+          <template x-for="h in tampil" :key="h.kind + ':' + h.id">
             <div class="bg-white border border-slate-100 rounded-3xl p-4">
               <div class="flex items-start justify-between gap-3 flex-wrap">
                 <div class="min-w-[220px]">
@@ -3745,8 +3742,12 @@ export function doctorRmDebt() {
                   <!-- Umur hutangnya disebut: yang menua paling sulit ditulis,
                        karena kejadiannya sudah tidak diingat lagi. -->
                   <p x-show="lamaHari(h) !== null && lamaHari(h) >= 7" x-cloak class="text-[11px] font-semibold text-red-600 mt-1" x-text="'Tertunggak ' + lamaHari(h) + ' hari'"></p>
+                  ${rmHapusStatus()}
                 </div>
-                <a :href="urlBuatRm(h)" class="px-3 py-1.5 rounded-lg text-xs font-medium text-white transition shrink-0" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">Buat Rekam Medis</a>
+                <div class="flex gap-2 flex-wrap shrink-0">
+                  <a :href="urlBuatRm(h)" class="px-3 py-1.5 rounded-lg text-xs font-medium text-white transition shrink-0" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">Buat Rekam Medis</a>
+                  ${rmHapusTombol()}
+                </div>
               </div>
 
               <!-- Jalan kedua: kunjungannya mungkin memang sudah tercatat dan

@@ -544,7 +544,9 @@ class Store {
     if (!CONFIG.DEMO_MODE) {
       try {
         const inserted = await supabase.insert('certificates', cert);
-        if (inserted && inserted.id) return inserted; // use server-generated UUID
+        // Salinan lokalnya memakai id server juga, supaya tautan ke rekam
+        // medis dan perubahannya sampai ke baris yang benar.
+        if (inserted && inserted.id) { record.id = inserted.id; this._save(); return inserted; }
       } catch (e) { console.warn('Failed to log certificate to Supabase:', e); }
     }
     return record;
@@ -1146,7 +1148,7 @@ class Store {
       this.dokterTerbatas = this._peranSesi() === 'doctor' && await supabase.rpc('dokter_terbatas').catch(() => false) === true;
       if (profiles.length && (this.dokterTerbatas || ['pharmacy', 'apoteker', 'kasir'].includes(this._peranSesi()))) {
         ['patients', 'medical_records', 'prescriptions', 'prescription_items', 'appointments', 'vaccinations', 'bookings', 'inventory', 'notifications',
-          'home_care_claims', 'home_care_claim_items', 'consultations', 'consultation_messages', 'lab_results', 'certificates', 'leads', 'patient_checkins', 'patient_histories', 'pasien_dokter'].forEach(k => { if (this.data[k]) this.data[k] = []; });
+          'home_care_claims', 'home_care_claim_items', 'consultations', 'consultation_messages', 'lab_results', 'certificates', 'leads', 'patient_checkins', 'patient_histories', 'pasien_dokter', 'rm_hapus'].forEach(k => { if (this.data[k]) this.data[k] = []; });
       }
       // Map Supabase data to local format
       // can_notes IKUT DISALIN. Tanpa itu izinnya hanya bertahan sampai
@@ -1179,6 +1181,10 @@ class Store {
       this.loadTasks().catch(() => {});
       this.loadVaxPlanReminders().catch(() => {});
       this.loadCustomIcd().catch(() => {});
+      if (['owner', 'superadmin', 'manager', 'doctor'].includes(this._peranSesi())) {
+        this.loadRmHapus().catch(() => {});
+        this.loadSurat().catch(() => {});
+      }
       this.loadPatientAddresses().catch(() => {});
       // Surat, kedatangan, dan home care tidak dimuat utuh di sini, jadi
       // pasangan pasien-dokternya diminta ke server untuk tanda "Pasien saya".
@@ -2988,6 +2994,7 @@ class Store {
         label: 'Resep ' + (rx.rx_number || ''),
         detail: obat.map(i => i.drug_name || '').filter(Boolean).join(', ') || '(tanpa obat tercatat)',
         from_pharmacy: !!rx.drafted_by_pharmacy,
+        status_resep: rx.status || '', hapus: this._rmHapus('rx', rx.id),
       });
     }
 
@@ -2997,8 +3004,11 @@ class Store {
       if (status !== 'approved') continue;
       if (c.record_id || (c.details && c.details.record_id)) continue;
       if (!this._skdMilikDokter(c, doctorId)) continue;
+      const hapus = this._rmHapus('skd', c.id);
+      if (hapus && hapus.status === 'dihapus') continue;
       const d = c.details || {};
       hutang.push({
+        hapus,
         kind: 'skd', id: c.id,
         patient_id: c.patient_id,
         patient_name: c.patient_name || 'Pasien',
@@ -3044,7 +3054,85 @@ class Store {
     return milik.filter(h => h.kind === 'rx' && h.date === tanggal);
   }
 
-  rmDebtCount(doctorId) { return this.rmDebtsForDoctor(doctorId).length; }
+  // Angka di menu. Pemilik klinik juga melihat usulan hapus dari dokter lain.
+  rmDebtCount(doctorId) {
+    const milik = this.rmDebtsForDoctor(doctorId);
+    if (this._peranSesi() !== 'owner') return milik.length;
+    return milik.length + this.rmUsulanHapus().filter(u => !milik.some(h => h.kind === u.kind && h.id === u.id)).length;
+  }
+
+  // Kewajiban seluruh dokter, untuk halaman admin.
+  rmDebtsSemua() {
+    return (this.data.doctors || [])
+      .flatMap(d => this.rmDebtsForDoctor(d.id).map(h => ({ ...h, dokter: d.full_name || '' })))
+      .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  }
+
+  // Surat keterangan dari server. Tanpa ini Kewajiban RM hanya mengenal surat
+  // yang dibuat di perangkat yang sedang dipakai.
+  async loadSurat() {
+    if (CONFIG.DEMO_MODE) return;
+    const r = await supabase.selectStrict('certificates', { cert_type: 'skd' });
+    if (r.error) return; // gagal dimuat bukan berarti kosong
+    const nomor = new Map(r.rows.map(c => [c.cert_number, c]));
+    const sisa = [];
+    for (const c of (this.data.certificates || [])) {
+      if (c.cert_type !== 'skd') { sisa.push(c); continue; }
+      const server = nomor.get(c.cert_number);
+      if (!server) { if (String(c.id).startsWith('id_')) sisa.push(c); continue; }
+      // Tautan yang dulu hanya tersimpan di perangkat ini disusulkan ke server.
+      if (c.record_id && !server.record_id && (this.data.medical_records || []).some(m => m.id === c.record_id && m.patient_id === server.patient_id)
+        && !String(c.record_id).startsWith('id_')) {
+        const u = await supabase.update('certificates', server.id, { record_id: c.record_id });
+        if (!(u && u.error)) server.record_id = c.record_id;
+      }
+    }
+    this.data.certificates = sisa.concat(r.rows);
+    this._save();
+  }
+
+  // ---- Hapus kewajiban RM (supabase-rm-hapus.sql) --------------------------
+  // Hanya pemilik klinik yang menghapus; yang lain mengusulkan. Semuanya
+  // diputuskan server, jadi yang gagal di sana tidak pernah hilang di sini.
+  _rmHapus(kind, id) {
+    return (this.data.rm_hapus || []).find(h => h.kind === kind && h.id === id) || null;
+  }
+
+  async loadRmHapus() {
+    if (CONFIG.DEMO_MODE) return;
+    const r = await supabase.rpc('rm_hapus_daftar').catch(() => null);
+    if (Array.isArray(r)) { this.data.rm_hapus = r; this._save(); }
+  }
+
+  // Keterangannya dari server: suratnya belum tentu termuat di perangkat ini.
+  rmUsulanHapus() {
+    return (this.data.rm_hapus || []).filter(h => h.status === 'usul').map(h => ({
+      kind: h.kind, id: h.id, patient_name: h.pasien || 'Pasien', label: h.judul || '', dokter: h.dokter || '',
+      tanggal: h.tanggal ? new Date(h.tanggal + 'T00:00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : '',
+      status_resep: h.status_resep || '', hapus: h,
+    }));
+  }
+
+  async _rpcRmHapus(fn, kind, id, alasan) {
+    if (CONFIG.DEMO_MODE) return { error: 'Hanya tersedia di aplikasi yang tersambung ke server.' };
+    const r = await this._rpcKeuangan(fn, { p_kind: kind, p_id: id, ...(alasan === undefined ? {} : { p_alasan: alasan }) });
+    if (!r.error) await this.loadRmHapus();
+    return r;
+  }
+
+  usulHapusKewajibanRm(kind, id, alasan) { return this._rpcRmHapus('rm_hapus_usul', kind, id, alasan || ''); }
+  tolakHapusKewajibanRm(kind, id) { return this._rpcRmHapus('rm_hapus_tolak', kind, id); }
+
+  // Resep ikut terhapus permanen; surat hanya keluar dari daftar.
+  async hapusKewajibanRm(kind, id, alasan) {
+    const r = await this._rpcRmHapus('rm_hapus_jalankan', kind, id, alasan || '');
+    if (r.error || kind !== 'rx') return r;
+    this.data.prescriptions = (this.data.prescriptions || []).filter(x => x.id !== id);
+    this.data.prescription_items = (this.data.prescription_items || []).filter(i => i.prescription_id !== id);
+    this.data.certificates = (this.data.certificates || []).filter(c => !(c.cert_type === 'resep' && c.details && c.details.rx_id === id));
+    this._save();
+    return r;
+  }
 
   // Tautkan sebuah resep / surat ke rekam medis. Menolak menimpa tautan yang
   // sudah ada: menautkan ulang ke kunjungan lain diam-diam memindahkan dasar
@@ -3079,14 +3167,14 @@ class Store {
       if (c.patient_id && rec.patient_id && c.patient_id !== rec.patient_id) {
         return { error: 'Rekam medis itu milik pasien yang berbeda.' };
       }
+      if (!CONFIG.DEMO_MODE) {
+        const galat = 'Surat ' + (c.cert_number || '') + ' belum tersambung ke rekam medis ini. Sambungkan lewat menu Kewajiban RM.';
+        if (String(id).startsWith('id_') || String(recordId).startsWith('id_')) return { error: galat };
+        const r = await supabase.update('certificates', id, { record_id: recordId });
+        if (r && r.error) return { error: galat };
+      }
       c.record_id = recordId;
       this._save();
-      if (!CONFIG.DEMO_MODE && !String(id).startsWith('id_') && !String(recordId).startsWith('id_')) {
-        // Kolomnya baru ada setelah supabase-rm-obligation.sql dijalankan.
-        // Kalau belum, tautannya tetap tersimpan lokal dan tercatat ulang saat
-        // SQL-nya dijalankan — bukan hilang tanpa kabar.
-        supabase.update('certificates', id, { record_id: recordId }).catch(() => {});
-      }
       return { success: true };
     }
 
