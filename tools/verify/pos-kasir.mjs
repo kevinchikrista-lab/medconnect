@@ -121,7 +121,7 @@ ok('invoice memakai @page A5', () => invoiceA5Html(sale).includes('size: A5'));
 console.log('\n=== (6) TERSAMBUNG KE APLIKASI ===');
 const appJs = readFileSync(new URL('../../js/app.js', import.meta.url), 'utf8');
 ok('rute /poscashier terdaftar', () => appJs.includes("router.add('/poscashier'"));
-ok('akun kasir diarahkan ke POS setelah login', () => appJs.includes("kasir: '#/poscashier'"));
+ok('akun kasir diarahkan ke berandanya, yang memuat POS dan Buat Surat Sehat', () => appJs.includes("kasir: '#/staf'"));
 ok('myprima.id/poscashier meneruskan ke rute POS', () => readFileSync(new URL('../../poscashier/index.html', import.meta.url), 'utf8').includes('#/poscashier'));
 const sql = readFileSync(new URL('../../supabase-pos.sql', import.meta.url), 'utf8');
 ok('SQL menambah peran kasir', () => /CHECK \(role IN \([^)]*'kasir'/.test(sql));

@@ -15,6 +15,7 @@ import { verifyPage } from './pages/verify.js';
 import { konfirmasiPage } from './pages/konfirmasi.js';
 import { publicLandingPage, publicArticleDetail, publicGuestBooking } from './pages/landing.js';
 import { adminHakAkses, hakAksesData } from './pages/hakakses.js';
+import { suratPage, suratApp, berandaStaf, PERAN_SURAT } from './pages/surat.js';
 import { apotekerPage, apotekerApp } from './pages/apoteker.js';
 import { issueSKD, printSKDById, renderSKDInto, SKD_LOADING_DOC } from './skd.js';
 import { editSKD } from './skdedit.js';
@@ -26,6 +27,7 @@ window.__store = store;
 window.adminUsersData = adminUsersData;
 window.hakAksesData = hakAksesData;
 window.apotekerApp = apotekerApp;
+window.suratApp = suratApp;
 window.__issueSKD = issueSKD;
 window.__generateSKD = issueSKD; // backward-compatible alias
 window.__printSKD = printSKDById;
@@ -210,7 +212,7 @@ router.beforeEach = (path, meta) => {
   // every route in the app and disable the login gate entirely.
   if (path === '/') {
     if (user) {
-      const routes = { superadmin: '#/admin/dashboard', owner: '#/admin/dashboard', doctor: '#/doctor/dashboard', patient: '#/patient/dashboard', pharmacy: '#/pharmacy/dashboard', kasir: '#/poscashier', apoteker: '#/apoteker', manager: '#/admin/dashboard' };
+      const routes = { superadmin: '#/admin/dashboard', owner: '#/admin/dashboard', doctor: '#/doctor/dashboard', patient: '#/patient/dashboard', pharmacy: '#/pharmacy/dashboard', kasir: '#/staf', apoteker: '#/apoteker', manager: '#/admin/dashboard' };
       window.location.hash = routes[user.role] || '#/login';
       return false;
     }
@@ -221,7 +223,7 @@ router.beforeEach = (path, meta) => {
 
   if (publicPaths.some(p => path.startsWith(p))) {
     if (user) {
-      const routes = { superadmin: '#/admin/dashboard', owner: '#/admin/dashboard', doctor: '#/doctor/dashboard', patient: '#/patient/dashboard', pharmacy: '#/pharmacy/dashboard', kasir: '#/poscashier', apoteker: '#/apoteker', manager: '#/admin/dashboard' };
+      const routes = { superadmin: '#/admin/dashboard', owner: '#/admin/dashboard', doctor: '#/doctor/dashboard', patient: '#/patient/dashboard', pharmacy: '#/pharmacy/dashboard', kasir: '#/staf', apoteker: '#/apoteker', manager: '#/admin/dashboard' };
       window.location.hash = routes[user.role] || '#/login';
       return false;
     }
@@ -233,6 +235,13 @@ router.beforeEach = (path, meta) => {
     return false;
   }
 
+  // Buat Surat Sehat: akun staf mana pun. Dokter dan apotek punya formnya sendiri.
+  if (path === '/surat') {
+    if (PERAN_SURAT.includes(user.role)) return true;
+    window.location.hash = { doctor: '#/doctor/dashboard', pharmacy: '#/pharmacy/certificates' }[user.role] || '#/login';
+    return false;
+  }
+
   // POS Kasir (myprima.id/poscashier): kasir, manager, Super Admin (manajemen)
   // dan Owner. Pembatasan per menu di dalamnya ditegakkan lagi di server
   // (lihat supabase-pos.sql).
@@ -241,8 +250,9 @@ router.beforeEach = (path, meta) => {
     window.location.hash = user.role === 'pharmacy' ? '#/pharmacy/dashboard' : '#/login';
     return false;
   }
-  // Akun kasir hanya punya halaman POS.
-  if (user.role === 'kasir') { window.location.hash = '#/poscashier'; return false; }
+  // Akun kasir hanya punya beranda, Buat Surat Sehat, dan POS.
+  if (path === '/staf' && user.role === 'kasir') return true;
+  if (user.role === 'kasir') { window.location.hash = '#/staf'; return false; }
   // Apoteker klinik hanya punya halaman Stok & Pembelian.
   if (path.startsWith('/apoteker')) { if (user.role === 'apoteker') return true; window.location.hash = '#/login'; return false; }
   if (user.role === 'apoteker') { window.location.hash = '#/apoteker'; return false; }
@@ -299,6 +309,8 @@ router.add('/booking-tamu/:serviceId', (p) => render(publicGuestBooking, p));
 // Auth pages
 router.add('/login', () => render(loginPage));
 router.add('/poscashier', () => render(posPage));
+router.add('/staf', () => render(berandaStaf));
+router.add('/surat', () => render(suratPage));
 router.add('/apoteker', () => render(apotekerPage));
 router.add('/register', () => render(registerPage));
 router.add('/forgot-password', () => render(forgotPasswordPage));

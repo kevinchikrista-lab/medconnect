@@ -31,9 +31,10 @@ ok('ACC surat sehat: satu RM dengan tanggal, dokter, dan tanda vital dari surat'
 ok('keperluan, diagnosis, buta warna, dan tempat kliniknya terisi', rm.anamnesis.includes('Melamar kerja') && rm.diagnosis_code === 'Z02.1' && rm.examination.includes('Tidak buta warna') && rm.location.includes('Klinik Pratama'));
 ok('yang tidak diperiksa dibiarkan kosong', rm.vital_signs.suhu === '' && rm.vital_signs.spo2 === '');
 ok('suratnya tertaut dan tidak masuk Kewajiban RM', r.rm.success && cari('a').record_id === rm.id && !store.rmDebtsForDoctor('d_1').some(h => h.id === 'a'));
-store.data.certificates.push(surat('g', '2026-12-12', 'pending', 'SEHAT', { diagnosis_rm: 'Z02.5' }, 'p_5'), surat('h', '2026-12-13', 'pending', 'SEHAT', { diagnosis_rm: 'Z02.5' }, 'p_5'));
+store.data.certificates.push(surat('g', '2026-12-12', 'pending', 'SEHAT', { diagnosis_rm: 'Z02.5', ttv_oleh: 'Anis' }, 'p_5'), surat('h', '2026-12-13', 'pending', 'SEHAT', { diagnosis_rm: 'Z02.5' }, 'p_5'));
 await store.approveSKD('g'); await store.approveSKD('h', 'Z02.4');
 const kode = id => store.data.medical_records.find(x => x.id === cari(id).record_id).diagnosis_code;
+ok('nama pemeriksa tanda vital tercatat di RM, tidak dikarang bila kosong', store.data.medical_records.find(x => x.id === cari('g').record_id).notes.includes('diperiksa oleh Anis') && !rm.notes.includes('diperiksa oleh'));
 ok('pilihan admin dipakai, dan pilihan dokter saat ACC menang', kode('g') === 'Z02.5' && kode('h') === 'Z02.4');
 store.data.medical_records.length = 1;
 r = await store.rmDariSuratSehat('a');
@@ -49,6 +50,22 @@ ok('daftar lama: hanya surat sehat sah, yang tanda vitalnya kurang tidak dicenta
 const n = store.data.medical_records.length; await f.buatSehat();
 ok('diagnosis yang diganti dokter dipakai', store.data.medical_records.find(x => x.id === cari('c').record_id).diagnosis_code === 'Z02.4');
 ok('dibuat untuk yang dicentang saja; hari yang sudah ada konsultasinya hanya ditautkan', store.data.medical_records.length === n + 1 && cari('d').record_id === 'mr_k' && cari('c').record_id !== 'mr_v' && !!cari('c').record_id && !cari('e').record_id && !f.sehatOpen);
+
+// Halaman Buat Surat, dari akun manager
+const { suratApp } = await import('../../js/pages/surat.js');
+sessionStorage.setItem('medconnect_user', JSON.stringify({ id: 'u_anis', role: 'manager', full_name: 'Anis' }));
+global.alert = () => {};
+const w = suratApp(); await w.init();
+w.cari = 'bu'; await w.cariPasien(); ok('mencari mulai 3 huruf', w.hasil.length === 0);
+w.pilih(store.data.patients[0]); w.dokterId = 'd_1';
+await w.kirim(); ok('tanpa tanda vital tidak terkirim', w.err.includes('tekanan darah') && !w.daftar.length);
+Object.assign(w.skd, { tekanan_darah: '120 / 80', nadi: '82', berat_badan: '60', tinggi_badan: '165', keperluan: 'Perpanjang SIM', birth_date: '1990-01-01', gender: 'Laki-laki' });
+await w.kirim();
+const baru = w.daftar[0];
+ok('surat dari manager: menunggu ACC, nama pemeriksa ikut', !w.err && w.status(baru) === 'pending' && baru.details.ttv_oleh === 'Anis' && baru.details.tekanan_darah === '120/80' && baru.details.approval.doctor_id === 'd_1');
+sessionStorage.setItem('medconnect_user', JSON.stringify({ id: 'u_doc1', role: 'owner' }));
+const jadi = await store.approveSKD(baru.id);
+ok('di-ACC: RM berisi tanda vital dari manager', !jadi.rm.error && (jadi.rm.ditautkan || (jadi.rm.record.vital_signs.nadi === '82' && jadi.rm.record.diagnosis_code === 'Z02.4')));
 
 // Server menolak rekam medisnya
 CONFIG.DEMO_MODE = false; supabase.insert = async () => ({ error: 'ditolak' }); supabase.select = async () => []; supabase.update = async () => ({ success: true }); supabase.rpc = async () => [];

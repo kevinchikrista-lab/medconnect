@@ -177,7 +177,7 @@ function me() { try { return JSON.parse(sessionStorage.getItem('medconnect_user'
 function homeFor(user) {
   const r = user && user.role;
   if (r === 'owner' || r === 'superadmin' || r === 'manager') return '#/admin/dashboard';
-  return '';
+  return r === 'kasir' ? '#/staf' : '';
 }
 
 function newPayment(method) { return { method: method || 'tunai', amount: 0, reference: '', insurer: '' }; }

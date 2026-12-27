@@ -1031,7 +1031,7 @@ export function pharmacyCertificates() {
     dokterId: (window.__skdDokterApotek && window.__skdDokterApotek[0] && window.__skdDokterApotek[0].id) || '',
     skd: { letter_date: '${hariIni}', birth_date: '', gender: '', address: '',
       berat_badan: '', tinggi_badan: '', tekanan_darah: '', nadi: '',
-      keperluan: '', diagnosis_rm: '', kesimpulan: 'SEHAT FISIK DAN MENTAL',
+      keperluan: '', diagnosis_rm: '', ttv_oleh: window.__namaPemeriksa(), kesimpulan: 'SEHAT FISIK DAN MENTAL',
       diagnosis: '', rest_days: '', from_date: '${hariIni}', to_date: '' },
     ${pasienBaruXData("this.pasienId = p.id; this.cari = p.full_name || p.name || '';")}
     get pasienTersaring() {

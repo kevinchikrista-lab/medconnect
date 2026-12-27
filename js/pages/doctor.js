@@ -891,7 +891,7 @@ export function doctorEMR(params) {
       birth_date: '${skdPrefill.birth_date}', gender: '${skdPrefill.gender}', address: '${skdPrefill.address}',
       berat_badan: '${skdPrefill.bb}', tinggi_badan: '${skdPrefill.tb}', tekanan_darah: '${skdPrefill.td}', nadi: '${skdPrefill.nadi}',
       golongan_darah: '${skdPrefill.golongan_darah}', buta_warna: '',
-      keperluan: '', diagnosis_rm: '', kesimpulan: 'SEHAT FISIK DAN MENTAL',
+      keperluan: '', diagnosis_rm: '', ttv_oleh: window.__namaPemeriksa(), kesimpulan: 'SEHAT FISIK DAN MENTAL',
       diagnosis: '${skdPrefill.diagnosis}', rest_days: '', from_date: '${skdPrefill.today}', to_date: '',
       tujuan_faskes: '', tujuan_dokter: '', anamnesis: '', pemeriksaan: '', penunjang: '',
       terapi: '', alasan: '', harapan: 'Mohon pemeriksaan dan penanganan lebih lanjut sesuai kompetensi.',
@@ -3438,6 +3438,11 @@ export function doctorSKDApproval() {
     preview(id) { window.__printSKD(id); },
     // Diagnosis surat sehat: terisi dari keperluannya, bisa diganti sebelum ACC.
     kodeSehat: {},
+    ttvSurat(item) {
+      const d = item.details || {};
+      const isi = [d.tekanan_darah && 'TD ' + d.tekanan_darah, d.nadi && 'Nadi ' + d.nadi, d.berat_badan && 'BB ' + d.berat_badan + ' kg', d.tinggi_badan && 'TB ' + d.tinggi_badan + ' cm', d.buta_warna && 'Buta warna: ' + d.buta_warna].filter(Boolean).join(' · ');
+      return (isi || 'Tanda vital belum diisi') + (d.ttv_oleh ? ' (diperiksa ' + d.ttv_oleh + ')' : '');
+    },
     async approve(item) {
       const sehat = String(item.perihal || '').toUpperCase() === 'SEHAT';
       if (!confirm('Setujui & sahkan surat ' + item.cert_number + ' untuk ' + item.patient_name + '?' + (sehat ? ' Rekam medisnya dibuat otomatis dari isi surat ini.' : ''))) return;
@@ -3615,6 +3620,7 @@ export function doctorSKDApproval() {
                   <p class="text-xs text-gray-500" x-text="'No. ' + item.cert_number"></p>
                   <p class="text-xs text-gray-500" x-show="item.details && item.details.diagnosis" x-text="'Diagnosis: ' + (item.details && item.details.diagnosis)"></p>
                   <p class="text-xs text-gray-500" x-show="item.details && item.details.keperluan" x-text="'Keperluan: ' + (item.details && item.details.keperluan)"></p>
+                  <p data-ttv class="text-xs text-gray-700 mt-1" x-show="(item.perihal||'').toUpperCase()==='SEHAT'" x-text="ttvSurat(item)"></p>
                   <label x-show="(item.perihal||'').toUpperCase()==='SEHAT'" class="block mt-2">
                     <span class="block text-xs text-gray-600 mb-1">Diagnosis di rekam medis</span>
                     <select data-dx-sehat x-model="kodeSehat[item.id]" class="w-full max-w-sm px-2 py-1.5 border border-gray-200 rounded-lg text-xs bg-white">${pilihanDiagnosisSehat()}</select>
