@@ -83,6 +83,14 @@ function pisahKode(teks: unknown) {
 
 // "3 x 1" = 3 kali sehari, 1 satuan tiap kali. Bentuk lain dikirim sebagai teks.
 const SATUAN: Record<string, string> = { tablet: 'TAB', kapsul: 'CAP' };
+// Sama dengan namaKunci() di js/nama-obat.js: resep ditulis "Lameson" dengan
+// "8 mg" di kolom Dosis, jadi kode KFA disimpan per nama + dosis.
+function kunciObat(nama: string, dosis: unknown) {
+  const n = String(nama || '').replace(/\s+/g, ' ').trim();
+  const d = String(dosis || '').toLowerCase().replace(/\s+/g, '').replace(/,/g, '.');
+  return !n || !/\d/.test(d) || /\d\s*(mg|mcg|µg|gram|g|iu|ml|%)(?![a-z])/i.test(n) ? n : `${n} ${d}`;
+}
+
 function aturanPakai(o: Isi) {
   const teks = [o.frequency, o.time, o.duration, o.instructions].filter(Boolean).join(', ') || 'Sesuai petunjuk dokter';
   const m = /^(\d+)\s*x\s*(\d+)$/i.exec(String(o.frequency || '').trim());
@@ -283,9 +291,10 @@ async function siapkan(recordId: string, saya: Isi, dariLayar: Isi) {
     const kfa = new Map(peta.map((p) => [p.drug_key, p.kfa_code]));
     for (const o of butir) {
       const nama = String(o.drug_name || '').trim();
-      const kode = kfa.get(nama.toLowerCase());
+      const kunci = kunciObat(nama, o.dosage);
+      const kode = kfa.get(kunci.toLowerCase());
       if (o.is_compound) catatan.push(`Racikan "${o.display_name || nama}" belum bisa dikirim, jadi tidak ikut.`);
-      else if (!kode) catatan.push(`Obat "${nama}" belum punya kode KFA, jadi tidak ikut dikirim.`);
+      else if (!kode) catatan.push(`Obat "${kunci}" belum punya kode KFA, jadi tidak ikut dikirim.`);
       else obat.push({ id: o.id, nama, kfa: kode, resep: resepSah.find((r) => r.id === o.prescription_id), ...aturanPakai(o) });
     }
   }
