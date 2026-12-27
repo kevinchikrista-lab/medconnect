@@ -56,13 +56,27 @@ export function urutkanSaran(produk, nama, dosis) {
 
 window.kfaObat = () => ({
   aktif: false, versi: 0, buka: false, sibuk: false, galat: '', info: '', saran: null, pilihan: null, dicari: '',
+  lalu: null, tunda: null, urut: 0,
   async muat() { this.aktif = await muatIzin(); },
   kode(nama) { void this.versi; return store.isianSatusehat.kfa[String(nama || '').trim().toLowerCase()] || ''; },
   perlu(item) { return this.aktif && !item.is_compound && String(item.drug_name || '').trim().length >= 3 && !this.kode(item.drug_name); },
+  // Mencari sendiri sesudah berhenti mengetik. Isian yang sudah ada saat form
+  // dibuka tidak dicari, supaya membuka resep tidak memanggil KFA.
+  ketik(item) {
+    const nama = String(item.drug_name || '').trim();
+    if (nama === this.lalu) return;
+    const pertama = this.lalu === null;
+    this.lalu = nama;
+    clearTimeout(this.tunda);
+    if (!pertama && !item.is_compound && kataCari(nama).length >= 4) this.tunda = setTimeout(() => { if (this.perlu(item)) this.cari(item); }, 1200);
+  },
   async cari(item) {
+    clearTimeout(this.tunda);
+    const n = ++this.urut;
     const nama = String(item.drug_name).trim();
     this.buka = true; this.sibuk = true; this.galat = ''; this.info = ''; this.saran = null; this.pilihan = null; this.dicari = nama;
     const r = await store.cariKfa(item.cari || kataCari(nama));
+    if (n !== this.urut) return; // sudah ada pencarian yang lebih baru
     this.sibuk = false;
     if (!r || r.error) { this.galat = (r && r.error) || 'Gagal menghubungi server.'; return; }
     const i = r.info;
@@ -91,7 +105,7 @@ window.kfaObat = () => ({
 // `itemExpr` = ekspresi Alpine untuk baris obatnya.
 export function kfaBlok(itemExpr) {
   const i = escHtml(itemExpr);
-  return `<div x-data="kfaObat()" x-init="muat()" data-kfa class="mt-1 text-xs">
+  return `<div x-data="kfaObat()" x-init="muat()" x-effect="ketik(${i})" data-kfa class="mt-1 text-xs">
     <div x-show="perlu(${i})" x-cloak class="text-amber-800">
       <span>Belum punya kode KFA.</span>
       <button type="button" @click="cari(${i})" :disabled="sibuk" class="ml-1 font-semibold text-teal-700 underline disabled:opacity-50" x-text="sibuk ? 'Mencari, bisa sampai 20 detik...' : 'Cari di KFA'"></button>
