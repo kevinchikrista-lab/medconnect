@@ -12,17 +12,28 @@
 // pasiennya setuju, NIK-nya ada dan cocok namanya, diagnosisnya berkode.
 //
 // Secrets: SATUSEHAT_PRODUKSI_CLIENT_ID, _CLIENT_SECRET, _ORG_ID, _AKTIF, dan
-// SATUSEHAT_PERANTARA_URL, _KUNCI. SQL: supabase-satusehat-kirim.sql.
+// SATUSEHAT_PERANTARA_URL, _KUNCI. Tempat kedua: SATUSEHAT_PRODUKSI2_CLIENT_ID,
+// _CLIENT_SECRET, _ORG_ID, _TEMPAT, _AKTIF. SQL: supabase-satusehat-kirim.sql.
 // Deploy dengan verify_jwt mati: sesi dan perannya diperiksa sendiri di sini.
 
 const env = (k: string) => (Deno.env.get(k) || '').trim();
 const PERANTARA_URL = env('SATUSEHAT_PERANTARA_URL').replace(/\/+$/, '');
 const PERANTARA_KUNCI = env('SATUSEHAT_PERANTARA_KUNCI');
-const CLIENT_ID = env('SATUSEHAT_PRODUKSI_CLIENT_ID');
-const CLIENT_SECRET = env('SATUSEHAT_PRODUKSI_CLIENT_SECRET');
-const ORG_ID = env('SATUSEHAT_PRODUKSI_ORG_ID');
-const AKTIF = env('SATUSEHAT_PRODUKSI_AKTIF').toLowerCase() === 'ya'
-  && PERANTARA_URL.startsWith('https://') && !!PERANTARA_KUNCI && !!CLIENT_ID && !!CLIENT_SECRET && !!ORG_ID;
+// Sambungan SATUSEHAT: klinik, dan (opsional) satu tempat praktik milik pemilik
+// yang punya Organization ID sendiri. Tempat kedua disebut namanya persis
+// seperti di MedConnect lewat SATUSEHAT_PRODUKSI2_TEMPAT, dan hanya menerima
+// kunjungan dokter pemilik. Tiap sambungan punya sakelar AKTIF sendiri.
+const namaRapi = (s: unknown) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+const TEMPAT_KEDUA = namaRapi(env('SATUSEHAT_PRODUKSI2_TEMPAT'));
+function bacaAkun(awalan: string) {
+  const id = env(`${awalan}_CLIENT_ID`), rahasia = env(`${awalan}_CLIENT_SECRET`), org = env(`${awalan}_ORG_ID`);
+  const aktif = env(`${awalan}_AKTIF`).toLowerCase() === 'ya'
+    && PERANTARA_URL.startsWith('https://') && !!PERANTARA_KUNCI && !!id && !!rahasia && !!org;
+  return { id, rahasia, org, aktif };
+}
+type Akun = ReturnType<typeof bacaAkun>;
+const KLINIK = bacaAkun('SATUSEHAT_PRODUKSI');
+const KEDUA = bacaAkun('SATUSEHAT_PRODUKSI2');
 const PRODUKSI = `${PERANTARA_URL}/produksi`;
 const FHIR = `${PRODUKSI}/fhir-r4/v1`;
 const HEADER_DASAR = { Accept: 'application/json', 'User-Agent': 'MedConnect/1.0 (RME klinik)', 'X-Perantara-Kunci': PERANTARA_KUNCI };
@@ -205,12 +216,22 @@ async function siapkan(recordId: string, saya: Isi, dariLayar: Isi) {
   else if ((await db(`patients?nik=eq.${pasien.nik.trim()}&select=id&limit=2`)).length > 1) kurang.push('NIK pasien ini dipakai juga oleh pasien lain di MedConnect. Betulkan dulu salah satunya.');
   if (!nikSah(jati.nik)) kurang.push('NIK dokter belum diisi di halaman Kesiapan SATUSEHAT.');
 
-  const namaTempat = String(rm.location || '').trim().toLowerCase();
-  const lokasi = tempat.find((t) => String(t.name || '').trim().toLowerCase() === namaTempat);
+  const namaTempat = namaRapi(rm.location);
+  const lokasi = tempat.find((t) => namaRapi(t.name) === namaTempat);
+  // Sambungan dipilih dari tempat kunjungannya, supaya data tidak pernah masuk
+  // atas nama tempat lain.
+  const kedua = !!TEMPAT_KEDUA && namaTempat === TEMPAT_KEDUA;
+  const akun = kedua ? KEDUA : KLINIK;
   if (!lokasi || lokasi.kind === 'service') kurang.push(`Kunjungan di "${rm.location || 'tempat tidak diisi'}" bukan kunjungan di klinik, jadi tidak dikirim.`);
-  // Kode lokasi hanya diisi untuk tempat milik klinik ini, sehingga kunjungan di
-  // apotek atau praktik lain tidak ikut terkirim atas nama klinik.
+  // Selain tempat kedua, hanya klinik yang dikirim: apotek atau praktik lain
+  // tidak boleh terkirim atas nama klinik walau kode lokasinya terisi.
+  else if (!kedua && !/^klinik\b/.test(namaTempat)) kurang.push(`Kunjungan di "${rm.location}" bukan kunjungan di klinik, jadi tidak dikirim.`);
   else if (!lokasi.ihs_id) kurang.push(`"${lokasi.name}" belum punya kode lokasi SATUSEHAT, jadi kunjungannya tidak dikirim.`);
+
+  if (kedua) {
+    const [pemilik] = dokter.profile_id ? await db(`profiles?id=eq.${dokter.profile_id}&select=role`) : [];
+    if (pemilik?.role !== 'owner') kurang.push(`Di "${rm.location}" hanya kunjungan dokter pemilik praktik yang dikirim.`);
+  }
 
   // Kode vaksinasi diturunkan browser dari nama vaksinnya (kodeVaksin()).
   const namaIcd: Isi = dariLayar.nama_icd && typeof dariLayar.nama_icd === 'object' ? dariLayar.nama_icd : {};
@@ -254,20 +275,19 @@ async function siapkan(recordId: string, saya: Isi, dariLayar: Isi) {
   }
   if (resep.length > resepSah.length) catatan.push('Ada resep yang belum disetujui dokter, jadi tidak ikut dikirim.');
 
-  return { rm, pasien, dokter, nikDokter: jati.nik, lokasi, diagnosis, obat, vaksin, datang, selesai, kurang, catatan };
+  return { rm, pasien, dokter, nikDokter: jati.nik, lokasi, akun, diagnosis, obat, vaksin, datang, selesai, kurang, catatan };
 }
 
 // SATUSEHAT meminta waktu dalam UTC dengan akhiran +00:00, tanpa milidetik.
 const waktu = (d: Date) => d.toISOString().replace(/\.\d+Z$/, '+00:00');
 const kode = (system: string, code: string, display: string) => ({ coding: [{ system, code, display }] });
-const nomorResmi = (jenis: string, value: string) => ({ system: `http://sys-ids.kemkes.go.id/${jenis}/${ORG_ID}`, use: 'official', value });
-
-function susunBundle(k: Awaited<ReturnType<typeof siapkan>>, ihsPasien: string, ihsDokter: string) {
+function susunBundle(k: Awaited<ReturnType<typeof siapkan>>, ihsPasien: string, ihsDokter: string, akun: Akun) {
+  const nomorResmi = (jenis: string, value: string) => ({ system: `http://sys-ids.kemkes.go.id/${jenis}/${akun.org}`, use: 'official', value });
   const urn = () => `urn:uuid:${crypto.randomUUID()}`;
   const uKunjungan = urn();
   const pasien = { reference: `Patient/${ihsPasien}`, display: k.pasien.full_name };
   const dokter = { reference: `Practitioner/${ihsDokter}`, display: k.dokter.full_name };
-  const klinik = { reference: `Organization/${ORG_ID}` };
+  const klinik = { reference: `Organization/${akun.org}` };
   const rawatJalan = { system: 'http://terminology.hl7.org/CodeSystem/v3-ActCode', code: 'AMB', display: 'ambulatory' };
   const [datang, selesai] = [k.datang, k.selesai].map(waktu);
   const entri = (fullUrl: string, resource: Isi) => ({ fullUrl, resource, request: { method: 'POST', url: resource.resourceType } });
@@ -405,10 +425,10 @@ async function cariNik(jenis: 'Patient' | 'Practitioner', sebutan: string, nik: 
   return r.id;
 }
 
-async function kirim(k: Awaited<ReturnType<typeof siapkan>>, pernahDicoba: boolean) {
+async function kirim(k: Awaited<ReturnType<typeof siapkan>>, pernahDicoba: boolean, akun: Akun) {
   const masuk = await panggil('Login', `${PRODUKSI}/oauth2/v1/accesstoken?grant_type=client_credentials`, {
     method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: `client_id=${encodeURIComponent(CLIENT_ID)}&client_secret=${encodeURIComponent(CLIENT_SECRET)}`,
+    body: `client_id=${encodeURIComponent(akun.id)}&client_secret=${encodeURIComponent(akun.rahasia)}`,
   });
   const izin = { Authorization: `Bearer ${masuk.access_token}` };
   const ihsPasien = await cariNik('Patient', 'pasien', k.pasien.nik, k.pasien.full_name, izin);
@@ -422,7 +442,7 @@ async function kirim(k: Awaited<ReturnType<typeof siapkan>>, pernahDicoba: boole
   }
 
   const jawaban = await panggil('Kunjungan', FHIR, {
-    method: 'POST', headers: { ...izin, 'Content-Type': 'application/json' }, body: JSON.stringify(susunBundle(k, ihsPasien, ihsDokter)),
+    method: 'POST', headers: { ...izin, 'Content-Type': 'application/json' }, body: JSON.stringify(susunBundle(k, ihsPasien, ihsDokter, akun)),
   });
   const nomor: Record<string, string[]> = {};
   for (const e of jawaban.entry || []) {
@@ -462,7 +482,7 @@ Deno.serve(async (req) => {
     if (lama?.status === 'terkirim') return json({ ok: true, terkirim: true, kiriman: lama });
 
     const ringkasan = {
-      ok: true, terkirim: false, aktif: AKTIF, kurang: k.kurang, catatan: k.catatan,
+      ok: true, terkirim: false, aktif: k.akun.aktif, kurang: k.kurang, catatan: k.catatan,
       isi: {
         pasien: k.pasien.full_name, dokter: k.dokter.full_name, tempat: k.rm.location, tanggal: k.rm.visit_date,
         diagnosis: k.diagnosis.map((d) => `${d.kode} ${d.nama}`), obat: k.obat.map((o) => o.nama),
@@ -471,7 +491,7 @@ Deno.serve(async (req) => {
     };
     if (minta.aksi === 'periksa') return json(ringkasan);
     if (k.kurang.length) return json({ error: 'Belum bisa dikirim: ' + k.kurang.join(' ') }, 422);
-    if (!AKTIF) return json({ error: 'Pengiriman ke SATUSEHAT Production belum diaktifkan. Tidak ada yang dikirim.' }, 409);
+    if (!k.akun.aktif) return json({ error: 'Pengiriman ke SATUSEHAT Production belum diaktifkan. Tidak ada yang dikirim.' }, 409);
 
     // Rekam medis yang sama tidak boleh terkirim dua kali walau tombolnya
     // ditekan dari dua layar: hanya satu yang berhasil memegang barisnya.
@@ -490,7 +510,7 @@ Deno.serve(async (req) => {
       }
     }
 
-    const nomor = await kirim(k, !!lama);
+    const nomor = await kirim(k, !!lama, k.akun);
     if (k.vaksin.length) nomor.vaksin = k.vaksin.map((v) => v.id);
     const kini = new Date().toISOString();
     const baris = { status: 'terkirim', encounter_id: nomor.Encounter[0], resource_ids: nomor, error: null, sent_at: kini, updated_at: kini };
@@ -498,7 +518,7 @@ Deno.serve(async (req) => {
     return json({ ok: true, terkirim: true, kiriman: jadi });
   } catch (e) {
     let pesan = e instanceof Gagal ? e.message : 'Kesalahan tak terduga. Coba lagi.';
-    for (const r of [CLIENT_SECRET, CLIENT_ID, PERANTARA_KUNCI]) if (r) pesan = pesan.split(r).join('***');
+    for (const r of [KLINIK.rahasia, KLINIK.id, KEDUA.rahasia, KEDUA.id, PERANTARA_KUNCI]) if (r) pesan = pesan.split(r).join('***');
     if (!(e instanceof Gagal)) console.error('satusehat-kirim:', e instanceof Error ? e.name : 'galat');
     if (kiriman) {
       await db(`satusehat_sends?id=eq.${kiriman.id}&status=eq.mengirim`, { method: 'PATCH', body: { status: 'gagal', error: pesan, updated_at: new Date().toISOString() } }).catch(() => {});
