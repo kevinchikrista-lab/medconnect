@@ -55,16 +55,18 @@ export function urutkanSaran(produk, nama, dosis) {
 }
 
 window.kfaObat = () => ({
-  aktif: false, versi: 0, buka: false, sibuk: false, galat: '', saran: null, pilihan: null, dicari: '',
+  aktif: false, versi: 0, buka: false, sibuk: false, galat: '', info: '', saran: null, pilihan: null, dicari: '',
   async muat() { this.aktif = await muatIzin(); },
   kode(nama) { void this.versi; return store.isianSatusehat.kfa[String(nama || '').trim().toLowerCase()] || ''; },
   perlu(item) { return this.aktif && !item.is_compound && String(item.drug_name || '').trim().length >= 3 && !this.kode(item.drug_name); },
   async cari(item) {
     const nama = String(item.drug_name).trim();
-    this.buka = true; this.sibuk = true; this.galat = ''; this.saran = null; this.pilihan = null; this.dicari = nama;
+    this.buka = true; this.sibuk = true; this.galat = ''; this.info = ''; this.saran = null; this.pilihan = null; this.dicari = nama;
     const r = await store.cariKfa(item.cari || kataCari(nama));
     this.sibuk = false;
     if (!r || r.error) { this.galat = (r && r.error) || 'Gagal menghubungi server.'; return; }
+    const i = r.info;
+    if (i) this.info = `KFA membalas ${i.diterima} produk dari ${i.total}` + (i.contoh?.length ? `, contohnya: ${i.contoh.join('; ')}` : '') + '.';
     this.saran = urutkanSaran(r.produk || [], item.cari || nama, item.dosage);
   },
   // Kode disimpan per nama obat. Nama tanpa kekuatan ("Lameson") di form resep
@@ -92,11 +94,12 @@ export function kfaBlok(itemExpr) {
   return `<div x-data="kfaObat()" x-init="muat()" data-kfa class="mt-1 text-xs">
     <div x-show="perlu(${i})" x-cloak class="text-amber-800">
       <span>Belum punya kode KFA.</span>
-      <button type="button" @click="cari(${i})" :disabled="sibuk" class="ml-1 font-semibold text-teal-700 underline disabled:opacity-50" x-text="sibuk ? 'Mencari...' : 'Cari di KFA'"></button>
+      <button type="button" @click="cari(${i})" :disabled="sibuk" class="ml-1 font-semibold text-teal-700 underline disabled:opacity-50" x-text="sibuk ? 'Mencari, bisa sampai 20 detik...' : 'Cari di KFA'"></button>
       <p x-show="galat" class="mt-1 text-red-700" x-text="galat"></p>
       <template x-if="buka && saran && dicari === String(${i}.drug_name).trim()">
         <div class="mt-1 rounded-lg border border-gray-200 bg-white p-2 text-gray-700">
           <p x-show="!saran.length">Tidak ada yang mirip di KFA. Coba tulis nama generiknya.</p>
+          <p x-show="!saran.length && info" class="mt-1 text-[11px] text-gray-500" x-text="info"></p>
           <template x-for="p in saran" :key="p.kode">
             <button type="button" @click="pilihan = p" class="block w-full text-left rounded px-1.5 py-1 hover:bg-teal-50" :class="pilihan?.kode === p.kode ? 'bg-teal-50' : ''">
               <span x-text="p.nama"></span>
