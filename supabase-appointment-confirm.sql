@@ -1,3 +1,4 @@
+-- DIGANTIKAN oleh supabase-konfirmasi-jadwal.sql. Jangan dijalankan lagi.
 -- =============================================
 -- Konfirmasi kehadiran pasien via link WA (Tahap 2)
 -- Pasien membuka link publik lalu memilih "Ya datang" / "Minta ganti hari".

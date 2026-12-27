@@ -41,7 +41,7 @@ ALTER TABLE public.patient_addresses ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Authenticated full access patient_addresses" ON public.patient_addresses;
 CREATE POLICY "Authenticated full access patient_addresses" ON public.patient_addresses
-  FOR ALL USING (true) WITH CHECK (true);
+  FOR ALL TO authenticated USING (public.is_staff()) WITH CHECK (public.is_staff());
 
 CREATE INDEX IF NOT EXISTS idx_patient_addresses_patient ON public.patient_addresses(patient_id);
 

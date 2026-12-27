@@ -171,13 +171,16 @@ export const supabase = {
     }).catch(() => {});
   },
 
-  async rpc(fn, params = {}) {
+  // `jaringan: true` = jawabannya tidak sampai, jadi belum tentu gagal di
+  // server. Fungsi tanpa jawaban (void) mengembalikan null.
+  async rpc(fn, params = {}, { timeoutMs } = {}) {
     try {
       const res = await authedFetch(`${SUPA_URL}/rest/v1/rpc/${fn}`, {
-        method: 'POST', body: JSON.stringify(params)
+        method: 'POST', body: JSON.stringify(params), timeoutMs
       });
-      return res.json();
-    } catch (e) { return { error: e.message || 'Network error' }; }
+      const isi = await res.text();
+      return isi ? JSON.parse(isi) : null;
+    } catch (e) { return { error: e.message || 'Network error', jaringan: true }; }
   },
 
   // Edge Function -- server-side kode yang jalan di Supabase, dipakai untuk
