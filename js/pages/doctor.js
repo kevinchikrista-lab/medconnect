@@ -15,6 +15,7 @@ import { saranPasienDropdown } from '../saran-pasien.js';
 import { kolomTanggalLahir } from '../usia.js';
 import { suaraXData, suaraCard } from '../rekam-suara.js';
 import { kfaBlok } from '../kfa.js';
+import { tagihanIsian } from '../tagihan-kunjungan.js';
 import { rmHapusXData, rmHapusTombol, rmHapusStatus, rmUsulanKotak, rmHapusDialog, rmJenisPilihan } from '../rm-hapus.js';
 import { produkVaksin, kunciKfaVaksin, kunciBatch } from '../vaksin-satusehat.js';
 import { keAngka, LAB_PANEL, KELOMPOK, teksRujukan, susunHasil, kalimatNarkoba, CATATAN_NARKOBA } from '../lab-panel.js';
@@ -647,8 +648,7 @@ export function doctorDashboard() {
               ${kunjungan.length === 0 ? '<p class="p-4 text-gray-400 text-sm text-center">Belum ada kunjungan hari ini</p>' : kunjungan.map(k => {
                 const patient = store.getPatient(k.patient_id);
                 const selesai = k.status === 'selesai';
-                const statusColors = { menunggu: 'bg-amber-100 text-amber-700', selesai: 'bg-green-100 text-green-700', terjadwal: 'bg-blue-100 text-blue-700', resep: 'bg-purple-100 text-purple-700' };
-                const statusLabels = { menunggu: 'Menunggu', selesai: 'Selesai', terjadwal: 'Terjadwal', resep: 'RM belum diisi' };
+                const st = store.statusKunjungan(k);
                 const waToday = k.time_slot && !selesai ? waButton(patient?.phone, waHariIniMsg(patient?.full_name, k.time_slot, k.queue_number), 'WA', { patientId: k.patient_id }) : '';
                 return `<div class="p-4 hover:bg-gray-50 transition flex items-center justify-between gap-2">
                   <a href="#/doctor/emr/${k.patient_id}" class="flex items-center gap-3 min-w-0">
@@ -656,7 +656,7 @@ export function doctorDashboard() {
                     <div class="min-w-0"><p class="font-medium text-gray-800 text-sm truncate">${escHtml(patient?.full_name || 'Pasien')}</p><p class="text-xs text-gray-500 truncate">${escHtml([k.time_slot, k.notes].filter(Boolean).join(' — '))}</p></div>
                   </a>
                   <div class="flex items-center gap-2 shrink-0">
-                    <span class="px-2 py-1 rounded-full text-xs font-medium ${statusColors[k.status]}">${statusLabels[k.status]}</span>
+                    <span class="px-2 py-1 rounded-full text-xs font-medium ${st.kelas}">${st.label}</span>
                     ${waToday}
                     ${selesai ? '' : `<a href="#/doctor/emr/${k.patient_id}/new${k.rx_id ? '/rx/' + k.rx_id : ''}" class="px-3 py-1.5 rounded-lg text-xs font-medium text-white whitespace-nowrap" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">${k.rx_id ? 'Isi RM' : 'Mulai'}</a>`}
                   </div>
@@ -2021,7 +2021,7 @@ export function doctorEMRNew(params) {
         // Yang sudah diketik tapi belum ditekan Tambah tetap ikut tersimpan.
         self.addSecondary();
         self.form.diagnosis_secondary = self.secondaries.join('; ');
-        var result = null;
+        var result = null, rmVaksin = null;
         if (self.visitType === 'consultation' || self.visitType === 'both') {
           self.form.examination = self.peCompile();
           result = await window.__store.createRecord({patient_id:'${patient.id}', doctor_id:'${doc?.id}', ...self.form, visit_date: self.visitDate, ...self.akunUntuk(self.form.location)});
@@ -2041,7 +2041,7 @@ export function doctorEMRNew(params) {
           if (self.visitType === 'vaccination') {
             const followDate = vd.next_dose_date || '';
             const modeLabel = vd.vax_mode === 'booster' ? ' (Booster tiap '+vd.booster_interval_months+' bulan)' : ' Dosis '+vd.dose_number+'/'+vd.total_doses;
-            window.__store.createRecord({patient_id:'${patient.id}', doctor_id:'${doc?.id}', visit_type:'vaccination', visit_date: self.visitDate, location:vd.location, ...self.akunUntuk(vd.location), anamnesis:'Vaksinasi '+vd.vaccine_name+' '+vd.vaccine_brand+modeLabel, diagnosis:'Vaksinasi '+vd.vaccine_name, therapy:'Pemberian vaksin '+vd.vaccine_brand+modeLabel, vital_signs:self.form.vital_signs, follow_up_date:followDate, follow_up_notes:vd.vax_mode==='booster'?'Booster berikutnya':'Vaksin dosis berikutnya', notes:'Batch: '+vd.batch_number });
+            rmVaksin = await window.__store.createRecord({patient_id:'${patient.id}', doctor_id:'${doc?.id}', visit_type:'vaccination', visit_date: self.visitDate, location:vd.location, ...self.akunUntuk(vd.location), anamnesis:'Vaksinasi '+vd.vaccine_name+' '+vd.vaccine_brand+modeLabel, diagnosis:'Vaksinasi '+vd.vaccine_name, therapy:'Pemberian vaksin '+vd.vaccine_brand+modeLabel, vital_signs:self.form.vital_signs, follow_up_date:followDate, follow_up_notes:vd.vax_mode==='booster'?'Booster berikutnya':'Vaksin dosis berikutnya', notes:'Batch: '+vd.batch_number });
           }
         }
         const savedId = result && result.id ? String(result.id) : '';
@@ -2057,6 +2057,8 @@ export function doctorEMRNew(params) {
         }
         self.rmBaru = result;
         if (result && self.rxIsi.length) await self.kirimResepKunjungan();
+        self.rmTagihan = String((result || rmVaksin || {}).id || '');
+        if (self.tgTampil && self.rmTagihan) { self.saving = true; await self.tgSimpan('${patient.id}', self.rmTagihan); }
         self.saving = false; self.kirimOpen = false; self.saved = true;
       }, 400);
     },
@@ -2066,6 +2068,10 @@ export function doctorEMRNew(params) {
     fmtOldDate(d) { if (!d) return '-'; const dt = new Date(d); return isNaN(dt) ? d : dt.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }); },
     ${suaraXData(patient.id)}
     kedatangan: null,
+    ...window.tagihanKunjungan(),
+    get tgTampil() { return this.tgBoleh && this.visitDate === '${todayLocal()}' && window.__diKlinik(this.visitType === 'vaccination' ? this.vaxForm.location : this.form.location); },
+    async simpanTagihan() { this.saving = true; await this.tgSimpan('${patient.id}', this.rmTagihan); this.saving = false; },
+    rmTagihan: '',
     // TTV yang sudah diambil di depan (mis. oleh perawat) dituangkan ke
     // formulir supaya dokter tidak mengetik ulang -- tapi HANYA kalau
     // formnya masih kosong. Dokter yang sudah mulai mengisi sendiri tidak
@@ -2076,9 +2082,12 @@ export function doctorEMRNew(params) {
         if (this.kedatangan.td && !this.form.vital_signs.td) this.form.vital_signs.td = this.kedatangan.td;
         if (this.kedatangan.nadi && !this.form.vital_signs.nadi) this.form.vital_signs.nadi = this.kedatangan.nadi;
         if (this.kedatangan.suhu && !this.form.vital_signs.suhu) this.form.vital_signs.suhu = this.kedatangan.suhu;
+        if (this.kedatangan.bb && !this.form.vital_signs.bb) this.form.vital_signs.bb = this.kedatangan.bb;
+        if (this.kedatangan.tb && !this.form.vital_signs.tb) this.form.vital_signs.tb = this.kedatangan.tb;
+        window.__store.mulaiPeriksa(this.kedatangan);
       }
     }
-  }" x-init="cekKedatangan(); muatRiwayat(); pasangSuara()" class="min-h-screen bg-wash">
+  }" x-init="cekKedatangan(); muatRiwayat(); pasangSuara(); ${resepSudahAda ? `window.__store.tagihanResepHariIni('${patient.id}', '${doc?.id}').then(t => tgMulai(t))` : 'tgMulai(null)'}" class="min-h-screen bg-wash">
     ${doctorSidebar('emr')}
     <div class="transition-all duration-300" :class="sideOpen ? 'lg:ml-64' : 'ml-0'">
       ${doctorHeader(doc)}
@@ -2284,6 +2293,11 @@ export function doctorEMRNew(params) {
           ${resepSudahAda ? '' : `<template x-if="visitType==='consultation' || visitType==='both'">
             ${eResepKunjungan()}
           </template>`}
+          <div x-show="tgTampil" x-cloak data-tagihan-klinik class="bg-white border border-slate-100 rounded-3xl p-4">
+            <h4 class="font-semibold text-gray-800">Tagihan Klinik</h4>
+            <p class="text-xs text-gray-500 mt-0.5 mb-3">Centang yang ditagih. Setelah disimpan, pasien muncul di kasir dengan tagihan ini. Kosongkan bila tidak ada biaya.</p>
+            ${tagihanIsian("rxIsi")}
+          </div>
           <div class="flex flex-wrap items-center justify-end gap-3">
             <p x-show="kurang.length && !saved" class="text-xs text-gray-600" x-text="'Belum diisi: ' + kurang.join(', ')"></p>
             ${tombolSimpan}
@@ -2298,7 +2312,7 @@ export function doctorEMRNew(params) {
         ${rxKirimModal('saveRecord()', 'saving')}
         ${rxRiwayatModal()}
         ${fotoResepModal('window.__rxPasienNama')}
-${hasilSimpanKunjungan(patient.id, 'saved')}
+${hasilSimpanKunjungan(patient.id, 'saved', true)}
       </main>
     </div>
   </div>`;
@@ -2779,7 +2793,7 @@ function eResepKunjungan() {
 }
 
 // Layar sesudah simpan: resepnya terkirim, atau gagal dan bisa dikirim lagi.
-function hasilSimpanKunjungan(patientId, tampil) {
+function hasilSimpanKunjungan(patientId, tampil, tagihan = false) {
   return `
         <!-- Success overlay -->
         <div x-show="${tampil}" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40">
@@ -2789,6 +2803,8 @@ function hasilSimpanKunjungan(patientId, tampil) {
             <p x-show="rxTerkirim" class="text-sm text-gray-600 mb-6"><span x-text="rxTerkirim && ('E-resep ' + rxTerkirim.rx_number)"></span> <span x-text="rxTarget === 'luar' ? 'sudah dibuat. Cetak untuk dibawa pasien.' : 'sudah dikirim ke apotek.'"></span></p>
             <div x-show="rxGalat" class="text-sm text-left text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 mb-6" role="alert"><p class="font-medium">Resep belum selesai, belum terkirim.</p><p class="mt-1 break-words" x-text="rxGalat"></p></div>
             <p x-show="!rxTerkirim && !rxGalat" class="text-sm text-gray-600 mb-6" x-text="tautGalat || (resepSudahAda ? 'Resep yang sudah dikirim kini tersambung ke rekam medis ini.' : 'Status resep: tidak ada resep.')"></p>
+            ${tagihan ? `<p x-show="tgStatus === 'menunggu' && !tgErr" class="-mt-4 mb-6 text-sm font-semibold text-gray-800" x-text="'Tagihan ' + tgRp(tgTotal()) + ' sudah ada di kasir.'"></p>
+            <div x-show="tgErr" class="text-sm text-left text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 mb-6" role="alert"><p class="font-medium">Tagihan belum sampai ke kasir.</p><p class="mt-1 break-words" x-text="tgErr"></p><button type="button" @click="simpanTagihan()" :disabled="saving" class="mt-2 px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-red-700 disabled:opacity-50">Kirim tagihan lagi</button></div>` : ''}
             <div class="flex gap-2">
               <button type="button" x-show="rxGalat" @click="kirimResepKunjungan()" :disabled="saving" class="flex-1 py-2.5 rounded-xl text-sm font-semibold text-white disabled:opacity-50" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)" x-text="saving ? 'Mengirim...' : 'Kirim Lagi'"></button>
               <button type="button" x-show="rxTerkirim" @click="window.__printResep(rxTerkirim.id)" class="flex-1 py-2.5 rounded-xl text-sm font-medium text-purple-700 bg-purple-50 hover:bg-purple-100">Cetak Resep</button>
@@ -4200,8 +4216,12 @@ export function doctorKunjunganHariIni() {
   const doc = getDoctor();
   return `
   <div x-data="{ sideOpen: window.innerWidth > 1024, loading: true, gagal: false, daftar: [],
-    async load() {
-      this.loading = true;
+    ...window.tagihanKunjungan(), tgPasien: null,
+    bisaTagih(c) { return this.tgBoleh && c.bayar !== 'lunas' && (c.status === 'resep' || (c.status === 'selesai' && !!c.record_id && window.__diKlinik(c.lokasi))); },
+    async bukaTagihan(c) { await this.tgMulai(c.tagihan); this.tgPasien = c; },
+    async simpanTagihan() { if (await this.tgSimpan(this.tgPasien.patient_id, this.tgPasien.record_id)) { this.tgPasien = null; await this.load(true); } },
+    async load(diam) {
+      if (!diam) this.loading = true;
       try { this.gagal = !(await window.__store.muatKunjunganHariIni()); } catch (e) { this.gagal = true; }
       this.daftar = window.__store.kunjunganHariIni({ doctorId: '${doc?.id || ''}' });
       this.loading = false;
@@ -4209,7 +4229,7 @@ export function doctorKunjunganHariIni() {
     jumlah(s) { return this.daftar.filter(k => k.status === s).length; },
     jam(t) { const d = new Date(t); return t && !isNaN(d) ? String(d.getHours()).padStart(2, '0') + '.' + String(d.getMinutes()).padStart(2, '0') : ''; },
     buka(k) { window.location.hash = '#/doctor/emr/' + k.patient_id + (k.status === 'selesai' ? '' : '/new') + (k.rx_id ? '/rx/' + k.rx_id : ''); }
-  }" x-init="load()" class="min-h-screen bg-wash">
+  }" x-init="load(); tgMulai(null); window.__pagePollInterval = setInterval(() => { if (!tgPasien && !document.hidden) load(true); }, 15000)" class="min-h-screen bg-wash">
     ${doctorSidebar('kunjungan')}
     <div class="transition-all duration-300" :class="sideOpen ? 'lg:ml-64' : 'ml-0'">
       ${doctorHeader(doc)}
@@ -4231,10 +4251,11 @@ export function doctorKunjunganHariIni() {
                 <span class="block text-[13.5px] font-semibold text-ink" x-text="(window.__store.getPatient(c.patient_id) || {}).full_name || 'Pasien'"></span>
                 <span class="block text-[11px] text-slate-400" x-text="[c.time_slot ? 'Jadwal ' + c.time_slot : '', c.jam ? 'Diperiksa ' + jam(c.jam) : '', c.rx_id ? 'Resep dikirim ' + jam(c.jam_resep) : '', c.td ? 'TD ' + c.td : '', c.nadi ? 'Nadi ' + c.nadi : '', c.suhu ? 'Suhu ' + c.suhu : '', c.notes || ''].filter(Boolean).join(' · ')"></span>
               </span>
-              <span class="px-2 py-0.5 rounded-full text-[10.5px] font-bold shrink-0" :class="{ selesai: 'bg-green-50 text-green-700', menunggu: 'bg-amber-50 text-amber-800', terjadwal: 'bg-blue-50 text-blue-700', resep: 'bg-purple-50 text-purple-700' }[c.status]" x-text="{ selesai: 'Selesai', menunggu: 'Menunggu', terjadwal: 'Terjadwal', resep: 'RM belum diisi' }[c.status]"></span>
+              <span data-status class="px-2 py-0.5 rounded-full text-[10.5px] font-bold shrink-0" :class="window.__store.statusKunjungan(c).kelas" x-text="window.__store.statusKunjungan(c).label"></span>
               <span class="ms text-[20px] text-slate-300 hidden sm:inline">chevron_right</span>
             </button>
             <a x-show="c.status === 'menunggu' || c.status === 'terjadwal'" :href="'#/doctor/resep-cepat/' + c.patient_id" class="shrink-0 mr-3 px-3 py-2 rounded-lg text-xs font-medium text-purple-700 bg-purple-50 hover:bg-purple-100 transition">Resep Cepat</a>
+            <button type="button" data-buka-tagihan x-show="bisaTagih(c)" x-cloak @click="bukaTagihan(c)" class="shrink-0 mr-3 px-3 py-2 rounded-lg text-xs font-medium text-orange-800 bg-orange-50 hover:bg-orange-100 transition" x-text="c.tagihan ? 'Ubah Tagihan' : 'Isi Tagihan'"></button>
             </div>
           </template>
         </div>
@@ -4258,6 +4279,14 @@ export function doctorKunjunganHariIni() {
           </div>
         </div>
       </main>
+    </div>
+    <div x-show="tgPasien" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40">
+      <div class="bg-white rounded-3xl w-full max-w-lg p-5 max-h-[88vh] overflow-y-auto space-y-4">
+        <h3 class="font-semibold text-gray-800" x-text="'Tagihan ' + ((tgPasien && (window.__store.getPatient(tgPasien.patient_id) || {}).full_name) || '')"></h3>
+        ${tagihanIsian()}
+        <div class="flex gap-2 justify-end"><button type="button" @click="tgPasien = null" class="px-4 py-2 rounded-lg text-sm text-gray-600 border border-gray-200">Batal</button>
+          <button type="button" data-simpan-tagihan @click="simpanTagihan()" :disabled="tgSibuk || tgStatus === 'lunas'" class="px-4 py-2 rounded-lg text-sm font-medium text-white disabled:opacity-50" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)" x-text="tgSibuk ? 'Menyimpan...' : 'Kirim ke Kasir'"></button></div>
+      </div>
     </div>
   </div>`;
 }
