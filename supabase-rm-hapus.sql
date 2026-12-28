@@ -8,6 +8,8 @@
 --          cetaknya, jadi juga hilang dari apotek. Stok apotek tidak berubah.
 -- SURAT  : hanya keluar dari daftar kewajiban. Suratnya sudah dipegang orang
 --          dan QR-nya harus tetap bisa diperiksa.
+-- DATANG : pasien yang didaftarkan datang tetapi belum punya rekam medis. Hanya
+--          keluar dari daftar; catatan kedatangannya tetap ada.
 --
 -- Setiap penghapusan meninggalkan salinan (rm_hapus.salinan) yang tidak bisa
 -- dibaca dari aplikasi, hanya dari dashboard Supabase.
@@ -19,7 +21,7 @@ BEGIN;
 
 CREATE TABLE IF NOT EXISTS public.rm_hapus (
   id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  kind         text NOT NULL CHECK (kind IN ('rx','skd')),
+  kind         text NOT NULL CHECK (kind IN ('rx','skd','datang')),
   ref_id       uuid NOT NULL,
   status       text NOT NULL CHECK (status IN ('usul','ditolak','dihapus')),
   alasan       text NOT NULL DEFAULT '',
@@ -31,6 +33,8 @@ CREATE TABLE IF NOT EXISTS public.rm_hapus (
   salinan      jsonb,
   UNIQUE (kind, ref_id)
 );
+ALTER TABLE public.rm_hapus DROP CONSTRAINT IF EXISTS rm_hapus_kind_check;
+ALTER TABLE public.rm_hapus ADD CONSTRAINT rm_hapus_kind_check CHECK (kind IN ('rx','skd','datang'));
 -- Tanpa kebijakan dan tanpa hak: satu-satunya jalan adalah fungsi di bawah.
 ALTER TABLE public.rm_hapus ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.rm_hapus FROM PUBLIC, anon, authenticated;
@@ -58,6 +62,15 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $fn$
     LIMIT 1) d ON true
   WHERE p_kind = 'skd' AND c.id = p_id AND c.cert_type = 'skd' AND c.record_id IS NULL
     AND coalesce(c.details->>'record_id', '') = '' AND coalesce(c.details->'approval'->>'status', 'approved') = 'approved'
+  UNION ALL
+  SELECT k.doctor_id, coalesce(d.full_name, ''), coalesce(p.full_name, 'Pasien'),
+         'Kunjungan ' || CASE WHEN k.payment_type = 'bpjs' THEN 'BPJS' ELSE 'Umum' END, k.visit_date, ''
+  FROM public.patient_checkins k
+  LEFT JOIN public.doctors d ON d.id = k.doctor_id
+  LEFT JOIN public.patients p ON p.id = k.patient_id
+  WHERE p_kind = 'datang' AND k.id = p_id AND k.doctor_id IS NOT NULL AND k.medical_record_id IS NULL
+    AND k.visit_date < (now() AT TIME ZONE 'Asia/Jakarta')::date
+    AND NOT EXISTS (SELECT 1 FROM public.medical_records m WHERE m.patient_id = k.patient_id AND m.visit_date = k.visit_date)
 $fn$;
 REVOKE ALL ON FUNCTION public.rm_kewajiban(text, uuid) FROM PUBLIC, anon, authenticated;
 
@@ -97,6 +110,7 @@ BEGIN
   IF coalesce(public.pos_my_role(), '') <> 'owner' THEN RAISE EXCEPTION 'Hanya pemilik klinik yang bisa menghapus.'; END IF;
   -- Dikunci dulu: rekam medis yang baru saja ditautkan tidak boleh kehilangan resepnya.
   IF p_kind = 'rx' THEN PERFORM 1 FROM public.prescriptions WHERE id = p_id FOR UPDATE;
+  ELSIF p_kind = 'datang' THEN PERFORM 1 FROM public.patient_checkins WHERE id = p_id FOR UPDATE;
   ELSE PERFORM 1 FROM public.certificates WHERE id = p_id FOR UPDATE; END IF;
   SELECT * INTO k FROM public.rm_kewajiban(p_kind, p_id);
   IF NOT FOUND THEN RAISE EXCEPTION 'Kewajiban ini sudah tidak ada atau sudah punya rekam medis. Muat ulang halamannya.'; END IF;

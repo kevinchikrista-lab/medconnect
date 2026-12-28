@@ -212,8 +212,8 @@ const catatanDariAppt = mergeKunjunganHariIni(
 ok('catatan appointment dipakai kalau kedatangan belum punya catatan sendiri',
    () => catatanDariAppt[0].notes === 'Kontrol diabetes');
 
-// Urutan: yang punya jadwal jam tertentu tampil dulu berurutan sesuai jamnya;
-// yang cuma kedatangan tanpa jadwal menyusul di bawahnya.
+// Urutan: yang sudah datang di atas sesuai urutan datangnya; yang baru
+// terjadwal dan belum datang menyusul sesuai jamnya.
 const urutan = mergeKunjunganHariIni(
   [
     { patient_id: 'px_urut_checkin1', payment_type: 'bpjs', notes: '', created_at: '2026-09-08T01:00:00Z' },
@@ -224,10 +224,10 @@ const urutan = mergeKunjunganHariIni(
     { patient_id: 'px_urut_jam1', time_slot: '08:00', queue_number: 1, notes: '' },
   ]
 );
-ok('yang punya jadwal jam tertentu tampil dulu, berurutan sesuai jamnya (08:00 sebelum 14:00)',
+ok('yang baru terjadwal berurutan sesuai jamnya (08:00 sebelum 14:00)',
    () => urutan.findIndex(x => x.patient_id === 'px_urut_jam1') < urutan.findIndex(x => x.patient_id === 'px_urut_jam2'));
-ok('yang cuma kedatangan tanpa jadwal tampil SESUDAH semua yang berjadwal',
-   () => urutan.findIndex(x => x.patient_id === 'px_urut_jam2') < urutan.findIndex(x => x.patient_id === 'px_urut_checkin1'));
+ok('yang sudah datang tampil SEBELUM yang baru terjadwal',
+   () => urutan.findIndex(x => x.patient_id === 'px_urut_checkin2') < urutan.findIndex(x => x.patient_id === 'px_urut_jam1'));
 ok('di antara yang cuma kedatangan tanpa jadwal, urut sesuai waktu didaftarkan (created_at)',
    () => urutan.findIndex(x => x.patient_id === 'px_urut_checkin1') < urutan.findIndex(x => x.patient_id === 'px_urut_checkin2'));
 
@@ -253,6 +253,8 @@ ok('datang lagi SESUDAH diperiksa = menunggu; didaftarkan sebelum diperiksa = se
   && st([{ patient_id: 'x', created_at: pagi }], [], [{ patient_id: 'x', created_at: siang }]) === 'selesai');
 ok('yang selesai tampil di bawah yang masih menunggu', () =>
   mergeKunjunganHariIni([{ patient_id: 'tunggu', created_at: siang }], [], [{ patient_id: 'beres', created_at: pagi }]).map(k => k.patient_id).join() === 'tunggu,beres');
+ok('yang selesai juga urut dari yang datang lebih dulu', () =>
+  mergeKunjunganHariIni([], [], [{ patient_id: 'b', created_at: siang }, { patient_id: 'a', created_at: pagi }]).map(k => k.patient_id).join() === 'a,b');
 ok('dashboard dokter menaut ke Kunjungan Hari Ini', () => /Kunjungan Pasien Hari Ini<\/h3><a href="#\/doctor\/kunjungan"/.test(doctorSrc));
 ok('badge time_slot/nomor antrean ditampilkan berdampingan dengan badge BPJS/UMUM, bukan saling menggantikan',
    () => /x-show="c\.time_slot".*queue_number \|\| c\.time_slot/.test(doctorSrc.replace(/\n/g, ' ')));
