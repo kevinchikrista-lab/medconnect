@@ -1522,8 +1522,9 @@ class Store {
 
   // Manager hanya membuka halaman di CONFIG.MANAGER_MENU; peran admin lain bebas.
   canOpenAdminPath(user, path) {
-    if (!user || user.role !== 'manager') return true;
+    if (!user || !['manager', 'kasir'].includes(user.role)) return true;
     const [menu, ...sisa] = String(path).split('?')[0].replace(/^\/admin\/?/, '').split('/').filter(Boolean);
+    if (user.role === 'kasir') return CONFIG.KASIR_MENU.includes(menu) && !sisa.length;
     if (!menu) return true;
     return CONFIG.MANAGER_MENU.includes(menu) && (!sisa.length || menu === 'calendar');
   }
@@ -1714,6 +1715,15 @@ class Store {
       const sama = String(updates.birth_date || '').slice(0, 10) === String(p.birth_date || '').slice(0, 10);
       const baru = !!updates.birth_date && (updates.birth_date_estimated !== undefined ? !!updates.birth_date_estimated : (sama && lama));
       if (baru !== lama) { p.birth_date_estimated = baru; patch.birth_date_estimated = baru; }
+    }
+    // Kasir hanya membetulkan data diri, lewat fungsi server.
+    if (!CONFIG.DEMO_MODE && this._peranSesi() === 'kasir') {
+      ['full_name', 'nik', 'birth_date', 'gender', 'phone', 'address', 'bpjs_number'].forEach(k => { if (updates[k] !== undefined && allowed.includes(k)) patch[k] = updates[k]; });
+      return supabase.rpc('depan_ubah_pasien', { p_id: patientId, p: patch }).then(r => {
+        if (!r || !r.id) return { error: (r && (r.message || r.error)) || 'Gagal menyimpan data pasien.' };
+        Object.assign(p, patch); this._save();
+        return p;
+      });
     }
     allowed.forEach(k => { if (updates[k] !== undefined) { p[k] = updates[k]; patch[k] = updates[k]; } });
     // Empty date binds as '' which Postgres rejects for the DATE column, so
@@ -2117,7 +2127,7 @@ class Store {
   // ---- Kedatangan pasien (BPJS / Umum) ------------------------------------
   // Didaftarkan ADMIN saat pasien datang, SEBELUM dokter memeriksa. Dokter
   // membaca ini (lihat createRecord di atas), tidak memilihnya sendiri.
-  async createCheckin({ patient_id, payment_type, doctor_id, notes, td, nadi, suhu, bb, tb }) {
+  async createCheckin({ patient_id, payment_type, doctor_id, notes, td, nadi, suhu, bb, tb, umroh, travel }) {
     if (!patient_id) return { error: 'Pilih pasien terlebih dahulu.' };
     if (payment_type !== 'bpjs' && payment_type !== 'umum') return { error: 'Pilih jenis kunjungan: BPJS atau Umum.' };
     const user = JSON.parse(sessionStorage.getItem('medconnect_user') || 'null');
@@ -2125,12 +2135,13 @@ class Store {
       id: generateId(), patient_id, visit_date: todayLocal(), payment_type,
       doctor_id: doctor_id || null, medical_record_id: null, notes: notes || '',
       td: td || '', nadi: angkaTtv(nadi), suhu: angkaTtv(suhu), bb: angkaTtv(bb), tb: angkaTtv(tb),
+      umroh: !!umroh, travel: umroh ? String(travel || '').trim() : '',
       created_by: (user || {}).id || null, created_at: new Date().toISOString(),
     };
     if (!this.data.patient_checkins) this.data.patient_checkins = [];
     this.data.patient_checkins.unshift(rec);
     this._save();
-    await this._syncInsert('patient_checkins', rec, rec, ['bb', 'tb']);
+    await this._syncInsert('patient_checkins', rec, rec, ['bb', 'tb', 'umroh', 'travel']);
     if (!CONFIG.DEMO_MODE && String(rec.id).startsWith('id_')) {
       this.data.patient_checkins = this.data.patient_checkins.filter(x => x !== rec);
       this._save();
@@ -2144,7 +2155,7 @@ class Store {
       const pasien = this.getPatient(patient_id);
       if (dok && dok.user_id) {
         this.addNotification(dok.user_id, 'Pasien Menunggu',
-          `${(pasien || {}).full_name || 'Pasien'} sudah datang (${payment_type === 'bpjs' ? 'BPJS' : 'Umum'}) dan menunggu diperiksa.`, 'system');
+          `${(pasien || {}).full_name || 'Pasien'} sudah datang (${umroh ? 'Umroh/Haji' : payment_type === 'bpjs' ? 'BPJS' : 'Umum'}) dan menunggu diperiksa.`, 'system');
       }
     }
     return rec;
@@ -2164,7 +2175,10 @@ class Store {
     const dokterBerubah = 'doctor_id' in patch && patch.doctor_id !== c.doctor_id;
     Object.assign(c, patch);
     this._save();
-    if (!CONFIG.DEMO_MODE) { try { await supabase.update('patient_checkins', id, patch); } catch (e) { return { error: e.message || 'Gagal menyimpan.' }; } }
+    if (!CONFIG.DEMO_MODE) {
+      const r = await supabase.update('patient_checkins', id, patch);
+      if (r && r.error) return { error: 'Belum tersimpan: ' + r.error };
+    }
     if (dokterBerubah && c.doctor_id) {
       const dok = this.getDoctor(c.doctor_id);
       const pasien = this.getPatient(c.patient_id);
@@ -2212,6 +2226,7 @@ class Store {
   // Segarkan semua sumber "Kunjungan Hari Ini". Mengembalikan true kalau
   // semuanya berhasil dimuat.
   async muatKunjunganHariIni() {
+    if (!CONFIG.DEMO_MODE && this._peranSesi() === 'kasir') return this._muatKunjunganDepan();
     const galat = await Promise.all([
       this._muatHariIni('patient_checkins', 'visit_date'),
       this._muatHariIni('medical_records', 'visit_date'),
@@ -2223,6 +2238,16 @@ class Store {
     // menunggunya, barisnya tampil tanpa nama.
     if (this.muatAwal && this.kunjunganHariIni().some(k => !this.getPatient(k.patient_id))) await this.muatAwal;
     return galat.every(g => !g);
+  }
+
+  // Kasir tidak membaca rekam medis, resep, dan jadwal. Server memberikan
+  // baris hari ini tanpa isinya, cukup untuk menyusun status.
+  async _muatKunjunganDepan() {
+    const [galat, r] = await Promise.all([this._muatHariIni('patient_checkins', 'visit_date'), supabase.rpc('kunjungan_depan', {})]);
+    if (!r || !Array.isArray(r.medical_records)) { console.warn('Gagal memuat kunjungan hari ini:', r); return false; }
+    ['medical_records', 'prescriptions', 'appointments', 'visit_charges'].forEach(k => { this.data[k] = r[k] || []; });
+    if (this.muatAwal && this.kunjunganHariIni().some(k => !this.getPatient(k.patient_id))) await this.muatAwal;
+    return !galat;
   }
 
   // Semua pasien yang berkunjung hari ini, dari cache lokal. Dengan doctorId:

@@ -12,6 +12,7 @@ import { peringatanDashboardHtml } from './pos-keuangan.js';
 import { crmSetup, crmXData, crmBody } from './crm.js';
 import { stockXData, stockBody } from './stock.js';
 import { tasksSetup, tasksXData, tasksBody, calendarTasksSetup, calendarTasksXData, calendarTasksBlock } from './tasks.js';
+import '../paspor.js';
 import { umrohSetup, umrohXData, umrohBody } from './umroh.js';
 import { saranPasienDropdown } from '../saran-pasien.js';
 import { kolomTanggalLahir } from '../usia.js';
@@ -1239,6 +1240,7 @@ export function adminHomeCareEdit(params) {
 export function adminPatients() {
   const patients = store.getPatients();
   const saya = JSON.parse(sessionStorage.getItem('medconnect_user') || 'null') || {};
+  const kasir = saya.role === 'kasir';
   const tanda = tandaPasien((store.getDoctorByUserId(saya.id) || {}).id);
   const bolehDetail = store.canOpenAdminPath(JSON.parse(sessionStorage.getItem('medconnect_user') || 'null'), '/admin/patients/x');
   const q = (s) => String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;').replace(/[\r\n]+/g, ' ');
@@ -1266,10 +1268,11 @@ export function adminPatients() {
       ${adminHeader()}
       <main class="p-4 lg:p-6 max-w-7xl mx-auto">
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
-          <h2 class="text-xl font-bold text-gray-800">Rekam Medis Pasien</h2>
+          <h2 class="text-xl font-bold text-gray-800">${kasir ? 'Data Pasien' : 'Rekam Medis Pasien'}</h2>
+          ${kasir ? '<a href="#/admin/kunjungan" class="sm:ml-auto text-[13px] font-semibold text-brand-dark underline">Terima pasien datang</a>' : ''}
           <div class="relative flex-1 sm:max-w-xs"><svg class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg><input type="text" x-model="search" class="w-full pl-9 pr-4 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="Cari nama, NIK, No. RM..."></div>
         </div>
-        ${tanda.saringan(patients)}
+        ${kasir ? '' : tanda.saringan(patients)}
         <div class="bg-white border border-slate-100 rounded-3xl overflow-hidden">
           <div class="overflow-x-auto"><table class="w-full">
             <thead><tr class="bg-gray-50 border-b border-gray-100"><th class="text-left text-xs font-semibold text-gray-500 uppercase px-4 py-3">Nama</th><th class="text-left text-xs font-semibold text-gray-500 uppercase px-4 py-3 hidden sm:table-cell">No. RM</th><th class="text-left text-xs font-semibold text-gray-500 uppercase px-4 py-3 hidden md:table-cell">NIK</th><th class="text-left text-xs font-semibold text-gray-500 uppercase px-4 py-3 hidden lg:table-cell">Telepon</th><th class="text-left text-xs font-semibold text-gray-500 uppercase px-4 py-3">Aksi</th></tr></thead>
@@ -1277,7 +1280,7 @@ export function adminPatients() {
               ${patients.length === 0 ? '<tr><td colspan="5" class="px-4 py-8 text-center text-gray-400 text-sm">Belum ada pasien</td></tr>' : patients.map(p => `
               <template x-if="(!kelompok || kelompok === '${tanda.lihat(p.id).kelompok}') && (!search || window.__store.patientMatches(window.__store.getPatient('${p.id}'), search))">
                 <tr class="hover:bg-gray-50 transition" style="box-shadow:inset 4px 0 0 ${tanda.garis(p.id)}">
-                  <td class="px-4 py-3"><div class="flex items-center gap-3"><div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">${(p.full_name||'?').split(' ').map(n=>n[0]).join('').slice(0,2)}</div><div><p class="font-medium text-gray-800 text-sm">${p.full_name||'-'}</p><p class="mt-0.5">${tanda.chip(p.id)}</p></div></div></td>
+                  <td class="px-4 py-3"><div class="flex items-center gap-3"><div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">${(p.full_name||'?').split(' ').map(n=>n[0]).join('').slice(0,2)}</div><div><p class="font-medium text-gray-800 text-sm">${p.full_name||'-'}</p>${kasir ? '' : `<p class="mt-0.5">${tanda.chip(p.id)}</p>`}</div></div></td>
                   <td class="px-4 py-3 text-sm text-gray-600 hidden sm:table-cell">${p.rm_number || '-'}</td>
                   <td class="px-4 py-3 text-sm text-gray-600 hidden md:table-cell">${p.nik || '-'}</td>
                   <td class="px-4 py-3 text-sm text-gray-600 hidden lg:table-cell">${p.phone || '-'}</td>
@@ -1306,12 +1309,12 @@ export function adminPatients() {
                   <div><label class="block text-xs text-gray-600 mb-1">Jenis Kelamin</label><select x-model="editPatient.gender" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"><option value="">Pilih</option><option>Laki-laki</option><option>Perempuan</option></select></div>
                   <div><label class="block text-xs text-gray-600 mb-1">Telepon</label><input type="tel" x-model="editPatient.phone" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
                   <div class="col-span-2"><label class="block text-xs text-gray-600 mb-1">Alamat</label><input type="text" x-model="editPatient.address" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
-                  <div><label class="block text-xs text-gray-600 mb-1">Gol. Darah</label><select x-model="editPatient.blood_type" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"><option value="">-</option><option>A</option><option>B</option><option>AB</option><option>O</option></select></div>
+                  ${kasir ? '' : `<div><label class="block text-xs text-gray-600 mb-1">Gol. Darah</label><select x-model="editPatient.blood_type" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"><option value="">-</option><option>A</option><option>B</option><option>AB</option><option>O</option></select></div>
                   <div><label class="block text-xs text-gray-600 mb-1">Alergi</label><input type="text" x-model="editPatient.allergies" placeholder="- bila tidak ada" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
                   <div class="col-span-2 pt-2 border-t border-gray-100"><p class="text-xs font-semibold text-gray-600">Kontak Keluarga / Wali</p></div>
                   <div class="col-span-2"><label class="block text-xs text-gray-600 mb-1">Nama Keluarga / Wali</label><input type="text" x-model="editPatient.family_name" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
                   <div><label class="block text-xs text-gray-600 mb-1">No. HP Keluarga</label><input type="tel" x-model="editPatient.family_phone" placeholder="0812..." class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
-                  <div><label class="block text-xs text-gray-600 mb-1">Hubungan dgn Pasien</label><select x-model="editPatient.family_relation" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"><option value="">Pilih</option>${(CONFIG.FAMILY_RELATIONS||[]).map(r=>`<option>${r}</option>`).join('')}</select></div>
+                  <div><label class="block text-xs text-gray-600 mb-1">Hubungan dgn Pasien</label><select x-model="editPatient.family_relation" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"><option value="">Pilih</option>${(CONFIG.FAMILY_RELATIONS||[]).map(r=>`<option>${r}</option>`).join('')}</select></div>`}
                 </div>
                 <div class="flex gap-2 mt-5">
                   <button @click="saveEdit()" :disabled="savingEdit" class="px-4 py-2 rounded-lg text-sm font-medium text-white disabled:opacity-50" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)"><span x-text="savingEdit ? 'Menyimpan...' : 'Simpan Perubahan'"></span></button>
@@ -2528,10 +2531,12 @@ export function adminKunjunganHariIni() {
     window.__ckDoctors = (store.data.doctors || []).filter(d => d.full_name).map(d => ({ id: d.id, full_name: d.full_name }));
   };
   window.__ckMuat();
+  const kasir = (JSON.parse(sessionStorage.getItem('medconnect_user') || 'null') || {}).role === 'kasir';
+  const bukaRm = store.canOpenAdminPath(JSON.parse(sessionStorage.getItem('medconnect_user') || 'null'), '/admin/patients/x');
 
   return `
-  <div x-data="{ sideOpen: window.innerWidth > 1024, loading: true, gagal: false, daftar: [], modalOpen: false, editingId: null, pickSearch: '', muatKe: 0, np: null, saving: false, msg: '',
-    form: { patient_id: '', patient_name: '', payment_type: 'umum', doctor_id: '', notes: '', td: '', nadi: '', suhu: '', bb: '', tb: '' },
+  <div x-data="{ sideOpen: window.innerWidth > 1024, loading: true, gagal: false, daftar: [], modalOpen: false, editingId: null, ...window.isianPaspor(), berikutnya: '', pickSearch: '', muatKe: 0, np: null, saving: false, msg: '',
+    form: { patient_id: '', patient_name: '', payment_type: 'umum', doctor_id: '', notes: '', td: '', nadi: '', suhu: '', bb: '', tb: '', umroh: false, travel: '' },
     get pickList() { this.muatKe; const s = (this.pickSearch || '').toLowerCase(); const all = window.__ckPatients || []; return (s ? all.filter(p => p.cari.includes(s)) : all).slice(0, 40); },
     // Penyegaran berkala tidak mengosongkan layar, supaya barisnya tidak berkedip.
     async load(diam) {
@@ -2543,7 +2548,7 @@ export function adminKunjunganHariIni() {
     ringkas() { const n = {}; this.daftar.forEach(k => { const l = window.__store.statusKunjungan(k).label; n[l] = (n[l] || 0) + 1; }); return Object.entries(n).map(([l, v]) => v + ' ' + l.toLowerCase()).join(' · '); },
     namaDokter(id) { return ((id && window.__store.getDoctor(id)) || {}).full_name || ''; },
     jam(t) { const d = new Date(t); return t && !isNaN(d) ? String(d.getHours()).padStart(2, '0') + '.' + String(d.getMinutes()).padStart(2, '0') : ''; },
-    async openModal() { this.loading = true; await window.__store.muatAwal; this.loading = false; window.__ckMuat(); this.muatKe++; this.editingId = null; this.form = { patient_id: '', patient_name: '', payment_type: 'umum', doctor_id: '', notes: '', td: '', nadi: '', suhu: '', bb: '', tb: '' }; this.pickSearch = ''; this.np = null; this.msg = ''; this.modalOpen = true; },
+    async openModal() { this.loading = true; await window.__store.muatAwal; this.loading = false; window.__ckMuat(); this.muatKe++; this.editingId = null; this.form = { patient_id: '', patient_name: '', payment_type: 'umum', doctor_id: '', notes: '', td: '', nadi: '', suhu: '', bb: '', tb: '', umroh: false, travel: '' }; this.pickSearch = ''; this.np = null; this.msg = ''; this.berikutnya = ''; this.modalOpen = true; this.psMuatTravel(); },
     async datang(c) {
       await this.openModal();
       const p = window.__store.getPatient(c.patient_id);
@@ -2553,12 +2558,12 @@ export function adminKunjunganHariIni() {
       window.__ckMuat(); this.editingId = c.id;
       const p = window.__store.getPatient(c.patient_id) || {};
       this.form = { patient_id: c.patient_id, patient_name: p.full_name || 'Pasien', payment_type: c.payment_type,
-        doctor_id: c.doctor_id || '', notes: c.notes || '', td: c.td || '', nadi: c.nadi || '', suhu: c.suhu || '', bb: c.bb || '', tb: c.tb || '' };
-      this.msg = ''; this.modalOpen = true;
+        doctor_id: c.doctor_id || '', notes: c.notes || '', td: c.td || '', nadi: c.nadi || '', suhu: c.suhu || '', bb: c.bb || '', tb: c.tb || '', umroh: !!c.umroh, travel: c.travel || '' };
+      this.msg = ''; this.berikutnya = ''; this.modalOpen = true; this.psMuatTravel(); this.psMulai(c.patient_id);
     },
     pick(p) {
       this.msg = this.daftar.some(k => k.patient_id === p.id && k.checkin && k.status === 'menunggu') ? p.full_name + ' sudah ada di daftar dan belum selesai diperiksa. Tekan Edit di barisnya.' : '';
-      if (!this.msg) { this.form.patient_id = p.id; this.form.patient_name = p.full_name; this.np = null; }
+      if (!this.msg) { this.form.patient_id = p.id; this.form.patient_name = p.full_name; this.np = null; this.psMulai(p.id); }
     },
     bukaBaru() { const t = this.pickSearch.trim(), angka = t !== '' && !isNaN(Number(t)); this.msg = ''; this.np = { full_name: angka ? '' : t, nik: '', phone: angka ? t : '', birth_date: '', birth_date_estimated: false, gender: '', address: '' }; },
     async simpanBaru(yakin) {
@@ -2575,15 +2580,26 @@ export function adminKunjunganHariIni() {
       if (r.needConfirm && !yakin && confirm(r.error + ' Tetap daftarkan sebagai pasien baru?')) return this.simpanBaru(true);
       this.msg = r.error || 'Pasien gagal didaftarkan.';
     },
-    async submit() {
+    pilihJenis(umroh) { this.form.umroh = umroh; if (umroh) this.form.payment_type = 'umum'; },
+    async submit(lagi) {
+      if (this.saving) return;
       if (!this.form.patient_id) { this.msg = 'Pilih pasien terlebih dahulu.'; return; }
       this.saving = true; this.msg = '';
-      const payload = { payment_type: this.form.payment_type, doctor_id: this.form.doctor_id || null, notes: this.form.notes, td: this.form.td, nadi: this.form.nadi, suhu: this.form.suhu, bb: this.form.bb, tb: this.form.tb };
+      const payload = { payment_type: this.form.payment_type, doctor_id: this.form.doctor_id || null, notes: this.form.notes, td: this.form.td, nadi: this.form.nadi, suhu: this.form.suhu, bb: this.form.bb, tb: this.form.tb, umroh: this.form.umroh, travel: this.form.umroh ? this.form.travel.trim() : '' };
       const r = this.editingId ? await window.__store.updateCheckin(this.editingId, payload) : await window.__store.createCheckin({ patient_id: this.form.patient_id, ...payload });
+      if (r && r.error) { this.saving = false; this.msg = r.error; return; }
+      // Kedatangannya sudah tersimpan; kalau paspornya gagal, formulirnya tetap
+      // terbuka sebagai Edit supaya tidak terdaftar dua kali.
+      if (!this.editingId) this.editingId = r.id;
+      const ps = this.form.umroh ? await window.__simpanPaspor(this.form.patient_id, { nomor: this.psNomor, foto: this.psFoto }) : {};
       this.saving = false;
-      if (r && r.error) { this.msg = r.error; return; }
+      if (ps.error) { this.msg = 'Kedatangan tersimpan. ' + ps.error + ' Tekan Simpan untuk mencoba lagi.'; this.load(true); return; }
+      const travel = this.form.travel, dokter = this.form.doctor_id, nama = this.form.patient_name;
       this.modalOpen = false;
-      await this.load();
+      await this.load(lagi === true);
+      if (lagi !== true) return;
+      await this.openModal();
+      Object.assign(this.form, { umroh: true, travel, doctor_id: dokter }); this.berikutnya = nama + ' sudah didaftarkan. Pilih jamaah berikutnya' + (travel ? ' dari ' + travel : '') + '.';
     },
     async batal(id) {
       if (!confirm('Batalkan pendaftaran kedatangan ini?')) return;
@@ -2608,16 +2624,18 @@ export function adminKunjunganHariIni() {
           <template x-if="!loading && !gagal && daftar.length === 0"><p class="p-6 text-center text-slate-400 text-sm">Belum ada kunjungan hari ini.</p></template>
           <template x-for="c in (loading ? [] : daftar)" :key="c.patient_id + '-' + (c.checkin ? c.checkin.id : '')">
             <div class="p-4 flex items-center gap-2 sm:gap-3 flex-wrap sm:flex-nowrap">
-              <span x-show="c.payment_type" x-cloak class="px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0" :class="c.payment_type === 'bpjs' ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-700'" x-text="c.payment_type === 'bpjs' ? 'BPJS' : 'UMUM'"></span>
+              <span x-show="c.payment_type && !(c.checkin && c.checkin.umroh)" x-cloak class="px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0" :class="c.payment_type === 'bpjs' ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-700'" x-text="c.payment_type === 'bpjs' ? 'BPJS' : 'UMUM'"></span>
+              <span x-show="c.checkin && c.checkin.umroh" x-cloak data-umroh class="px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 bg-emerald-50 text-emerald-800">UMROH</span>
               <span class="order-last sm:order-none basis-full sm:basis-0 sm:flex-1 min-w-0">
-                <a :href="'#/admin/patients/' + c.patient_id" class="text-[13.5px] font-semibold text-ink hover:underline" x-text="(window.__store.getPatient(c.patient_id) || {}).full_name || 'Pasien'"></a>
-                <span class="block text-[11px] text-slate-500" x-text="[window.__store.lamaMenunggu(c), c.time_slot ? 'Jadwal ' + c.time_slot : '', c.jam ? 'Diperiksa ' + jam(c.jam) : '', c.rx_id ? 'Resep dikirim ' + jam(c.jam_resep) : '', namaDokter(c.doctor_id), c.td ? 'TD ' + c.td : '', c.nadi ? 'Nadi ' + c.nadi : '', c.suhu ? 'Suhu ' + c.suhu : '', c.checkin && c.checkin.bb ? 'BB ' + c.checkin.bb : '', c.checkin && c.checkin.tb ? 'TB ' + c.checkin.tb : '', c.notes || ''].filter(Boolean).join(' · ')"></span>
+                <a :href="${bukaRm} ? '#/admin/patients/' + c.patient_id : null" class="text-[13.5px] font-semibold text-ink${bukaRm ? ' hover:underline' : ''}" x-text="(window.__store.getPatient(c.patient_id) || {}).full_name || 'Pasien'"></a>
+                <span class="block text-[11px] text-slate-500" x-text="[window.__store.lamaMenunggu(c), c.checkin && c.checkin.umroh ? c.checkin.travel || 'Tanpa travel' : '', c.time_slot ? 'Jadwal ' + c.time_slot : '', c.jam ? 'Diperiksa ' + jam(c.jam) : '', c.rx_id ? 'Resep dikirim ' + jam(c.jam_resep) : '', namaDokter(c.doctor_id), c.td ? 'TD ' + c.td : '', c.nadi ? 'Nadi ' + c.nadi : '', c.suhu ? 'Suhu ' + c.suhu : '', c.checkin && c.checkin.bb ? 'BB ' + c.checkin.bb : '', c.checkin && c.checkin.tb ? 'TB ' + c.checkin.tb : '', c.notes || ''].filter(Boolean).join(' · ')"></span>
                 <span data-ttv-cepat x-show="c.status === 'menunggu' && window.__store.ttvPerluCepat(c)" x-cloak class="inline-block mt-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-red-50 text-red-700" x-text="window.__store.ttvPerluCepat(c) + ', beri tahu dokter'"></span>
               </span>
               <span data-status class="px-2 py-0.5 rounded-full text-[10.5px] font-bold shrink-0" :class="window.__store.statusKunjungan(c).kelas" x-text="window.__store.statusKunjungan(c).label"></span>
               <button type="button" data-datang @click="datang(c)" x-show="c.status === 'terjadwal' && !c.checkin" x-cloak class="px-3 py-1.5 rounded-lg text-[11.5px] font-semibold text-teal-700 bg-teal-50 shrink-0">Sudah datang</button>
               <a href="#/poscashier" x-show="['menunggu', 'sebagian'].includes(c.bayar)" x-cloak class="text-[11.5px] font-semibold text-brand-dark hover:underline shrink-0">Buka kasir</a>
-              <button type="button" @click="openEdit(c.checkin)" x-show="c.checkin" x-cloak class="text-[11.5px] font-semibold text-brand-dark hover:underline shrink-0">Edit</button>
+              <button type="button" data-lihat-paspor @click="window.__lihatPaspor(c.patient_id, (window.__store.getPatient(c.patient_id) || {}).full_name || '')" x-show="c.checkin && c.checkin.umroh" x-cloak class="text-[11.5px] font-semibold text-brand-dark hover:underline shrink-0">Paspor</button>
+              <button type="button" @click="openEdit(c.checkin)" x-show="c.checkin${kasir ? ' && !c.checkin.medical_record_id' : ''}" x-cloak class="text-[11.5px] font-semibold text-brand-dark hover:underline shrink-0">Edit</button>
               <button type="button" @click="batal(c.checkin.id)" x-show="c.checkin && !c.checkin.medical_record_id" x-cloak class="text-[11.5px] font-semibold text-red-600 hover:underline shrink-0">Batalkan</button>
             </div>
           </template>
@@ -2631,6 +2649,11 @@ export function adminKunjunganHariIni() {
           <h3 class="font-semibold text-gray-800" x-text="editingId ? 'Edit Kedatangan' : (np ? 'Pasien Baru' : 'Pasien Datang')"></h3>
           <button @click="modalOpen=false" class="text-gray-400 hover:text-gray-700">&times;</button>
         </div>
+        <div class="mb-3 flex gap-2" role="group" aria-label="Jenis pasien">
+          <button type="button" data-jenis-biasa @click="pilihJenis(false)" :aria-pressed="!form.umroh" :class="!form.umroh ? 'bg-slate-800 text-white' : 'bg-gray-100 text-gray-600'" class="flex-1 px-3 py-2.5 rounded-lg text-sm font-semibold transition">Pasien Biasa</button>
+          <button type="button" data-jenis-umroh @click="pilihJenis(true)" :aria-pressed="form.umroh" :class="form.umroh ? 'bg-emerald-700 text-white' : 'bg-gray-100 text-gray-600'" class="flex-1 px-3 py-2.5 rounded-lg text-sm font-semibold transition">Umroh / Haji</button>
+        </div>
+        <p x-show="berikutnya && !form.patient_id" x-cloak class="mb-3 p-2.5 rounded-lg bg-emerald-50 text-emerald-800 text-[12.5px]" x-text="berikutnya"></p>
         <template x-if="!form.patient_id && !np">
           <div class="flex-1 min-h-0 flex flex-col">
             <input type="text" x-model="pickSearch" placeholder="Cari nama, No. RM, No. HP, atau NIK" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50 mb-3">
@@ -2663,7 +2686,19 @@ export function adminKunjunganHariIni() {
               <span class="text-sm font-semibold text-gray-800" x-text="form.patient_name"></span>
               <button type="button" @click="form.patient_id=''" x-show="!editingId" class="text-[11.5px] font-semibold text-brand-dark hover:underline shrink-0">Ganti</button>
             </div>
-            <div>
+            <div x-show="form.umroh" x-cloak data-isian-umroh class="p-3 rounded-xl bg-emerald-50 space-y-3">
+              <label class="block"><span class="block text-xs text-gray-700 mb-1">Travel (kosongkan bila datang sendiri)</span><input type="text" list="daftar-travel" x-model="form.travel" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50 bg-white"></label>
+              <datalist id="daftar-travel"><template x-for="t in psTravel" :key="t"><option :value="t"></option></template></datalist>
+              <label class="block"><span class="block text-xs text-gray-700 mb-1">Nomor paspor</span><input type="text" x-model="psNomor" autocapitalize="characters" autocomplete="off" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50 bg-white uppercase"></label>
+              <div>
+                <span class="block text-xs text-gray-700 mb-1">Foto paspor</span>
+                <img x-show="psFoto" x-cloak :src="psFoto || null" alt="Foto paspor yang akan disimpan" class="mb-2 w-full max-h-48 object-contain rounded-lg bg-white">
+                <p x-show="psAda && !psFoto" x-cloak class="mb-2 text-[12.5px] text-emerald-800">Foto paspor sudah tersimpan. <button type="button" @click="window.__lihatPaspor(form.patient_id, form.patient_name)" class="font-semibold underline">Lihat</button></p>
+                <label class="block w-full px-4 py-2.5 rounded-lg text-sm font-semibold text-center text-emerald-800 bg-white border border-emerald-200 cursor-pointer"><span x-text="psFoto || psAda ? 'Ganti foto' : 'Ambil atau pilih foto'"></span><input type="file" data-foto-paspor accept="image/*" @change="psPilih($event.target)" class="sr-only"></label>
+                <p x-show="psErr" x-cloak class="mt-1 text-[12px] text-red-600" x-text="psErr"></p>
+              </div>
+            </div>
+            <div x-show="!form.umroh">
               <label class="block text-xs text-gray-600 mb-1">Jenis Kunjungan</label>
               <div class="flex gap-2">
                 <button type="button" @click="form.payment_type='umum'" :class="form.payment_type==='umum' ? 'bg-slate-800 text-white' : 'bg-gray-100 text-gray-600'" class="flex-1 px-3 py-2 rounded-lg text-sm font-medium transition">Umum</button>
@@ -2691,8 +2726,9 @@ export function adminKunjunganHariIni() {
               <input type="text" x-model="form.notes" placeholder="cth: keluhan singkat" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50">
             </div>
             <p x-show="msg" x-cloak class="text-[12px] text-red-600" x-text="msg"></p>
-            <div class="flex gap-2 justify-end pt-1">
+            <div class="flex flex-wrap gap-2 justify-end pt-1">
               <button type="button" @click="modalOpen=false" class="px-4 py-2 rounded-lg text-sm text-gray-600 border border-gray-200">Batal</button>
+              <button type="button" data-simpan-lagi x-show="form.umroh && !editingId" x-cloak @click="submit(true)" :disabled="saving" class="px-3 py-2 rounded-lg text-sm font-medium text-emerald-800 bg-emerald-50 disabled:opacity-60">Simpan, jamaah berikutnya</button>
               <button type="button" @click="submit()" :disabled="saving" class="px-4 py-2 rounded-lg text-sm font-medium text-white disabled:opacity-60" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)"><span x-show="!saving">Simpan</span><span x-show="saving" x-cloak>Menyimpan&hellip;</span></button>
             </div>
           </div>
@@ -2946,6 +2982,7 @@ export function adminSatusehat() {
 export function adminSidebar(active) {
   const user = JSON.parse(sessionStorage.getItem('medconnect_user') || 'null');
   const items = [
+    ...(user?.role === 'kasir' ? [{ id: 'staf', label: 'Beranda', icon: 'home', href: '#/staf' }] : []),
     { id: 'dashboard', label: 'Dashboard', icon: 'insights' },
     // Panel tugas hanya untuk Super Admin & pemilik klinik — lihat
     // store.canManageTasks(). Akun lain tidak melihat menunya sama sekali.
@@ -2955,7 +2992,7 @@ export function adminSidebar(active) {
     { id: 'pos', label: 'Kasir (POS)', icon: 'point_of_sale', href: '#/poscashier' },
     { id: 'users', label: 'Manajemen User', icon: 'group' },
     ...(store.canManageAccess(user) ? [{ id: 'hakakses', label: 'Hak Akses', icon: 'admin_panel_settings', href: '#/admin/hak-akses' }] : []),
-    { id: 'patients', label: 'Rekam Medis Pasien', icon: 'clinical_notes', href: '#/admin/patients' },
+    { id: 'patients', label: user?.role === 'kasir' ? 'Data Pasien' : 'Rekam Medis Pasien', icon: 'clinical_notes', href: '#/admin/patients' },
     { id: 'surat', label: 'Buat Surat Sehat', icon: 'description', href: '#/surat' },
     { id: 'kunjungan', label: 'Kunjungan Hari Ini', icon: 'how_to_reg', href: '#/admin/kunjungan' },
     { id: 'rm-debt', label: 'Kewajiban RM', icon: 'assignment_late', href: '#/admin/rm-debt' },
@@ -2994,7 +3031,7 @@ export function adminSidebar(active) {
 
 export function adminHeader() {
   const user = JSON.parse(sessionStorage.getItem('medconnect_user') || 'null');
-  const roleLabel = { owner: 'Owner', manager: 'Manager' }[user?.role] || 'Super Admin';
+  const roleLabel = { owner: 'Owner', manager: 'Manager', kasir: 'Kasir' }[user?.role] || 'Super Admin';
   // Nama pemakainya ikut ditampilkan. Dengan beberapa Super Admin memakai
   // konsol yang sama, label 'Super Admin' saja tidak memberi tahu siapa yang
   // sedang login — dan itu penting justru saat ada yang keliru menekan sesuatu.

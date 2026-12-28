@@ -40,6 +40,10 @@ export const CONFIG = {
   MANAGER_MENU: ['dashboard', 'tasks', 'patients', 'kunjungan', 'rm-debt', 'jadwal', 'reminders', 'vaksin',
     'vaksin-jadwal', 'recap', 'bookings', 'calendar', 'umroh', 'stock', 'notifications'],
 
+  // Kasir di klinik ini sekaligus admin depan: menerima pasien dan mengisi TTV.
+  // Selain ini, POS, dan Buat Surat Sehat, semua menu tertutup.
+  KASIR_MENU: ['patients', 'kunjungan', 'notifications'],
+
   // Yang boleh menandai cashback travel SUDAH / BELUM dibayar (#/admin/umroh).
   // Sengaja lebih sempit daripada yang boleh membuka halamannya: Super Admin
   // boleh melihat dan mengisi data jemaah, tapi keputusan "uangnya sudah

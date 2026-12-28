@@ -50,6 +50,8 @@ Semuanya di dalam satu transaksi yang dibatalkan di akhir.
 
 `rm-hapus.sql` membuat tabel dasarnya sendiri; cukup siapkan peran `anon`/`authenticated` dan `auth.uid()` di database kosong.
 
+`kasir-admin-depan.sql` diuji di database yang sama dengan `alur-kunjungan.sql`, sesudah `supabase-kasir-admin-depan.sql`.
+
 `alur-kunjungan.sql` diuji di database yang sama dengan `stok-keuangan.sql`, sesudah `supabase-alur-kunjungan.sql`. `konfirmasi-jadwal.sql` cukup dengan tabel dasar dan `supabase-konfirmasi-jadwal.sql`.
 
 `arus-kas-peringatan.sql` diuji di database yang sama, sesudah `supabase-arus-kas-peringatan.sql`.

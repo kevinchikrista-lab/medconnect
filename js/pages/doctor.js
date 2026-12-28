@@ -15,6 +15,7 @@ import { saranPasienDropdown } from '../saran-pasien.js';
 import { kolomTanggalLahir } from '../usia.js';
 import { suaraXData, suaraCard } from '../rekam-suara.js';
 import { kfaBlok } from '../kfa.js';
+import '../paspor.js';
 import { tagihanIsian } from '../tagihan-kunjungan.js';
 import { rmHapusXData, rmHapusTombol, rmHapusStatus, rmUsulanKotak, rmHapusDialog, rmJenisPilihan } from '../rm-hapus.js';
 import { produkVaksin, kunciKfaVaksin, kunciBatch } from '../vaksin-satusehat.js';
@@ -2094,7 +2095,8 @@ export function doctorEMRNew(params) {
       <main class="p-4 lg:p-6 max-w-7xl mx-auto">
         <div class="flex flex-wrap items-center justify-between gap-3 mb-6">
           <div class="flex items-center gap-2 text-sm text-gray-500"><a href="#/doctor/emr/${patient.id}" class="hover:text-teal-600 transition">${escHtml(patient.full_name)}</a><span>/</span><span class="text-gray-800 font-medium">Kunjungan Baru</span>
-            <span x-show="kedatangan" x-cloak class="px-2.5 py-1 rounded-full text-[11px] font-bold" :class="kedatangan && kedatangan.payment_type === 'bpjs' ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-700'" x-text="kedatangan && (kedatangan.payment_type === 'bpjs' ? 'BPJS' : 'Umum')"></span>
+            <span x-show="kedatangan" x-cloak class="px-2.5 py-1 rounded-full text-[11px] font-bold" :class="kedatangan && kedatangan.payment_type === 'bpjs' ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-700'" x-text="kedatangan && (kedatangan.umroh ? 'Umroh' + (kedatangan.travel ? ' · ' + kedatangan.travel : '') : kedatangan.payment_type === 'bpjs' ? 'BPJS' : 'Umum')"></span>
+            <button type="button" x-show="kedatangan && kedatangan.umroh" x-cloak @click="window.__lihatPaspor(kedatangan.patient_id)" class="text-[11.5px] font-semibold text-brand-dark underline">Lihat paspor</button>
           </div>
 
           <div class="flex flex-wrap gap-2">
@@ -4247,16 +4249,18 @@ export function doctorKunjunganHariIni() {
             <div class="flex flex-col sm:flex-row sm:items-center">
             <button type="button" @click="buka(c)" class="w-full sm:w-auto sm:flex-1 min-w-0 text-left p-4 flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-3 hover:bg-slate-50 transition">
               <span x-show="c.time_slot" x-cloak class="w-9 h-9 rounded-full flex items-center justify-center text-[11px] font-bold text-white shrink-0" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)" x-text="c.queue_number || c.time_slot"></span>
-              <span x-show="c.payment_type" x-cloak class="px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0" :class="c.payment_type === 'bpjs' ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-700'" x-text="c.payment_type === 'bpjs' ? 'BPJS' : 'UMUM'"></span>
+              <span x-show="c.checkin && c.checkin.umroh" x-cloak data-umroh class="px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 bg-emerald-50 text-emerald-800">UMROH</span>
+              <span x-show="c.payment_type && !(c.checkin && c.checkin.umroh)" x-cloak class="px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0" :class="c.payment_type === 'bpjs' ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-700'" x-text="c.payment_type === 'bpjs' ? 'BPJS' : 'UMUM'"></span>
               <span class="order-last sm:order-none basis-full sm:basis-0 sm:flex-1 min-w-0">
                 <span class="block text-[13.5px] font-semibold text-ink" x-text="(window.__store.getPatient(c.patient_id) || {}).full_name || 'Pasien'"></span>
-                <span class="block text-[11px] text-slate-500" x-text="[window.__store.lamaMenunggu(c), c.time_slot ? 'Jadwal ' + c.time_slot : '', c.jam ? 'Diperiksa ' + jam(c.jam) : '', c.rx_id ? 'Resep dikirim ' + jam(c.jam_resep) : '', c.td ? 'TD ' + c.td : '', c.nadi ? 'Nadi ' + c.nadi : '', c.suhu ? 'Suhu ' + c.suhu : '', c.notes || ''].filter(Boolean).join(' · ')"></span>
+                <span class="block text-[11px] text-slate-500" x-text="[window.__store.lamaMenunggu(c), c.checkin && c.checkin.umroh ? c.checkin.travel || 'Tanpa travel' : '', c.time_slot ? 'Jadwal ' + c.time_slot : '', c.jam ? 'Diperiksa ' + jam(c.jam) : '', c.rx_id ? 'Resep dikirim ' + jam(c.jam_resep) : '', c.td ? 'TD ' + c.td : '', c.nadi ? 'Nadi ' + c.nadi : '', c.suhu ? 'Suhu ' + c.suhu : '', c.notes || ''].filter(Boolean).join(' · ')"></span>
                 <span data-ttv-cepat x-show="c.status === 'menunggu' && window.__store.ttvPerluCepat(c)" x-cloak class="inline-block mt-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-red-50 text-red-700" x-text="window.__store.ttvPerluCepat(c) + ', dahulukan'"></span>
               </span>
               <span data-status class="px-2 py-0.5 rounded-full text-[10.5px] font-bold shrink-0" :class="window.__store.statusKunjungan(c).kelas" x-text="window.__store.statusKunjungan(c).label"></span>
               <span class="ms text-[20px] text-slate-300 hidden sm:inline">chevron_right</span>
             </button>
             <a x-show="c.status === 'menunggu' || c.status === 'terjadwal'" :href="'#/doctor/resep-cepat/' + c.patient_id" class="shrink-0 self-start sm:self-auto ml-4 sm:ml-0 mb-4 sm:mb-0 mr-3 px-3 py-2 rounded-lg text-xs font-medium text-purple-700 bg-purple-50 hover:bg-purple-100 transition">Resep Cepat</a>
+            <button type="button" data-lihat-paspor x-show="c.checkin && c.checkin.umroh" x-cloak @click="window.__lihatPaspor(c.patient_id, (window.__store.getPatient(c.patient_id) || {}).full_name || '')" class="shrink-0 self-start sm:self-auto ml-4 sm:ml-0 mb-4 sm:mb-0 mr-3 px-3 py-2 rounded-lg text-xs font-medium text-emerald-800 bg-emerald-50 hover:bg-emerald-100 transition">Paspor</button>
             <button type="button" data-buka-tagihan x-show="bisaTagih(c)" x-cloak @click="bukaTagihan(c)" class="shrink-0 self-start sm:self-auto ml-4 sm:ml-0 mb-4 sm:mb-0 mr-3 px-3 py-2 rounded-lg text-xs font-medium text-orange-800 bg-orange-50 hover:bg-orange-100 transition" x-text="c.tagihan ? 'Ubah Tagihan' : 'Isi Tagihan'"></button>
             </div>
           </template>

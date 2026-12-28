@@ -251,8 +251,9 @@ router.beforeEach = (path, meta) => {
     window.location.hash = user.role === 'pharmacy' ? '#/pharmacy/dashboard' : '#/login';
     return false;
   }
-  // Akun kasir hanya punya beranda, Buat Surat Sehat, dan POS.
+  // Akun kasir: beranda, Buat Surat Sehat, POS, dan menu admin depan (CONFIG.KASIR_MENU).
   if (path === '/staf' && user.role === 'kasir') return true;
+  if (user.role === 'kasir' && path.startsWith('/admin/') && store.canOpenAdminPath(user, path)) return true;
   if (user.role === 'kasir') { window.location.hash = '#/staf'; return false; }
   // Apoteker klinik hanya punya halaman Stok & Pembelian.
   if (path.startsWith('/apoteker')) { if (user.role === 'apoteker') return true; window.location.hash = '#/login'; return false; }

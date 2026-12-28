@@ -10,7 +10,7 @@ const PERAN = [
   ['owner', 'Owner', 'Akses penuh dan semua persetujuan'],
   ['superadmin', 'Super Admin', 'Teknis: semua menu admin, tanpa mengubah akun'],
   ['manager', 'Manager', 'Operasional: stok, jadwal, pendaftaran, rekap, umroh, POS'],
-  ['kasir', 'Kasir', 'Hanya menu POS'],
+  ['kasir', 'Kasir', 'Kasir sekaligus admin depan: menerima pasien, TTV, surat sehat, POS'],
   ['apoteker', 'Apoteker', 'Apoteker klinik: stok, mencatat dan menyetujui pembelian'],
   ['pharmacy', 'Apotek', 'Apotek rekanan: menerima resep'],
   ['doctor', 'Dokter', 'Rekam medis dan resep'],

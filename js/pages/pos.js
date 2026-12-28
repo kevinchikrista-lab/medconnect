@@ -308,7 +308,9 @@ window.posApp = function () {
 
     // ---- menunggu pembayaran ----
     async loadAntre() {
-      const r = await rpc('kunjungan_kasir', {});
+      let r = await rpc('kunjungan_kasir_umroh', {});
+      // supabase-kasir-admin-depan.sql belum dijalankan: daftar tanpa tanda umroh.
+      if (r.error) r = await rpc('kunjungan_kasir', {});
       this.antreErr = r.error ? 'Daftar pasien gagal dimuat: ' + r.error : '';
       if (!r.error) this.antre = Array.isArray(r.data) ? r.data : [];
     },
@@ -328,7 +330,10 @@ window.posApp = function () {
         const b = i.active && this.items.find(x => x.id === i.item_id);
         if (!b) { hilang.push(i.name || 'item'); return; }
         this.add(b, i.with_service);
-        this.cart[this.cart.length - 1].qty = Number(i.qty);
+        const l = this.cart[this.cart.length - 1]; l.qty = Number(i.qty);
+        // Harga khusus travel: diskon yang namanya sama dengan travelnya.
+        const d = k.travel && this.discountsFor(i.item_id).find(x => String(x.name).trim().toLowerCase() === k.travel.trim().toLowerCase());
+        if (d) l.discount_id = d.id;
       });
       if (k.payment_type === 'bpjs') this.payments = [newPayment('bpjs')];
       if (hilang.length) this.payErr = 'Tidak dijual lagi, jadi tidak ikut: ' + hilang.join(', ');
@@ -811,8 +816,8 @@ function kasirHtml() {
       <template x-for="k in antre" :key="kunciAntre(k)">
         <div class="rounded-xl border p-3" :class="kunjungan && kunciAntre(kunjungan) === kunciAntre(k) ? 'border-brand bg-tint' : 'border-slate-200'">
           <button type="button" data-ambil @click="ambilKunjungan(k)" class="w-full text-left">
-            <span class="flex items-start justify-between gap-2"><span class="text-sm font-bold text-ink break-words" x-text="k.full_name"></span><span class="shrink-0 text-[11px] font-bold px-2 py-0.5 rounded-full" :class="k.payment_type === 'bpjs' ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-700'" x-text="k.payment_type === 'bpjs' ? 'BPJS' : 'UMUM'"></span></span>
-            <span class="block text-xs text-muted" x-text="[k.rm_number ? 'RM ' + k.rm_number : '', k.doctor_name].filter(Boolean).join(' · ')"></span>
+            <span class="flex items-start justify-between gap-2"><span class="text-sm font-bold text-ink break-words" x-text="k.full_name"></span><span class="shrink-0 text-[11px] font-bold px-2 py-0.5 rounded-full" :class="k.payment_type === 'bpjs' ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-700'" x-text="k.umroh ? 'UMROH' : k.payment_type === 'bpjs' ? 'BPJS' : 'UMUM'"></span></span>
+            <span class="block text-xs text-muted" x-text="[k.travel || '', k.rm_number ? 'RM ' + k.rm_number : '', k.doctor_name].filter(Boolean).join(' · ')"></span>
             <span x-show="umurAntre(k) > 0" class="block text-xs font-semibold text-orange-800" x-text="'Sejak ' + (umurAntre(k) === 1 ? 'kemarin' : umurAntre(k) + ' hari lalu') + ' (' + k.visit_date.split('-').reverse().join('/') + ')'"></span>
             <span class="block mt-1 text-xs text-slate-700 break-words" x-text="k.items.map(i => i.name + (Number(i.qty) > 1 ? ' x' + Number(i.qty) : '')).join(', ') || 'Dokter tidak mengisi tagihan. Tanyakan dokter bila ada biaya.'"></span>
             <span x-show="k.items.length" class="block mt-1 text-sm font-bold text-brand-dark" x-text="rp(antreTotal(k))"></span>

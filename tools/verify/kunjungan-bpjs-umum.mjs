@@ -124,7 +124,7 @@ ok('halaman dokter (EMR & Kunjungan Baru) SAMA-SAMA memuat kedatangan hari ini s
 ok('badge "Kunjungan BPJS" / "Kunjungan Umum" ditampilkan di halaman rekam medis',
    () => doctorSrc.includes("'Kunjungan BPJS' : 'Kunjungan Umum'"));
 ok('badge BPJS/Umum juga ditampilkan di formulir Kunjungan Baru',
-   () => /kedatangan && \(kedatangan\.payment_type === 'bpjs' \? 'BPJS' : 'Umum'\)/.test(doctorSrc));
+   () => doctorSrc.includes("kedatangan.payment_type === 'bpjs' ? 'BPJS' : 'Umum')"));
 ok('TTV dari kedatangan mengisi form vital_signs TAPI hanya kalau masih kosong (tidak menimpa isian dokter)',
    () => /if \(this\.kedatangan\.td && !this\.form\.vital_signs\.td\)/.test(doctorSrc)
       && /if \(this\.kedatangan\.nadi && !this\.form\.vital_signs\.nadi\)/.test(doctorSrc)
@@ -263,6 +263,11 @@ const kat = [{ id: 'a', kind: 'obat', name: 'Paracetamol 500 mg tablet' }, { id:
 const hasil = cocokkanResep([{ drug_name: 'paracetamol', dosage: '500mg', quantity: '10' }, { drug_name: 'Amlodipine', quantity: '30' }, { drug_name: 'Paracetamol', dosage: '500 mg', quantity: '' }, { drug_name: 'Batuk', is_compound: true, quantity: '10' }], kat);
 ok('hanya yang cocok dengan tepat satu barang dan punya jumlah yang ikut', () => hasil.ada.length === 1 && hasil.ada[0].item_id === 'a' && hasil.ada[0].qty === 10 && hasil.tidak.length === 3);
 ok('tagihan hanya untuk klinik, bukan apotek lain', () => diKlinik('Klinik Pratama Kasih Anugerah Prima') && !diKlinik('Apotek Seraya') && !diKlinik(''));
+
+console.log('\n=== (8) KASIR SEBAGAI ADMIN DEPAN ===');
+const ks = { role: 'kasir' };
+ok('kasir membuka kunjungan dan data pasien', () => ['/admin/kunjungan', '/admin/patients'].every(p => store.canOpenAdminPath(ks, p)));
+ok('kasir tidak membuka rekam medis dan menu lain', () => ['/admin', '/admin/dashboard', '/admin/patients/x', '/admin/rm-debt', '/admin/satusehat', '/admin/umroh', '/admin/users'].every(p => !store.canOpenAdminPath(ks, p)));
 
 console.log('\n' + (fails ? `❌ ${fails} gagal` : '✅ semua lolos'));
 process.exit(fails ? 1 : 0);
