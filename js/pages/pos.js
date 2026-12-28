@@ -22,6 +22,7 @@ import { waHref } from '../wa.js';
 import { METHOD_LABEL, rp, openPrintWindow, printSale, printDaily, printFinance } from '../pos-print.js';
 import { bacaAngka } from '../angka.js';
 import { tagihanState, tagihanHtml, stokAjuanHtml, tutupKasHtml, sesuaiUangMuka } from './pos-tagihan.js';
+import { keuanganState, peringatanHtml, arusKasHtml } from './pos-keuangan.js';
 
 export const POS_KINDS = [
   { key: 'obat', label: 'Obat', icon: 'medication' },
@@ -120,9 +121,9 @@ export function summarizeDay(sales, entries, depositByMethod) {
   deposits.forEach(d => { byMethod[d.method] = r2((byMethod[d.method] || 0) + d.amount); });
   cashIn = byMethod.tunai || 0;
   // Stok awal dari modal pemilik bukan uang yang bergerak; tidak ikut laporan kas.
-  const ent = (entries || []).filter(e => e.method !== 'modal');
-  const cashOut = sum(ent.filter(e => e.method === 'tunai' && ['expense', 'purchase', 'withdraw', 'pay_debt'].includes(e.kind)), e => e.amount);
-  const cashCapital = sum(ent.filter(e => e.method === 'tunai' && e.kind === 'capital'), e => e.amount);
+  const ent = (entries || []).filter(e => e.method !== 'modal' && !e.voided_at);
+  const cashOut = sum(ent.filter(e => e.method === 'tunai' && ['expense', 'purchase', 'withdraw', 'pay_debt', 'asset', 'loan_pay'].includes(e.kind)), e => e.amount);
+  const cashCapital = sum(ent.filter(e => e.method === 'tunai' && (e.kind === 'capital' || e.kind === 'loan')), e => e.amount);
   const deposit = sum(ent.filter(e => e.kind === 'deposit'), e => e.amount);
   return {
     count: ok.length, voidCount: voids.length, voidTotal: sum(voids, s => s.total),
@@ -203,6 +204,7 @@ window.posApp = function () {
   return {
     // Tagihan memuat nama jamaah; peran apotek dipakai juga oleh apotek rekanan.
     ...tagihanState({ rpc, today: todayStr, monthStart, isManager, isBilling: isManager || (user && user.role) === 'kasir' }),
+    ...keuanganState({ rpc }),
     role, isManager: role === 'manager' || role === 'owner', isOwner: role === 'owner',
     myName: prof.full_name || prof.name || (user && user.full_name) || (user && user.email) || '',
     home: homeFor(user),
@@ -237,7 +239,7 @@ window.posApp = function () {
     impBusy: false, impMsg: '',
 
     // kas
-    cash: { kind: 'expense', account: '6199', method: 'tunai', amount: 0, description: '', item_id: '', qty: 1, entry_date: todayStr() },
+    cash: { kind: 'expense', account: '6199', method: 'tunai', amount: 0, description: '', item_id: '', qty: 1, entry_date: todayStr(), life_months: 48, residual: 0, interest: 0 },
     cashBusy: false, cashErr: '', cashList: [], cashFrom: monthStart(), cashTo: todayStr(),
 
     // piutang
@@ -252,7 +254,11 @@ window.posApp = function () {
       if (!role) return;
       this.syncPeople();
       [1500, 4000, 9000].forEach(t => setTimeout(() => this.syncPeople(), t));
+      // Dibuka dari peringatan di dashboard.
+      const tujuan = sessionStorage.getItem('pos_tab'); sessionStorage.removeItem('pos_tab');
+      this.loadAlerts();
       await this.loadItems();
+      if (tujuan) this.openAlert({ tab: tujuan });
       this.loadDiscounts(); this.loadVoidQueue(); this.loadAntre();
       window.__pagePollInterval = setInterval(() => { if (!document.hidden && this.tab === 'kasir') this.loadAntre(); }, 15000);
       window.addEventListener('keydown', (e) => {
@@ -266,6 +272,7 @@ window.posApp = function () {
 
     go(t) {
       this.tab = t;
+      if (t === 'peringatan') { this.loadAlerts(); this.loadStockReqs(); }
       if (t === 'transaksi') { this.loadVoidQueue(); if (!this.txList.length) this.loadTx(); }
       if (t === 'harian') this.loadDay();
       if (t === 'tagihan') this.loadBills();
@@ -587,7 +594,7 @@ window.posApp = function () {
       ]);
       const dp = new Map([...(Array.isArray(dpIn) ? dpIn : []), ...(Array.isArray(dpUsed) ? dpUsed : [])].map(x => [x.id, x]));
       this.daySales = Array.isArray(sales) ? sales : [];
-      this.dayEntries = Array.isArray(entries) ? entries : [];
+      this.dayEntries = (Array.isArray(entries) ? entries : []).filter(e => !e.voided_at);
       this.day = summarizeDay(this.daySales, this.dayEntries, sesuaiUangMuka(Array.from(dp.values()), this.dayDate));
       this.dayLoading = false;
     },
@@ -675,7 +682,7 @@ window.posApp = function () {
     cashKinds() {
       const k = [{ key: 'expense', label: 'Pengeluaran / beban' }, { key: 'deposit', label: 'Setor tunai ke bank' }];
       if (this.isManager) k.push({ key: 'purchase', label: 'Pembelian stok' }, { key: 'pay_debt', label: 'Bayar hutang supplier' });
-      if (this.isOwner) k.push({ key: 'capital', label: 'Setoran modal' }, { key: 'withdraw', label: 'Prive (ambil pemilik)' });
+      if (this.isOwner) k.push({ key: 'capital', label: 'Setoran modal' }, { key: 'withdraw', label: 'Prive (ambil pemilik)' }, { key: 'asset', label: 'Alat klinik (aset)' }, { key: 'loan', label: 'Pinjaman diterima' }, { key: 'loan_pay', label: 'Bayar cicilan pinjaman' });
       return k;
     },
     cashMethods() {
@@ -683,7 +690,8 @@ window.posApp = function () {
       if (k === 'deposit') return [{ key: 'tunai', label: 'Kas tunai' }];
       if (!this.isManager) return [{ key: 'tunai', label: 'Kas tunai' }];
       const m = [{ key: 'tunai', label: 'Kas tunai' }, { key: 'bank', label: 'Bank' }];
-      if (k === 'expense' || k === 'purchase') m.push({ key: 'hutang', label: 'Hutang (bayar nanti)' });
+      if (k === 'expense' || k === 'purchase' || k === 'asset') m.push({ key: 'hutang', label: 'Hutang (bayar nanti)' });
+      if (k === 'asset') m.push({ key: 'modal', label: 'Sudah dimiliki sebelum aplikasi ini' });
       return m;
     },
     async saveCash() {
@@ -692,12 +700,12 @@ window.posApp = function () {
       if (c.kind !== 'purchase' && !(p.amount > 0)) { this.cashErr = 'Isi nominal'; return; }
       if (c.kind === 'deposit') p.method = 'tunai';
       this.cashBusy = true;
-      const r = await rpc('pos_cash_entry', { p });
+      const r = await rpc(['asset', 'loan', 'loan_pay'].includes(c.kind) ? 'pos_finance_entry' : 'pos_cash_entry', { p });
       this.cashBusy = false;
       if (r.error) { this.cashErr = r.error; return; }
       this.flash(r.data && r.data.pending ? 'Menunggu persetujuan apoteker. Stok dan kas belum berubah.' : 'Tercatat');
-      this.cash = { ...this.cash, amount: 0, description: '', item_id: '', qty: 1 };
-      this.loadCash(); if (c.kind === 'purchase') this.loadItems();
+      this.cash = { ...this.cash, amount: 0, description: '', item_id: '', qty: 1, residual: 0, interest: 0 };
+      this.fin = null; this.loadCash(); if (c.kind === 'purchase') this.loadItems();
     },
     async loadCash() {
       const rows = await supabase.select('pos_cash_entries', { gte: { entry_date: this.cashFrom }, lte: { entry_date: this.cashTo }, order: 'created_at.desc', limit: 1000 });
@@ -710,7 +718,7 @@ window.posApp = function () {
     // Dicatat apoteker sendiri, jadi tidak ada orang kedua yang memeriksanya.
     beliSendiri(e) { return e.kind === 'purchase' && !!e.approved_by && e.approved_by === e.created_by; },
     tunaiTertunda() { return this.beliAjuan.filter(a => a.status === 'pending' && a.method === 'tunai').reduce((n, a) => n + Number(a.amount), 0); },
-    cashKindLabel(k) { return ({ expense: 'Pengeluaran', deposit: 'Setor ke bank', purchase: 'Pembelian stok', pay_debt: 'Bayar hutang', capital: 'Modal', withdraw: 'Prive' })[k] || k; },
+    cashKindLabel(k) { return ({ expense: 'Pengeluaran', deposit: 'Setor ke bank', purchase: 'Pembelian stok', pay_debt: 'Bayar hutang', capital: 'Modal', withdraw: 'Prive', asset: 'Alat klinik', loan: 'Pinjaman diterima', loan_pay: 'Cicilan pinjaman' })[k] || k; },
     accountName(code) { return ACCOUNT_NAMES[code] || code || ''; },
 
     // ---- piutang ----
@@ -734,9 +742,12 @@ window.posApp = function () {
     // ---- keuangan ----
     async loadFin() {
       this.finLoading = true; this.finErr = '';
+      // Penyusutan alat bulan-bulan yang sudah lewat dibukukan dulu.
+      await rpc('pos_run_depreciation', {});
       const [pl, bs] = await Promise.all([
         rpc('pos_report_pl', { p_from: this.plFrom, p_to: this.plTo }),
         rpc('pos_report_balance', { p_as_of: this.bsDate }),
+        this.loadCashflow(),
       ]);
       this.finLoading = false;
       if (pl.error || bs.error) { this.finErr = pl.error || bs.error; this.fin = null; return; }
@@ -776,17 +787,18 @@ const card = 'bg-white border border-slate-100 rounded-2xl';
 function tabsHtml() {
   const t = [
     ['kasir', 'Kasir', 'point_of_sale', ''],
+    ['peringatan', 'Peringatan', 'notifications_active', ''],
     ['transaksi', 'Transaksi', 'receipt_long', ''],
     ['tagihan', 'Tagihan', 'request_page', 'isBilling'],
     ['harian', 'Laporan Harian', 'today', ''],
     ['katalog', 'Katalog & Stok', 'inventory_2', ''],
     ['kas', 'Kas & Pengeluaran', 'account_balance_wallet', ''],
     ['piutang', 'Piutang BPJS/Asuransi', 'request_quote', 'isManager'],
-    ['keuangan', 'Neraca & Laba Rugi', 'monitoring', 'isOwner'],
+    ['keuangan', 'Neraca, Laba Rugi & Kas', 'monitoring', 'isOwner'],
   ];
   return t.map(([k, label, icon, cond]) => `<button type="button" ${cond ? `x-show="${cond}"` : ''} @click="go('${k}')"
       :class="tab==='${k}' ? 'bg-brand text-white' : 'text-slate-600 hover:bg-slate-100'"
-      class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-[13px] font-semibold whitespace-nowrap transition"><span class="ms text-[18px]">${icon}</span>${label}</button>`).join('');
+      class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-[13px] font-semibold whitespace-nowrap transition"><span class="ms text-[18px]">${icon}</span>${label}${k === 'peringatan' ? `<span x-show="alertCount()" x-text="alertCount()" class="min-w-[18px] px-1 rounded-full bg-accent-600 text-white text-[11px] font-bold text-center"></span>` : ''}</button>`).join('');
 }
 
 function kasirHtml() {
@@ -1175,8 +1187,14 @@ function kasHtml() {
       </div>
       <div class="mt-2"><label class="${lbl}" x-text="cash.kind==='purchase' ? 'Total harga beli' : 'Nominal'"></label><input type="number" min="0" x-model.number="cash.amount" class="${inp}"></div>
       <div class="mt-2" x-show="cash.kind!=='deposit'"><label class="${lbl}">Dibayar dari</label><select x-model="cash.method" class="${inp}"><template x-for="m in cashMethods()" :key="m.key"><option :value="m.key" x-text="m.label"></option></template></select></div>
+      <div x-show="cash.kind==='asset'" class="mt-2 grid grid-cols-2 gap-2">
+        <div><label class="${lbl}">Umur pakai (bulan)</label><input type="number" min="1" x-model.number="cash.life_months" class="${inp}"></div>
+        <div><label class="${lbl}">Nilai sisa</label><input type="number" min="0" x-model.number="cash.residual" class="${inp}"></div>
+        <p class="col-span-2 text-[11.5px] text-muted">Nilainya berkurang tiap bulan sebagai Beban Penyusutan. Untuk alat lama, isi taksiran nilainya sekarang dan sisa umur pakainya.</p>
+      </div>
+      <div x-show="cash.kind==='loan_pay'" class="mt-2"><label class="${lbl}">Bunga di dalamnya</label><input type="number" min="0" x-model.number="cash.interest" class="${inp}"></div>
       <div class="mt-2" x-show="isManager"><label class="${lbl}">Tanggal</label><input type="date" x-model="cash.entry_date" class="${inp}"></div>
-      <div class="mt-2"><label class="${lbl}">Keterangan</label><input type="text" x-model="cash.description" placeholder="mis. beli galon, bayar listrik" class="${inp}"></div>
+      <div class="mt-2"><label class="${lbl}" x-text="cash.kind==='asset' ? 'Nama alat' : 'Keterangan'"></label><input type="text" x-model="cash.description" :placeholder="cash.kind==='asset' ? 'mis. kulkas vaksin' : 'mis. beli galon, bayar listrik'" class="${inp}"></div>
       <p x-show="cash.kind==='purchase'" class="mt-2 text-[11.5px] text-muted">Stok dan kas berubah sesudah apoteker menyetujui.</p>
       <p x-show="cashErr" class="mt-2 p-2 rounded-lg bg-red-50 text-red-700 text-sm" x-text="cashErr"></p>
       <button type="button" @click="saveCash()" :disabled="cashBusy" class="${btnP} w-full mt-3" x-text="cashBusy ? 'Menyimpan...' : 'Simpan'"></button>
@@ -1200,13 +1218,13 @@ function kasHtml() {
         <table class="w-full text-sm">
           <thead><tr class="bg-wash text-left text-[11.5px] text-muted uppercase"><th class="px-3 py-2">Tanggal</th><th class="px-3 py-2">Jenis</th><th class="px-3 py-2">Keterangan</th><th class="px-3 py-2">Dari</th><th class="px-3 py-2">Oleh</th><th class="px-3 py-2 text-right">Nominal</th></tr></thead>
           <tbody class="divide-y divide-slate-50">
-            <template x-for="e in cashList" :key="e.id"><tr>
+            <template x-for="e in cashList" :key="e.id"><tr :class="e.voided_at ? 'opacity-60' : ''">
               <td class="px-3 py-2 text-muted" x-text="e.entry_date"></td>
               <td class="px-3 py-2" x-text="cashKindLabel(e.kind) + (e.account ? ' · ' + accountName(e.account) : '')"></td>
-              <td class="px-3 py-2" x-text="e.description || '-'"></td>
+              <td class="px-3 py-2"><span x-text="e.description || '-'"></span><span x-show="e.voided_at" class="block text-[11.5px] text-accent-600" x-text="'Dibatalkan ' + (e.voided_by_name || '') + ': ' + e.void_reason"></span></td>
               <td class="px-3 py-2 text-muted" x-text="e.method"></td>
               <td class="px-3 py-2 text-muted"><span x-text="e.created_by_name || '-'"></span><span x-show="e.approved_by" class="block text-[11.5px]" :class="beliSendiri(e) ? 'text-amber-800 font-semibold' : ''" x-text="beliSendiri(e) ? 'Dicatat apoteker sendiri' : 'Disetujui ' + e.approved_by_name"></span></td>
-              <td class="px-3 py-2 text-right font-semibold" x-text="rp(e.amount)"></td>
+              <td class="px-3 py-2 text-right font-semibold"><span :class="e.voided_at ? 'line-through' : ''" x-text="rp(e.amount)"></span><button type="button" x-show="canVoidCash(e)" @click="voidCash(e)" class="block ml-auto text-xs font-semibold text-accent-600">Batalkan</button></td>
             </tr></template>
           </tbody>
         </table>
@@ -1265,7 +1283,7 @@ function keuanganHtml() {
   return `
   <div x-show="tab==='keuangan' && isOwner" x-cloak>
     <div class="flex flex-wrap items-end gap-2 mb-4">
-      <div><label class="${lbl}">Laba rugi dari</label><input type="date" x-model="plFrom" class="${inp}"></div>
+      <div><label class="${lbl}">Laba rugi &amp; arus kas dari</label><input type="date" x-model="plFrom" class="${inp}"></div>
       <div><label class="${lbl}">sampai</label><input type="date" x-model="plTo" class="${inp}"></div>
       <div><label class="${lbl}">Neraca per</label><input type="date" x-model="bsDate" class="${inp}"></div>
       <button type="button" @click="loadFin()" class="${btnP}">Hitung</button>
@@ -1277,32 +1295,33 @@ function keuanganHtml() {
         <div class="${card} p-5 text-sm">
           <div class="flex justify-between items-center mb-2"><p class="font-bold text-ink text-base">Laba Rugi</p><button type="button" @click="printPL()" class="${btnS} py-1">Cetak</button></div>
           <p class="text-[11.5px] font-bold text-muted uppercase mt-2">Pendapatan</p>
-          <template x-for="r in fin.pl.revenue.filter(r=>r.amount)" :key="r.code"><div class="flex justify-between py-1 pl-3"><span x-text="r.name"></span><span x-text="rp(r.amount)"></span></div></template>
-          <template x-for="r in fin.pl.contra.filter(r=>r.amount)" :key="r.code"><div class="flex justify-between py-1 pl-3 text-muted"><span x-text="r.name"></span><span x-text="rp(-r.amount)"></span></div></template>
+          <template x-for="r in fin.pl.revenue.filter(r=>r.amount)" :key="r.code"><div class="flex justify-between py-1 pl-3"><span x-text="r.name"></span><span class="whitespace-nowrap pl-2" x-text="rp(r.amount)"></span></div></template>
+          <template x-for="r in fin.pl.contra.filter(r=>r.amount)" :key="r.code"><div class="flex justify-between py-1 pl-3 text-muted"><span x-text="r.name"></span><span class="whitespace-nowrap pl-2" x-text="rp(-r.amount)"></span></div></template>
           ${row('Pendapatan bersih', 'fin.pl.netRevenue', 'font-bold border-t border-slate-200 mt-1')}
-          <template x-for="r in fin.pl.cogs.filter(r=>r.amount)" :key="r.code"><div class="flex justify-between py-1 pl-3 text-muted"><span x-text="r.name"></span><span x-text="rp(-r.amount)"></span></div></template>
+          <template x-for="r in fin.pl.cogs.filter(r=>r.amount)" :key="r.code"><div class="flex justify-between py-1 pl-3 text-muted"><span x-text="r.name"></span><span class="whitespace-nowrap pl-2" x-text="rp(-r.amount)"></span></div></template>
           ${row('Laba kotor', 'fin.pl.grossProfit', 'font-bold border-t border-slate-200 mt-1')}
           <p class="text-[11.5px] font-bold text-muted uppercase mt-3">Beban operasional</p>
-          <template x-for="r in fin.pl.expense.filter(r=>r.amount)" :key="r.code"><div class="flex justify-between py-1 pl-3"><span x-text="r.name"></span><span x-text="rp(-r.amount)"></span></div></template>
+          <template x-for="r in fin.pl.expense.filter(r=>r.amount)" :key="r.code"><div class="flex justify-between py-1 pl-3"><span x-text="r.name"></span><span class="whitespace-nowrap pl-2" x-text="rp(-r.amount)"></span></div></template>
           <p x-show="!fin.pl.expense.some(r=>r.amount)" class="pl-3 text-faint py-1">Belum ada beban tercatat</p>
           <div class="flex justify-between py-2 mt-2 border-t-2 border-ink text-base font-extrabold" :class="fin.pl.netIncome >= 0 ? 'text-green-700' : 'text-accent-600'"><span x-text="fin.pl.netIncome >= 0 ? 'Laba bersih' : 'Rugi bersih'"></span><span x-text="rp(fin.pl.netIncome)"></span></div>
         </div>
         <div class="${card} p-5 text-sm">
           <div class="flex justify-between items-center mb-2"><p class="font-bold text-ink text-base">Neraca</p><button type="button" @click="printBS()" class="${btnS} py-1">Cetak</button></div>
           <p class="text-[11.5px] font-bold text-muted uppercase mt-2">Aset</p>
-          <template x-for="r in fin.bs.assets.filter(r=>r.amount)" :key="r.code"><div class="flex justify-between py-1 pl-3" :class="r.amount < 0 ? 'text-accent-600' : ''"><span x-text="r.name"></span><span x-text="rp(r.amount)"></span></div></template>
+          <template x-for="r in fin.bs.assets.filter(r=>r.amount)" :key="r.code"><div class="flex justify-between py-1 pl-3" :class="r.amount < 0 && r.code !== '1591' ? 'text-accent-600' : ''"><span x-text="r.name"></span><span class="whitespace-nowrap pl-2" x-text="rp(r.amount)"></span></div></template>
           ${row('Total aset', 'fin.bs.totalAssets', 'font-bold border-t border-slate-200 mt-1')}
           <p class="text-[11.5px] font-bold text-muted uppercase mt-3">Kewajiban</p>
-          <template x-for="r in fin.bs.liabilities.filter(r=>r.amount)" :key="r.code"><div class="flex justify-between py-1 pl-3"><span x-text="r.name"></span><span x-text="rp(r.amount)"></span></div></template>
+          <template x-for="r in fin.bs.liabilities.filter(r=>r.amount)" :key="r.code"><div class="flex justify-between py-1 pl-3"><span x-text="r.name"></span><span class="whitespace-nowrap pl-2" x-text="rp(r.amount)"></span></div></template>
           ${row('Total kewajiban', 'fin.bs.totalLiab', 'font-bold border-t border-slate-200 mt-1')}
           <p class="text-[11.5px] font-bold text-muted uppercase mt-3">Ekuitas</p>
-          <template x-for="r in fin.bs.equity.filter(r=>r.amount)" :key="r.code"><div class="flex justify-between py-1 pl-3"><span x-text="r.name"></span><span x-text="rp(r.amount)"></span></div></template>
+          <template x-for="r in fin.bs.equity.filter(r=>r.amount)" :key="r.code"><div class="flex justify-between py-1 pl-3"><span x-text="r.name"></span><span class="whitespace-nowrap pl-2" x-text="rp(r.amount)"></span></div></template>
           <div class="flex justify-between py-1 pl-3"><span>Laba ditahan &amp; laba berjalan</span><span x-text="rp(fin.bs.earnings)"></span></div>
           ${row('Total ekuitas', 'fin.bs.totalEquity', 'font-bold border-t border-slate-200 mt-1')}
           <div class="flex justify-between py-2 mt-2 border-t-2 border-ink font-extrabold"><span>Kewajiban + Ekuitas</span><span x-text="rp(fin.bs.totalLiab + fin.bs.totalEquity)"></span></div>
           <p class="text-[11.5px] mt-1" :class="fin.bs.balanced ? 'text-green-700' : 'text-accent-600'" x-text="fin.bs.balanced ? '✓ Seimbang' : 'Tidak seimbang, hubungi pengembang'"></p>
           <p x-show="fin.bs.assets.some(r=>r.code==='1301' && r.amount<0)" class="text-[11.5px] mt-2 p-2 rounded-lg bg-amber-50 text-amber-800">Persediaan minus artinya ada barang terjual yang stok awal atau pembeliannya belum dicatat. Catat lewat Pembelian stok atau isi Stok awal di katalog.</p>
         </div>
+        ${arusKasHtml({ btnS, card })}
         <p class="lg:col-span-2 text-[11.5px] text-muted">Semua angka disusun otomatis dari jurnal: tiap penjualan, pembatalan, pengeluaran, pembelian stok, opname, setoran modal dan pencairan klaim langsung membentuk jurnal berpasangan, jadi neraca selalu seimbang.</p>
       </div>
     </template>
@@ -1329,6 +1348,7 @@ export function posPage() {
     </header>
     <main class="p-4 max-w-[1500px] mx-auto">
       ${kasirHtml()}
+      ${peringatanHtml({ inp, btnS, card })}
       ${transaksiHtml()}
       ${tagihanHtml({ inp, lbl, btnP, btnS, card })}
       ${harianHtml()}

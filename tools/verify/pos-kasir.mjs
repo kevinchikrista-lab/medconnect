@@ -88,6 +88,13 @@ ok('laba bersih = 547.000 - 213.000 - 25.000 = 309.000', () => f.pl.netIncome ==
 ok('prive mengurangi ekuitas dan neraca seimbang', () => f.bs.totalEquity === 2580000 - 100000 + 319000 && f.bs.balanced);
 ok('neraca yang tidak seimbang terdeteksi', () => !pos.buildFinance(pl, bs.map(r => r.code === '1101' ? { ...r, balance: 1 } : r)).bs.balanced);
 
+const { buildCashflow } = await import('../../js/pages/pos-keuangan.js');
+const cf = { awal: { tunai: 100, bank: 200 }, akhir: { tunai: 50, bank: 550 }, rows: [{ section: 'operasi', label: 'Penerimaan dari pasien', amount: 400 }, { section: 'operasi', label: 'Beban Sewa', amount: -150 }, { section: 'pendanaan', label: 'Setoran modal', amount: 50 }], bulan: [{ month: '2026-12', omzet: 1, laba: 1, masuk: 1, keluar: 1, saldo: 600 }] };
+ok('arus kas: awal 300 + 300 = 600', () => { const c = buildCashflow(cf); return c.awal === 300 && c.net === 300 && c.akhir === 600 && c.cocok && c.sections[0].total === 250 && c.bulan[0].label === 'Des 2026'; });
+ok('arus kas yang tidak menutup terdeteksi', () => !buildCashflow({ ...cf, akhir: { tunai: 0, bank: 0 } }).cocok);
+const lac = pos.summarizeDay([], [{ kind: 'asset', method: 'tunai', amount: 100 }, { kind: 'loan', method: 'tunai', amount: 500 }, { kind: 'loan_pay', method: 'tunai', amount: 50 }, { kind: 'expense', method: 'tunai', amount: 999, voided_at: 'x' }]);
+ok('laci: alat dan cicilan keluar, pinjaman masuk, yang batal tidak ikut', () => lac.cashIn === 500 && lac.cashOut === 150 && lac.expenses.length === 0);
+
 console.log('\n=== (4) HAK AKSES ===');
 ok('kasir masuk POS, apotek tidak', () => pos.posRole({ role: 'kasir' }) === 'cashier' && pos.canOpenPos({ role: 'pharmacy' }) === false);
 ok('superadmin = manajemen, owner = owner', () => pos.posRole({ role: 'superadmin' }) === 'manager' && pos.posRole({ role: 'owner' }) === 'owner');
@@ -101,7 +108,7 @@ ok('menu Neraca hanya tampil untuk Owner (x-show)', () => /x-show="isOwner"[^>]*
 ok('window.posApp terdaftar', () => typeof window.posApp === 'function');
 const app = window.posApp();
 ok('kasir: bukan manajemen, bukan owner', () => app.isManager === false && app.isOwner === false);
-ok('kasir tidak ditawari pembelian stok / modal', () => !app.cashKinds().some(k => ['purchase', 'capital', 'withdraw'].includes(k.key)));
+ok('kasir tidak ditawari pembelian stok / modal / alat / pinjaman', () => !app.cashKinds().some(k => ['purchase', 'capital', 'withdraw', 'asset', 'loan', 'loan_pay'].includes(k.key)));
 ok('diskon ketikan kasir diabaikan, harga tampil saja', () => { app.cart = [{ item_id: 'a', qty: 2, price: 650000, discount: 99999 }]; app.saleDiscount = 5000; return app.totals().total === 1300000; });
 ok('diskon dari daftar Owner dihitung per satuan', () => { app.discounts = [{ id: 'd1', name: 'Travel', item_id: 'a', amount: 150000, active: true }, { id: 'd2', name: 'Nota', item_id: null, amount: 1000, active: true }, { id: 'd3', item_id: 'a', amount: 1, active: false }];
   app.cart[0].discount_id = 'd1'; app.saleDiscountId = 'd2'; return app.totals().total === 999000 && app.discountsFor('a').length === 1 && app.discountsFor(null).length === 1; });
