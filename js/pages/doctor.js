@@ -4,10 +4,7 @@ import { store } from '../store.js';
 import { CONFIG } from '../config.js';
 import { fotoResepXData, fotoResepTombol, fotoResepModal } from '../foto-resep.js';
 import { ICD10 } from '../icd10.js';
-import { homeCareNewPage, homeCareHistoryPage } from './homecare.js';
-import { chatListPage, chatThreadPage } from './chat.js';
 import { waButton, waHref, waKontrolMsg, waVaksinMsg, waSentBadge, apptResponseBadge, waSapaMsg, waHariIniMsg, waMsgB64 } from '../wa.js';
-import { crmSetup, crmXData, crmBody } from './crm.js';
 import { calendarTasksSetup, calendarTasksXData, calendarTasksBlock } from './tasks.js';
 import { jadwalXData, jadwalBody } from './jadwal.js';
 import { vaxAnakXData, vaxAnakBody } from './vaksin.js';
@@ -17,7 +14,7 @@ import { suaraXData, suaraCard } from '../rekam-suara.js';
 import { kfaBlok } from '../kfa.js';
 import '../paspor.js';
 import { tagihanIsian } from '../tagihan-kunjungan.js';
-import { rmHapusXData, rmHapusTombol, rmHapusStatus, rmUsulanKotak, rmHapusDialog, rmJenisPilihan } from '../rm-hapus.js';
+import { rmHapusXData, rmHapusTombol, rmHapusStatus, rmUsulanKotak, rmHapusDialog, rmJenisPilihan, RM_JENIS } from '../rm-hapus.js';
 import { produkVaksin, kunciKfaVaksin, kunciBatch } from '../vaksin-satusehat.js';
 import { keAngka, LAB_PANEL, KELOMPOK, teksRujukan, susunHasil, kalimatNarkoba, CATATAN_NARKOBA } from '../lab-panel.js';
 
@@ -604,6 +601,73 @@ function oldRecordsPanelInner() {
     </template>`;
 }
 
+// ---- Tanggung jawab dokter di dashboard -------------------------------------
+// Kewajiban RM dan kunjungan yang belum dikirim ke SATUSEHAT, keduanya hanya
+// milik dokter yang membuka. Kotak SATUSEHAT hanya untuk dokter yang disambungkan.
+window.tanggungJawab = (docId) => ({
+  hutang: window.__store.rmDebtsForDoctor(docId), siap: false,
+  ss: { boleh: false, daftar: [], terlambat: 0, error: '' },
+  async muat() {
+    const s = window.__store;
+    await s.muatAwal;
+    await Promise.all([s.loadRmHapus(), s.loadSurat(), s.loadKedatangan()]);
+    this.hutang = s.rmDebtsForDoctor(docId);
+    this.siap = true;
+    this.ss = await s.satusehatTanggungan(docId);
+  },
+  jumlah(k) { return this.hutang.filter(h => h.kind === k).length; },
+  rincian() { return ['rx', 'skd', 'datang'].filter(k => this.jumlah(k)).map(k => this.jumlah(k) + ' ' + window.__rmJenis[k].toLowerCase()).join(' · '); },
+  tgl(d) { return window.__tanggalHari(d); },
+  siapKirim() { return this.ss.daftar.filter(d => !d.kurang.length).length; },
+});
+
+function tanggungJawabBlok(doc) {
+  window.__tanggalHari = tanggalHari;
+  return `
+        <section data-tanggung-jawab x-data="tanggungJawab('${doc?.id || ''}')" x-init="muat()" class="grid gap-6 mb-6" :class="ss.boleh && 'lg:grid-cols-2'">
+          <div data-dash-rm class="bg-white border border-slate-100 rounded-3xl min-w-0">
+            <div class="p-4 border-b border-gray-100 flex justify-between items-start gap-3">
+              <div class="min-w-0"><h3 class="font-semibold text-gray-800">Kewajiban RM <span x-show="hutang.length" x-cloak class="ml-1 px-2 py-0.5 rounded-full bg-[#ff5436] text-white text-xs font-bold" x-text="hutang.length"></span></h3>
+                <p x-show="hutang.length" x-cloak class="text-xs text-gray-500 mt-0.5" x-text="'Pasien Anda yang belum ada rekam medisnya: ' + rincian()"></p></div>
+              <a href="#/doctor/rm-debt" class="text-xs text-teal-600 hover:text-teal-700 shrink-0">Lihat Semua</a>
+            </div>
+            <p x-show="!hutang.length" x-cloak class="p-4 text-sm text-center" :class="siap ? 'text-green-700 font-semibold' : 'text-gray-400'" x-text="siap ? 'Semua pasien Anda sudah ada rekam medisnya.' : 'Memuat...'"></p>
+            <div class="divide-y divide-gray-50">
+              <template x-for="h in hutang.slice(0, 5)" :key="h.kind + ':' + h.id">
+                <div class="p-4 flex items-center justify-between gap-3">
+                  <div class="min-w-0"><p class="font-medium text-gray-800 text-sm truncate" x-text="h.patient_name"></p><p class="text-xs text-gray-500 truncate" x-text="tgl(h.date) + ' · ' + h.label"></p></div>
+                  <a :href="'#/doctor/emr/' + h.patient_id + '/new/' + h.kind + '/' + h.id" class="px-3 py-1.5 rounded-lg text-xs font-medium text-white whitespace-nowrap shrink-0" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">Isi RM</a>
+                </div>
+              </template>
+            </div>
+          </div>
+          <div data-dash-satusehat x-show="ss.boleh" x-cloak class="bg-white border border-slate-100 rounded-3xl min-w-0">
+            <div class="p-4 border-b border-gray-100 flex justify-between items-start gap-3">
+              <div class="min-w-0"><h3 class="font-semibold text-gray-800">Belum dikirim ke SATUSEHAT <span x-show="ss.daftar.length" class="ml-1 px-2 py-0.5 rounded-full bg-[#ff5436] text-white text-xs font-bold" x-text="ss.daftar.length"></span></h3>
+                <p x-show="ss.daftar.length" class="text-xs text-gray-500 mt-0.5" x-text="'30 hari terakhir: ' + siapKirim() + ' siap diperiksa dan dikirim, ' + (ss.daftar.length - siapKirim()) + ' perlu dilengkapi'"></p></div>
+              <a href="#/doctor/satusehat-vaksin" class="text-xs text-teal-600 hover:text-teal-700 shrink-0">Vaksinasi</a>
+            </div>
+            <p x-show="ss.error" class="p-4 text-xs font-medium text-red-700" x-text="ss.error"></p>
+            <p x-show="!ss.error && !ss.daftar.length" class="p-4 text-sm text-center text-green-700 font-semibold">Tidak ada kunjungan klinik yang tertinggal.</p>
+            <div class="divide-y divide-gray-50" x-data="{ semua: false }">
+              <template x-for="d in (semua ? ss.daftar : ss.daftar.slice(0, 5))" :key="d.id">
+                <a :href="'#/doctor/emr/' + d.patient_id" class="p-4 flex items-center justify-between gap-3 hover:bg-gray-50 transition">
+                  <span class="min-w-0"><span class="block font-medium text-gray-800 text-sm truncate" x-text="d.pasien"></span><span class="block text-xs text-gray-500 truncate" x-text="tgl(d.visit_date) + (d.diagnosis ? ' · ' + d.diagnosis : '')"></span>
+                    <span class="flex flex-wrap gap-1 mt-1">
+                      <span x-show="d.gagal" class="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-red-50 text-red-700">Pengiriman gagal</span>
+                      <span x-show="!d.kurang.length && !d.gagal" class="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-green-50 text-green-700">Siap diperiksa</span>
+                      <template x-for="t in d.kurang" :key="t"><span class="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-amber-50 text-amber-800" x-text="'Belum ada: ' + t"></span></template>
+                    </span></span>
+                  <span class="ms text-[20px] text-slate-300 shrink-0">chevron_right</span>
+                </a>
+              </template>
+              <button type="button" x-show="ss.daftar.length > 5" @click="semua = !semua" class="w-full p-3 text-xs font-semibold text-teal-700" x-text="semua ? 'Tampilkan 5 saja' : 'Tampilkan semua (' + ss.daftar.length + ')'"></button>
+            </div>
+            <p x-show="ss.terlambat" class="px-4 py-3 border-t border-gray-100 text-xs text-gray-500" x-text="ss.terlambat + ' kunjungan lain tidak bisa dikirim karena rekam medisnya ditulis di hari yang berbeda. Isi rekam medis di hari yang sama supaya bisa terkirim.'"></p>
+          </div>
+        </section>`;
+}
+
 export function doctorDashboard() {
   const doc = getDoctor();
   const user = JSON.parse(sessionStorage.getItem('medconnect_user'));
@@ -642,8 +706,9 @@ export function doctorDashboard() {
           <div class="bg-white rounded-xl p-4 border border-slate-100 shadow-sm hover:shadow-md transition"><div class="flex items-center gap-3"><div class="w-10 h-10 rounded-lg flex items-center justify-center" style="background:#1f9d63"><span class="ms text-[22px] text-white">task_alt</span></div><div><p class="text-2xl font-bold text-ink">${completed}</p><p class="text-xs text-faint">Selesai Hari Ini</p></div></div></div>
           <div class="bg-white rounded-xl p-4 border border-slate-100 shadow-sm hover:shadow-md transition"><div class="flex items-center gap-3"><div class="w-10 h-10 rounded-lg flex items-center justify-center" style="background:#7b52c4"><span class="ms text-[22px] text-white">prescriptions</span></div><div><p class="text-2xl font-bold text-ink">${prescriptions.length}</p><p class="text-xs text-faint">Resep Terkirim</p></div></div></div>
         </div>
+        ${tanggungJawabBlok(doc)}
         <div class="grid lg:grid-cols-2 gap-6">
-          <div class="bg-white border border-slate-100 rounded-3xl">
+          <div class="bg-white border border-slate-100 rounded-3xl min-w-0">
             <div class="p-4 border-b border-gray-100 flex justify-between items-center"><h3 class="font-semibold text-gray-800">Kunjungan Pasien Hari Ini</h3><a href="#/doctor/kunjungan" class="text-xs text-teal-600 hover:text-teal-700">Lihat Semua</a></div>
             <div class="divide-y divide-gray-50">
               ${kunjungan.length === 0 ? '<p class="p-4 text-gray-400 text-sm text-center">Belum ada kunjungan hari ini</p>' : kunjungan.map(k => {
@@ -665,7 +730,7 @@ export function doctorDashboard() {
               }).join('')}
             </div>
           </div>
-          <div class="bg-white border border-slate-100 rounded-3xl">
+          <div class="bg-white border border-slate-100 rounded-3xl min-w-0">
             <div class="p-4 border-b border-gray-100 flex justify-between items-center"><h3 class="font-semibold text-gray-800">Kontrol Ulang Mendatang</h3><a href="#/doctor/calendar" class="text-xs text-teal-600 hover:text-teal-700">Kalender</a></div>
             <div class="divide-y divide-gray-50">
               ${upcoming.length === 0 ? '<p class="p-4 text-gray-400 text-sm text-center">Tidak ada jadwal mendatang</p>' : upcoming.map(apt => {
@@ -794,7 +859,7 @@ export function doctorPatients() {
                     <td class="px-4 py-3 text-sm text-gray-600 hidden sm:table-cell">${escHtml(p.nik)}</td>
                     <td class="px-4 py-3 text-sm text-gray-600 hidden md:table-cell">${escHtml(p.gender)}</td>
                     <td class="px-4 py-3 text-sm text-gray-600 hidden lg:table-cell">${escHtml(p.phone)}</td>
-                    <td class="px-4 py-3"><div class="flex gap-1 items-center flex-wrap"><a href="#/doctor/emr/${p.id}" class="px-2 py-1 rounded text-xs font-medium text-teal-700 bg-teal-50 hover:bg-teal-100 transition">Rekam Medis</a><a href="#/doctor/emr/${p.id}/new" class="px-2 py-1 rounded text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 transition">+ Kunjungan</a><a href="#/doctor/resep-cepat/${p.id}" class="px-2 py-1 rounded text-xs font-medium text-purple-700 bg-purple-50 hover:bg-purple-100 transition">Resep Cepat</a><a href="#/doctor/chat/start/${p.id}" class="px-2 py-1 rounded text-xs font-medium text-green-700 bg-green-50 hover:bg-green-100 transition">Chat</a><button @click="startEdit('${p.id}')" class="px-2 py-1 rounded text-xs font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 transition">Edit</button>${waButton(p.phone, waSapaMsg(p.full_name), 'WA', { patientId: p.id })}</div></td>
+                    <td class="px-4 py-3"><div class="flex gap-1 items-center flex-wrap"><a href="#/doctor/emr/${p.id}" class="px-2 py-1 rounded text-xs font-medium text-teal-700 bg-teal-50 hover:bg-teal-100 transition">Rekam Medis</a><a href="#/doctor/emr/${p.id}/new" class="px-2 py-1 rounded text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 transition">+ Kunjungan</a><a href="#/doctor/resep-cepat/${p.id}" class="px-2 py-1 rounded text-xs font-medium text-purple-700 bg-purple-50 hover:bg-purple-100 transition">Resep Cepat</a><button @click="startEdit('${p.id}')" class="px-2 py-1 rounded text-xs font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 transition">Edit</button>${waButton(p.phone, waSapaMsg(p.full_name), 'WA', { patientId: p.id })}</div></td>
                   </tr>
                 </template>`).join('')}
               </tbody>
@@ -1947,6 +2012,7 @@ export function doctorEMRNew(params) {
   // Resep yang sedang dilunasi sudah berisi obat kunjungan ini; isian kedua
   // hanya mengundang resep ganda.
   const resepSudahAda = !!hutangIni && hutangIni.kind === 'rx';
+  const asalTanggal = hutangIni ? ({ rx: 'resep', skd: 'surat', datang: 'kedatangan' })[hutangIni.kind] : '';
   rxSetup(doc, patient, locations[0]);
   // Dua tombol simpan (atas & bawah): formulirnya panjang dan resepnya di ujung.
   const tombolSimpan = `<button type="button" data-simpan @click="rxIsi.length ? kirimOpen = true : saveRecord()" :disabled="saving || saved || suaraSibuk || kurang.length > 0" class="px-4 py-2 rounded-lg text-sm font-medium text-white disabled:opacity-50" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)"><span x-show="!saving && !saved" x-text="!rxIsi.length ? 'Simpan Rekam Medis' : 'Simpan dan Kirim E-Resep'"></span><span x-show="saving" x-cloak>Menyimpan...</span><span x-show="saved" x-cloak>Tersimpan!</span></button>`;
@@ -2107,7 +2173,7 @@ export function doctorEMRNew(params) {
         ${hutangIni ? `
         <div data-hutang-rm class="mb-4 px-4 py-3 rounded-2xl bg-amber-50 border-2 border-amber-200">
           <p class="text-sm font-bold text-amber-900">${resepSudahAda ? 'Rekam medis untuk resep yang sudah dikirim' : 'Melunasi kewajiban rekam medis'}</p>
-          <p data-tanggal-rm class="text-[13px] text-amber-900 mt-1">Tanggal ${hutangIni.kind === 'rx' ? 'resep' : 'surat'}: <b>${tanggalHari(hutangIni.date)}</b></p>
+          <p data-tanggal-rm class="text-[13px] text-amber-900 mt-1">Tanggal ${asalTanggal}: <b>${tanggalHari(hutangIni.date)}</b></p>
           <p class="text-[12.5px] text-amber-900 break-words">Konsultasi sebelumnya: ${escHtml(teksKunjunganSebelum(patient.id, hutangIni.date))}</p>
           ${daftarHutang.map(h => `<p class="text-[12.5px] text-amber-900 leading-relaxed mt-0.5 break-words"><b>${escHtml(h.label)}</b>: ${escHtml(h.detail)}</p>`).join('')}
           <p class="text-[12px] text-amber-800 leading-relaxed mt-0.5">${resepSudahAda ? 'Resepnya tersambung ke rekam medis ini saat disimpan dan tidak dikirim ulang.' : 'Tautannya dipasang otomatis begitu tersimpan.'}</p>
@@ -2117,7 +2183,7 @@ export function doctorEMRNew(params) {
         <div data-hutang-lama class="mb-4 px-4 py-3 rounded-2xl bg-amber-50 border border-amber-200">
           <p class="text-sm font-bold text-amber-900">Pasien ini masih punya kewajiban rekam medis</p>
           <p class="text-[12px] text-amber-800 mt-0.5">Untuk melunasinya, pilih tanggalnya. Tanggal kunjungan akan terisi sendiri.</p>
-          <div class="flex flex-wrap gap-2 mt-2">${hutangLama.map(h => `<a href="#/doctor/emr/${patient.id}/new/${h.kind}/${h.id}" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-amber-900 bg-white border border-amber-300">${h.kind === 'rx' ? 'Resep' : 'Surat'} ${tanggalHari(h.date)}</a>`).join('')}</div>
+          <div class="flex flex-wrap gap-2 mt-2">${hutangLama.map(h => `<a href="#/doctor/emr/${patient.id}/new/${h.kind}/${h.id}" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-amber-900 bg-white border border-amber-300">${RM_JENIS[h.kind]} ${tanggalHari(h.date)}</a>`).join('')}</div>
         </div>` : ''}
         <div class="grid lg:grid-cols-[1fr_320px] gap-4 items-start">
         <div class="min-w-0">
@@ -2142,7 +2208,7 @@ export function doctorEMRNew(params) {
               </div>
               <p class="text-xs text-gray-400 mt-1" x-show="visitType==='both'">Akan membuat 2 rekam medis terpisah (konsultasi + vaksinasi) di waktu yang sama.</p>
             </div>
-            <div><label class="block text-xs text-gray-500 mb-1">Tanggal Kunjungan *</label><input type="date" x-model="visitDate" @change="vaxPola && isiOtomatisVax()" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50">${hutangIni ? `<p x-show="visitDate === '${tanggalAwal}'" class="text-[11px] text-amber-700 mt-1">Terisi otomatis dari tanggal ${hutangIni.kind === 'rx' ? 'resep' : 'surat'}.</p>` : ''}</div>
+            <div><label class="block text-xs text-gray-500 mb-1">Tanggal Kunjungan *</label><input type="date" x-model="visitDate" @change="vaxPola && isiOtomatisVax()" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50">${hutangIni ? `<p x-show="visitDate === '${tanggalAwal}'" class="text-[11px] text-amber-700 mt-1">Terisi otomatis dari tanggal ${asalTanggal}.</p>` : ''}</div>
             <div><label class="block text-xs text-gray-500 mb-1">Lokasi / Tempat *</label><select x-model="form.location" @change="onLokasiBerubah()" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50">${locations.map(l=>`<option>${l}</option>`).join('')}<option>Lainnya</option></select></div>
             ${pilihAtasNama("form.location === 'Home Care'", 'sm:col-span-3')}
             <div x-show="form.location === 'Home Care'" x-cloak class="sm:col-span-3">
@@ -2323,6 +2389,14 @@ ${hasilSimpanKunjungan(patient.id, 'saved', true)}
 export function doctorRecords() {
   const doc = getDoctor();
   const allRecords = store.getRecordsByDoctor(doc?.id);
+  // Dikelompokkan per hari kunjungan, bernomor menurut urutan datangnya.
+  const perHari = [];
+  allRecords.forEach(r => {
+    if (!perHari.length || perHari[perHari.length - 1].hari !== r.visit_date) perHari.push({ hari: r.visit_date, isi: [] });
+    perHari[perHari.length - 1].isi.push(r);
+  });
+  const jamDaftar = new Map((store.data.patient_checkins || []).filter(c => c.medical_record_id).map(c => [c.medical_record_id, c.created_at]));
+  const teksCari = r => ((store.getPatient(r.patient_id)?.full_name || 'N/A') + ' ' + (r.diagnosis || '') + ' ' + (r.diagnosis_secondary || '')).toLowerCase();
   // Pemilih pasien di tombol "+ Kunjungan Baru" memuat SELURUH pasien klinik.
   // Inilah tempat seorang dokter memilih siapa yang akan ia periksa; daftar
   // yang disaring per dokter membuat pasien dokter lain tidak bisa dipilih
@@ -2343,7 +2417,7 @@ export function doctorRecords() {
       ${doctorHeader(doc)}
       <main class="p-4 lg:p-6 max-w-7xl mx-auto">
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
-          <h2 class="text-xl font-bold text-gray-800">Rekam Medis Terbaru</h2>
+          <div><h2 class="text-xl font-bold text-gray-800">Rekam Medis</h2><p class="text-[12.5px] text-muted">Hari terbaru di atas, di tiap hari urut dari yang datang lebih dulu.</p></div>
           <div class="flex gap-2">
             <div class="relative flex-1"><svg class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg><input type="text" x-model="search" class="w-full pl-9 pr-4 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="Cari pasien atau diagnosis..."></div>
             <button @click="pickOpen=true; pickSearch=''" class="px-4 py-2 rounded-lg text-sm font-medium text-white whitespace-nowrap" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">+ Kunjungan Baru</button>
@@ -2372,18 +2446,22 @@ export function doctorRecords() {
         <div class="bg-white border border-slate-100 rounded-3xl overflow-hidden">
           <div class="divide-y divide-gray-50">
             ${allRecords.length === 0 ? '<p class="p-8 text-center text-gray-400">Belum ada rekam medis</p>' :
-            allRecords.map(r => {
+            perHari.map(h => `<div data-hari="${escHtml(h.hari || '')}">
+              <p x-show="!search || ${'[' + h.isi.map(r => "'" + qAttr(teksCari(r)) + "'").join(',') + ']'}.some(t => t.includes(search.toLowerCase()))" class="px-4 py-2 bg-slate-50 text-[12px] font-bold text-slate-600">${tanggalHari(h.hari)} &middot; ${h.isi.length} pasien</p>
+              <div class="divide-y divide-gray-50">${h.isi.map((r, i) => {
               const patient = store.getPatient(r.patient_id);
               const pName = patient?.full_name || 'N/A';
-              const searchStr = (pName + ' ' + (r.diagnosis||'') + ' ' + (r.diagnosis_secondary||'')).toLowerCase();
+              const searchStr = teksCari(r);
+              const datang = jamDaftar.get(r.id) ? 'Datang ' + new Date(jamDaftar.get(r.id)).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '';
               return `<template x-if="!search || '${qAttr(searchStr)}'.includes(search.toLowerCase())">
                 <div class="p-4 hover:bg-gray-50 transition">
                   <div class="flex items-center justify-between">
                     <div class="flex items-center gap-3">
-                      <div class="w-10 h-10 rounded-lg ${r.visit_type === 'vaccination' ? 'bg-purple-50' : 'bg-teal-50'} flex items-center justify-center"><span class="text-lg">${r.visit_type === 'vaccination' ? '💉' : '🏥'}</span></div>
+                      <span class="w-5 text-right text-[12px] font-bold text-slate-400 shrink-0">${i + 1}</span>
+                      <div class="w-10 h-10 rounded-lg shrink-0 ${r.visit_type === 'vaccination' ? 'bg-purple-50' : 'bg-teal-50'} flex items-center justify-center"><span class="text-lg">${r.visit_type === 'vaccination' ? '💉' : '🏥'}</span></div>
                       <div>
                         <p class="font-medium text-gray-800 text-sm">${escHtml(pName)}</p>
-                        <p class="text-xs text-gray-500">${formatDate(r.visit_date)} — ${escHtml(r.diagnosis || 'N/A')}${r.diagnosis_secondary ? '; ' + escHtml(r.diagnosis_secondary) : ''}${r.location ? ' — '+escHtml(r.location) : ''}</p>
+                        <p class="text-xs text-gray-500">${datang ? datang + ' — ' : ''}${escHtml(r.diagnosis || 'N/A')}${r.diagnosis_secondary ? '; ' + escHtml(r.diagnosis_secondary) : ''}${r.location ? ' — '+escHtml(r.location) : ''}</p>
                       </div>
                     </div>
                     <div class="flex items-center gap-2">
@@ -2393,7 +2471,7 @@ export function doctorRecords() {
                   </div>
                 </div>
               </template>`;
-            }).join('')}
+            }).join('')}</div></div>`).join('')}
           </div>
         </div>
       </main>
@@ -3819,7 +3897,7 @@ export function doctorRmDebt() {
           <h2 class="text-xl font-bold text-gray-800">Kewajiban Rekam Medis</h2>
           <span x-show="hutang.length > 0" x-cloak class="px-2 py-0.5 rounded-full bg-[#ff5436] text-white text-xs font-bold" x-text="hutang.length"></span>
         </div>
-        <p class="text-sm text-gray-500 mb-6">Resep dan surat keterangan yang sudah <b>sah atas nama Anda</b> tetapi belum punya rekam medis. Setiap tindakan medis perlu dasar tertulis &mdash; tanpa itu, resep atau suratnya tidak bisa dipertanggungjawabkan bila dipersoalkan.</p>
+        <p class="text-sm text-gray-500 mb-6">Pasien yang <b>Anda layani</b> tetapi belum punya rekam medis: yang didaftarkan datang ke Anda, serta resep dan surat keterangan yang sah atas nama Anda. Setiap pelayanan perlu dasar tertulis supaya bisa dipertanggungjawabkan.</p>
         ${rmUsulanKotak()}
         <div data-sehat x-show="sehatJumlah > 0" x-cloak class="mb-5 bg-teal-50 border border-teal-200 rounded-3xl p-4 flex items-center justify-between gap-3 flex-wrap">
           <div class="flex-1 min-w-[200px]">
@@ -3831,7 +3909,7 @@ export function doctorRmDebt() {
         <template x-if="hutang.length === 0">
           <div class="bg-white rounded-3xl border border-slate-100 p-8 text-center">
             <p class="text-sm font-semibold text-green-700">Tidak ada kewajiban yang tertunggak.</p>
-            <p class="text-xs text-gray-400 mt-1">Semua resep &amp; surat keterangan Anda sudah punya rekam medisnya.</p>
+            <p class="text-xs text-gray-400 mt-1">Semua kunjungan, resep, dan surat keterangan Anda sudah punya rekam medisnya.</p>
           </div>
         </template>
 
@@ -3842,12 +3920,12 @@ export function doctorRmDebt() {
               <div class="flex items-start justify-between gap-3 flex-wrap">
                 <div class="min-w-[220px]">
                   <div class="flex items-center gap-2 flex-wrap">
-                    <span class="px-2 py-0.5 rounded-full text-xs font-medium" :class="h.kind === 'rx' ? 'bg-purple-100 text-purple-700' : 'bg-teal-100 text-teal-700'" x-text="h.kind === 'rx' ? 'Resep' : 'Surat'"></span>
+                    <span class="px-2 py-0.5 rounded-full text-xs font-medium" :class="{ rx: 'bg-purple-100 text-purple-700', skd: 'bg-teal-100 text-teal-700', datang: 'bg-blue-50 text-blue-700' }[h.kind]" x-text="window.__rmJenis[h.kind]"></span>
                     <span class="px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-700">Belum ada RM</span>
                     <span x-show="h.from_pharmacy" x-cloak class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600">dari apotek</span>
                   </div>
                   <p class="font-semibold text-gray-800 mt-2" x-text="h.patient_name"></p>
-                  <p class="text-[13px] text-gray-800 mt-0.5"><span x-text="h.kind === 'rx' ? 'Tanggal resep: ' : 'Tanggal surat: '"></span><b x-text="h.tanggal"></b></p>
+                  <p class="text-[13px] text-gray-800 mt-0.5"><span x-text="{ rx: 'Tanggal resep: ', skd: 'Tanggal surat: ', datang: 'Tanggal datang: ' }[h.kind]"></span><b x-text="h.tanggal"></b></p>
                   <p class="text-xs text-gray-500 break-words" x-text="'Konsultasi sebelumnya: ' + h.sebelumnya"></p>
                   <p class="text-xs text-gray-500 mt-1" x-text="h.label"></p>
                   <p class="text-xs text-gray-500 mt-0.5" x-text="h.detail"></p>
@@ -4056,65 +4134,6 @@ export function doctorCalendar(params) {
   </div>`;
 }
 
-export function doctorHomeCareNew() {
-  const doc = getDoctor();
-  return homeCareNewPage({
-    role: 'doctor',
-    sidebar: doctorSidebar('homecare'),
-    header: doctorHeader(doc),
-    doctorId: doc?.id,
-    patients: store.getPatients(),
-    historyPath: '/doctor/homecare/history',
-  });
-}
-
-export function doctorHomeCareHistory() {
-  const doc = getDoctor();
-  const claims = store.getHomeCareClaims({ doctorId: doc?.id });
-  const claimItemsMap = {};
-  claims.forEach(c => { claimItemsMap[c.id] = store.getHomeCareClaimItems(c.id); });
-  return homeCareHistoryPage({
-    role: 'doctor',
-    sidebar: doctorSidebar('homecare'),
-    header: doctorHeader(doc),
-    claims, claimItemsMap, doctorId: doc?.id,
-    newPath: '/doctor/homecare/new',
-    editPath: '/doctor/homecare/edit',
-  });
-}
-
-export function doctorHomeCareEdit(params) {
-  const doc = getDoctor();
-  const claim = store.getHomeCareClaim(params.claimId);
-  if (!claim) return '<div class="p-8 text-center text-gray-500">Klaim tidak ditemukan</div>';
-  return homeCareNewPage({
-    role: 'doctor',
-    sidebar: doctorSidebar('homecare'),
-    header: doctorHeader(doc),
-    doctorId: doc?.id,
-    patients: store.getPatients(),
-    historyPath: '/doctor/homecare/history',
-    claimId: claim.id,
-    existingClaim: claim,
-    existingItems: store.getHomeCareClaimItems(claim.id),
-  });
-}
-
-export function doctorCrm() {
-  const doc = getDoctor();
-  crmSetup();
-  return `
-  <div x-data="{ sideOpen: window.innerWidth > 1024, ${crmXData()} }" x-init="load()" class="min-h-screen bg-wash">
-    ${doctorSidebar('crm')}
-    <div class="transition-all duration-300" :class="sideOpen ? 'lg:ml-64' : 'ml-0'">
-      ${doctorHeader(doc)}
-      <main class="p-4 lg:p-6 max-w-7xl mx-auto">
-        ${crmBody()}
-      </main>
-    </div>
-  </div>`;
-}
-
 // ===========================================================================
 // KUNJUNGAN HARI INI (sisi dokter)
 //
@@ -4306,20 +4325,20 @@ function openTaskCount(user) {
   catch (e) { return 0; }
 }
 
-// Memperbarui angka "Menunggu ACC" di menu yang sudah tergambar.
+// Memperbarui angka "Menunggu ACC" dan "Kewajiban RM" di menu yang sudah tergambar.
 window.__segarkanAngkaAcc = () => {
   const doc = getDoctor();
-  const n = doc ? store.pendingAccCounts(doc.id).total : 0;
-  document.querySelectorAll('[data-acc-count]').forEach(el => {
+  const pasang = (tanda, n) => document.querySelectorAll('[' + tanda + ']').forEach(el => {
     el.textContent = String(n);
     el.style.display = n > 0 ? '' : 'none';
   });
+  pasang('data-acc-count', doc ? store.pendingAccCounts(doc.id).total : 0);
+  pasang('data-rm-count', doc ? store.rmDebtCount(doc.id) : 0);
 };
 
 function doctorSidebar(active) {
   const doc = getDoctor();
   const user = JSON.parse(sessionStorage.getItem('medconnect_user') || 'null');
-  const unreadChat = doc ? store.getConsultationsForDoctor(doc.id).reduce((s, c) => s + (c.unread_count || 0), 0) : 0;
   // Angka pada "Menunggu ACC": resep + surat + vaksinasi yang menunggu
   // keputusan dokter ini. Tanpa angka, satu-satunya cara mengetahuinya adalah
   // membuka halamannya — dan yang tidak dibuka menahan apotek serta pasien.
@@ -4338,11 +4357,8 @@ function doctorSidebar(active) {
     { id: 'resep-cepat', label: 'Resep Cepat', icon: 'bolt', href: '#/doctor/resep-cepat' },
     { id: 'prescriptions', label: 'E-Resep', icon: 'prescriptions', href: '#/doctor/prescriptions' },
     { id: 'skd-approval', label: 'Menunggu ACC', icon: 'assignment_turned_in', href: '#/doctor/skd-approval', badge: accMenunggu, hidup: 'data-acc-count' },
-    { id: 'rm-debt', label: 'Kewajiban RM', icon: 'assignment_late', href: '#/doctor/rm-debt', badge: rmHutang },
+    { id: 'rm-debt', label: 'Kewajiban RM', icon: 'assignment_late', href: '#/doctor/rm-debt', badge: rmHutang, hidup: 'data-rm-count' },
     ...(CONFIG.VAKSIN_ANAK_AKTIF ? [{ id: 'vaksin', label: 'Vaksin Anak', icon: 'vaccines', href: '#/doctor/vaksin' }] : []),
-    { id: 'crm', label: 'CRM Prospek', icon: 'contacts', href: '#/doctor/crm' },
-    { id: 'chat', label: 'Pesan', icon: 'forum', href: '#/doctor/chat', badge: unreadChat },
-    { id: 'homecare', label: 'BMHP & Jasa', icon: 'home_health', href: '#/doctor/homecare/history' },
     { id: 'calendar', label: 'Kalender', icon: 'calendar_month', href: '#/doctor/calendar' },
     { id: 'jadwal', label: 'Jadwal 1 Bulan', icon: 'event_upcoming', href: '#/doctor/jadwal' },
     // Pemegang panel (Super Admin & pemilik klinik) mendapat panel penuh di
@@ -4359,31 +4375,11 @@ function doctorSidebar(active) {
       <div class="flex items-center gap-2"><img src="assets/logos/medconnect-logo.svg" alt="MedConnect" class="h-7 w-auto"><div><span class="font-extrabold text-[13.5px] block leading-none">MedConnect</span><span class="block text-[10.5px] text-faint font-semibold mt-0.5">Ruang Dokter</span></div></div>
       <button @click="sideOpen=false" class="lg:hidden text-faint hover:text-ink"><span class="ms text-[20px]">close</span></button>
     </div>
-    <nav class="p-3 space-y-1 flex-1 min-h-0 overflow-y-auto overscroll-contain side-scroll">${items.map(i => `<a href="${i.href}" @click="sideOpen=window.innerWidth>1024" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13.5px] transition ${active === i.id ? 'bg-tint text-brand font-bold' : 'text-muted font-semibold hover:bg-slate-50'}"><span class="ms ${active === i.id ? 'ms-fill' : ''} text-[20px] ${active === i.id ? 'text-brand' : 'text-faint'}">${i.icon}</span><span class="flex-1">${i.label}</span>${i.badge || i.hidup ? `<span ${i.hidup || ''} ${i.badge ? '' : 'style="display:none"'} class="w-5 h-5 rounded-full bg-[#ff5436] text-white text-[10.5px] font-bold flex items-center justify-center">${i.badge}</span>` : ''}</a>`).join('')}</nav>
+    <nav class="p-3 space-y-1 flex-1 min-h-0 overflow-y-auto overscroll-contain side-scroll">${items.map(i => `<a href="${i.href}" @click="sideOpen=window.innerWidth>1024" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13.5px] transition ${active === i.id ? 'bg-tint text-brand font-bold' : 'text-muted font-semibold hover:bg-slate-50'}"><span class="ms ${active === i.id ? 'ms-fill' : ''} text-[20px] ${active === i.id ? 'text-brand' : 'text-faint'}">${i.icon}</span><span class="flex-1">${i.label}</span>${i.badge || i.hidup ? `<span ${i.hidup || ''} ${i.badge ? '' : 'style="display:none"'} class="min-w-[20px] h-5 px-1 rounded-full bg-[#ff5436] text-white text-[10.5px] font-bold flex items-center justify-center">${i.badge}</span>` : ''}</a>`).join('')}</nav>
     ${user?.role === 'owner' ? `<div class="p-3 border-t border-slate-100" style="flex-shrink:0"><a href="#/admin/dashboard" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13.5px] font-semibold text-brand hover:bg-slate-50 transition w-full"><span class="ms text-[20px]">shield_person</span>Lihat sebagai SuperAdmin</a></div>` : ''}
     <div class="px-3 pt-3" style="flex-shrink:0"><button onclick="window.__laporBug&&window.__laporBug()" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13.5px] font-semibold text-muted hover:bg-slate-50 hover:text-ink transition w-full"><span class="ms text-[20px] text-faint">bug_report</span>Lapor Bug</button></div>
     <div class="p-3 border-t border-slate-100" style="flex-shrink:0"><button onclick="sessionStorage.clear();window.location.hash='/login';window.dispatchEvent(new CustomEvent('auth-changed'))" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13.5px] font-semibold text-muted hover:bg-slate-50 hover:text-ink transition w-full"><span class="ms text-[20px] text-faint">logout</span>Keluar</button></div>
   </aside>`;
-}
-
-export function doctorChatList() {
-  const doc = getDoctor();
-  const conversations = store.getConsultationsForDoctor(doc?.id);
-  return chatListPage({ sidebar: doctorSidebar('chat'), header: doctorHeader(doc), conversations, viewerRole: 'doctor', viewerId: doc?.id, threadPathPrefix: '#/doctor/chat/' });
-}
-
-export function doctorChatThread(params) {
-  const doc = getDoctor();
-  const consultation = store.getConsultation(params.conversationId);
-  if (!consultation) return '<div class="min-h-screen flex items-center justify-center text-gray-400">Percakapan tidak ditemukan</div>';
-  const patient = store.getPatient(consultation.patient_id);
-  return chatThreadPage({ sidebar: doctorSidebar('chat'), header: doctorHeader(doc), consultationId: consultation.id, otherName: patient?.full_name || 'Pasien', messages: store.getMessages(consultation.id), viewerRole: 'doctor', listPath: '#/doctor/chat' });
-}
-
-export function doctorChatStart(params) {
-  const doc = getDoctor();
-  window.__chatStartArgs = { doctorId: doc?.id, patientId: params.patientId };
-  return `<div x-data="{}" x-init="(async () => { const c = await window.__store.getOrCreateConsultation(window.__chatStartArgs.patientId, window.__chatStartArgs.doctorId); window.location.hash = '/doctor/chat/' + c.id; })()" class="min-h-screen flex items-center justify-center bg-wash"><p class="text-sm text-faint">Membuka percakapan...</p></div>`;
 }
 
 function doctorHeader(doc) {

@@ -3,6 +3,10 @@
 // siapa boleh apa adalah server (supabase-rm-hapus.sql); di sini hanya tampilannya.
 import { store } from './store.js';
 
+// Tiga jenis kewajiban: resep, surat, dan pasien yang datang tanpa rekam medis.
+export const RM_JENIS = { rx: 'Resep', skd: 'Surat', datang: 'Kunjungan' };
+if (typeof window !== 'undefined') window.__rmJenis = RM_JENIS;
+
 const pemilik = () => store._peranSesi() === 'owner';
 
 // ambil: fungsi yang menghasilkan daftar kewajiban halaman itu.
@@ -14,9 +18,11 @@ export function rmHapusXData(ambil) {
     hutang: window.__rmHutang || [], usulan: window.__rmUsulan || [], pemilik: ${pemilik()},
     dlg: null, alasan: '', hapusSibuk: false, hapusGalat: '',
     segarkan() { this.hutang = window.__rmAmbil(); this.usulan = window.__store.rmUsulanHapus(); },
-    jenis: '',
-    get tampil() { return this.jenis ? this.hutang.filter(h => h.kind === this.jenis) : this.hutang; },
-    async muatHapus() { await Promise.all([window.__store.loadRmHapus(), window.__store.loadSurat()]); this.segarkan(); },
+    jenis: '', dokterDipilih: '',
+    get milikDokter() { return this.dokterDipilih ? this.hutang.filter(h => h.dokter === this.dokterDipilih) : this.hutang; },
+    get tampil() { return this.jenis ? this.milikDokter.filter(h => h.kind === this.jenis) : this.milikDokter; },
+    get perDokter() { const n = {}; this.hutang.forEach(h => { if (h.dokter) n[h.dokter] = (n[h.dokter] || 0) + 1; }); return Object.keys(n).sort((a, b) => n[b] - n[a]).map(nama => ({ nama, jumlah: n[nama] })); },
+    async muatHapus() { await Promise.all([window.__store.loadRmHapus(), window.__store.loadSurat(), window.__store.loadKedatangan()]); this.segarkan(); },
     bukaHapus(h) { this.dlg = h; this.alasan = ''; this.hapusGalat = ''; },
     get dariUsulan() { return !!(this.dlg && this.dlg.hapus && this.dlg.hapus.status === 'usul'); },
     get sudahDilayani() { return !!this.dlg && this.dlg.kind === 'rx' && ['preparing', 'ready', 'delivering', 'completed'].includes(this.dlg.status_resep); },
@@ -41,8 +47,17 @@ export function rmHapusXData(ambil) {
 
 // Saringan Semua / Resep / Surat: suratnya bisa puluhan dan menenggelamkan resep.
 export function rmJenisPilihan() {
-  const tombol = (nilai, nama) => `<button type="button" data-jenis="${nilai}" @click="jenis = '${nilai}'" :class="jenis === '${nilai}' ? 'bg-teal-600 text-white border-teal-600' : 'bg-white text-gray-600 border-gray-200'" class="px-3 py-1.5 rounded-full text-xs font-semibold border transition"><span>${nama}</span> <span x-text="${nilai ? `hutang.filter(h => h.kind === '${nilai}').length` : 'hutang.length'}"></span></button>`;
-  return `<div x-show="hutang.length" class="flex gap-2 flex-wrap mb-3">${tombol('', 'Semua')}${tombol('rx', 'Resep')}${tombol('skd', 'Surat')}</div>`;
+  const tombol = (nilai, nama) => `<button type="button" data-jenis="${nilai}" @click="jenis = '${nilai}'" :class="jenis === '${nilai}' ? 'bg-teal-600 text-white border-teal-600' : 'bg-white text-gray-600 border-gray-200'" class="px-3 py-1.5 rounded-full text-xs font-semibold border transition"><span>${nama}</span> <span x-text="${nilai ? `milikDokter.filter(h => h.kind === '${nilai}').length` : 'milikDokter.length'}"></span></button>`;
+  return `<div x-show="hutang.length" class="flex gap-2 flex-wrap mb-3">${tombol('', 'Semua')}${tombol('rx', 'Resep')}${tombol('skd', 'Surat')}${tombol('datang', 'Kunjungan')}</div>`;
+}
+
+// Halaman admin: kewajiban dilihat per dokter yang melayani.
+export function rmDokterPilihan() {
+  const kelas = "px-3 py-1.5 rounded-full text-xs font-semibold border transition";
+  return `<div data-per-dokter x-show="perDokter.length > 1" x-cloak class="flex gap-2 flex-wrap mb-2">
+          <button type="button" @click="dokterDipilih = ''" :class="!dokterDipilih ? 'bg-ink text-white border-ink' : 'bg-white text-gray-600 border-gray-200'" class="${kelas}">Semua dokter</button>
+          <template x-for="d in perDokter" :key="d.nama"><button type="button" @click="dokterDipilih = d.nama" :class="dokterDipilih === d.nama ? 'bg-ink text-white border-ink' : 'bg-white text-gray-600 border-gray-200'" class="${kelas}" x-text="d.nama + ' ' + d.jumlah"></button></template>
+        </div>`;
 }
 
 // Tombol pada satu kewajiban (variabel h di dalam x-for).
@@ -86,6 +101,7 @@ export function rmHapusDialog() {
           <div class="mt-3 px-3 py-2.5 rounded-xl bg-red-50 border border-red-200 text-[12.5px] text-red-800 leading-relaxed">
             <p x-show="dlg.kind === 'rx'"><b>Resepnya ikut terhapus permanen</b><span x-text="pemilik ? ' dan juga hilang dari apotek. Tidak bisa dibatalkan dari aplikasi.' : ' dan hilang dari apotek kalau pemilik klinik menyetujui.'"></span></p>
             <p x-show="dlg.kind === 'skd'">Hanya kewajibannya yang hilang dari daftar. Suratnya tetap ada dan QR-nya tetap bisa diperiksa.</p>
+            <p x-show="dlg.kind === 'datang'">Hanya kewajibannya yang hilang dari daftar, misalnya karena pasiennya tidak jadi diperiksa. Catatan kedatangannya tetap ada.</p>
             <p x-show="sudahDilayani" class="mt-1.5 font-semibold" x-text="'Perhatian: resep ini ' + (dlg.status_resep === 'completed' ? 'sudah selesai dilayani apotek' : 'sedang dilayani apotek') + '. Stok obat tidak ikut berubah.'"></p>
           </div>
           <label class="block text-xs text-gray-500 mt-3 mb-1" x-text="pemilik ? 'Alasan (boleh kosong)' : 'Alasan *'"></label>

@@ -6,7 +6,7 @@ import { loginPage, registerPage, forgotPasswordPage, resetPasswordPage } from '
 import { tasksPage } from './pages/tasks.js';
 import { notesPage } from './pages/notes.js';
 import { adminVaksin, adminVaxSchedule, adminDashboard, adminUsers, adminUsersData, adminServices, adminArticles, adminBookings, adminCalendar, adminConsultations, adminConsultationDetail, adminHomeCareNew, adminHomeCareHistory, adminHomeCareEdit, adminRecap, adminReminders, adminJadwal, adminRmDebt, adminPatients, adminPatientDetail, adminBugs, adminCrm, adminStock, adminLocations, adminTasks, adminUmroh, adminSatusehat, adminKunjunganHariIni } from './pages/admin.js';
-import { doctorVaksin, doctorJadwal, doctorDashboard, doctorPatients, doctorRecords, doctorEMR, doctorEMRNew, doctorEMREdit, doctorPrescriptions, doctorPrescriptionNew, doctorResepCepat, doctorPrescriptionEdit, doctorCalendar, doctorHomeCareNew, doctorHomeCareHistory, doctorHomeCareEdit, doctorChatList, doctorChatThread, doctorChatStart, doctorSKDApproval, doctorRmDebt, doctorCrm, doctorKunjunganHariIni, doctorVaksinSatusehat } from './pages/doctor.js';
+import { doctorVaksin, doctorJadwal, doctorDashboard, doctorPatients, doctorRecords, doctorEMR, doctorEMRNew, doctorEMREdit, doctorPrescriptions, doctorPrescriptionNew, doctorResepCepat, doctorPrescriptionEdit, doctorCalendar, doctorSKDApproval, doctorRmDebt, doctorKunjunganHariIni, doctorVaksinSatusehat } from './pages/doctor.js';
 import { patientDashboard, patientHistory, patientPrescriptions, patientServices, patientBooking, patientProfile, patientChatList, patientChatThread, patientChatStart } from './pages/patient.js';
 import { pharmacyDashboard, pharmacyPrescriptions, pharmacyCertificates, pharmacyInventory } from './pages/pharmacy.js';
 import { notificationsPage } from './pages/notifications.js';
@@ -363,7 +363,6 @@ router.add('/doctor/skd-approval', () => render(doctorSKDApproval));
 router.add('/doctor/rm-debt', () => render(doctorRmDebt));
 router.add('/doctor/vaksin', () => render(doctorVaksin));
 router.add('/doctor/jadwal', () => render(doctorJadwal));
-router.add('/doctor/crm', () => render(doctorCrm));
 router.add('/doctor/emr/:patientId', (p) => render(doctorEMR, p));
 router.add('/doctor/emr/:patientId/new', (p) => render(doctorEMRNew, p));
 // Membuat rekam medis sambil melunasi kewajiban sebuah resep / surat.
@@ -376,12 +375,6 @@ router.add('/doctor/prescriptions/edit/:rxId', (p) => render(doctorPrescriptionE
 router.add('/doctor/emr/edit/:recordId', (p) => render(doctorEMREdit, p));
 router.add('/doctor/calendar', () => render(doctorCalendar));
 router.add('/doctor/calendar/:year/:month', (p) => render(doctorCalendar, p));
-router.add('/doctor/homecare/new', () => render(doctorHomeCareNew));
-router.add('/doctor/homecare/history', () => render(doctorHomeCareHistory));
-router.add('/doctor/homecare/edit/:claimId', (p) => render(doctorHomeCareEdit, p));
-router.add('/doctor/chat', () => render(doctorChatList));
-router.add('/doctor/chat/start/:patientId', (p) => render(doctorChatStart, p));
-router.add('/doctor/chat/:conversationId', (p) => render(doctorChatThread, p));
 router.add('/admin/notifications', () => render(notificationsPage));
 router.add('/doctor/notifications', () => render(notificationsPage));
 
