@@ -3,6 +3,7 @@ import { sandiAwal } from './sandi.js';
 import { teksUsia } from './usia.js';
 import { CONFIG } from './config.js';
 import { supabase } from './supabase.js';
+import { sedangMelihat, bisaDilihat, lihatSebagai } from './lihat-akun.js';
 import { ICD10, kodeVaksin, kodeSuratSehat } from './icd10.js';
 import { produkVaksin, kunciKfaVaksin, kunciBatch } from './vaksin-satusehat.js';
 import { IDAI_META, IDAI_SEED, AMBANG_TELAT_HARI, KOLOM_USIA, tambahUsia, selisihHari as selisihHariIdai, umurLabel, usiaKeBulan, kolomUntukBulan } from './idai.js';
@@ -489,6 +490,9 @@ class Store {
   }
 
   _load() {
+    // Mode lihat: mulai dari kosong. Simpanan perangkat ini milik akun owner,
+    // dan data contoh tidak boleh tertinggal di tabel yang memang kosong.
+    if (sedangMelihat()) return Object.fromEntries(Object.entries(DEMO_DATA).map(([k, v]) => [k, Array.isArray(v) ? [] : v]));
     const saved = localStorage.getItem('medconnect_db');
     if (saved) {
       try { return JSON.parse(saved); } catch { /* fall through */ }
@@ -1506,6 +1510,14 @@ class Store {
   canManageAccess(user) {
     return !!user && user.role === 'owner'
       && (CONFIG.HAK_AKSES_EMAILS || []).some(e => String(e).toLowerCase() === String(user.email || '').toLowerCase());
+  }
+
+  // Tombol "Lihat Tampilan" (Hak Akses & Manajemen User) -- lihat js/lihat-akun.js.
+  bisaLihatTampilan(user) { return !CONFIG.DEMO_MODE && bisaDilihat(user); }
+  lihatTampilan(userId) {
+    const user = (this.data.users || []).find(u => u.id === userId);
+    if (!bisaDilihat(user)) return Promise.resolve({ error: 'Akun ini tidak aktif atau belum punya login.' });
+    return lihatSebagai(user, this.getProfile(user), (fn, p) => supabase.rpc(fn, p));
   }
 
   // Manager hanya membuka halaman di CONFIG.MANAGER_MENU; peran admin lain bebas.

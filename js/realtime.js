@@ -29,6 +29,7 @@
 // lihat supabase-realtime-catatan.sql.
 
 import { CONFIG } from './config.js';
+import { sedangMelihat } from './lihat-akun.js';
 
 const URL_WS = String(CONFIG.SUPABASE_URL || '').replace(/^http/, 'ws') + '/realtime/v1/websocket';
 
@@ -142,7 +143,8 @@ function jadwalkanSambungUlang() {
 }
 
 function sambung() {
-  if (CONFIG.DEMO_MODE) return;
+  // Mode lihat: sambungan ini juga MENGIRIM ketikan, dan memakai token owner.
+  if (CONFIG.DEMO_MODE || sedangMelihat()) return;
   if (!kanal.size) return;
   if (sock && (sock.readyState === 0 || sock.readyState === 1)) return;
   // Diambil dari window, bukan dipakai telanjang, supaya jelas dari mana ia

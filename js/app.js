@@ -1,6 +1,7 @@
 import { router } from './router.js';
 import { store } from './store.js';
 import { CONFIG } from './config.js';
+import { sedangMelihat } from './lihat-akun.js';
 import { loginPage, registerPage, forgotPasswordPage, resetPasswordPage } from './pages/auth.js';
 import { tasksPage } from './pages/tasks.js';
 import { notesPage } from './pages/notes.js';
@@ -768,6 +769,8 @@ async function startApp() {
     hasLoadedFromSupabase = true;
     store.muatAwal = store.loadFromSupabase().catch(() => {});
   }
+  // Mode lihat tidak punya simpanan perangkat untuk digambar lebih dulu.
+  if (sedangMelihat()) await store.muatAwal;
   if (window.Alpine) {
     router.init();
   } else {

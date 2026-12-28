@@ -32,7 +32,7 @@ export function hakAksesData() {
   const muat = () => store.getUsers().filter(u => u.role !== 'patient').map(u => ({
     id: u.id, email: u.no_email ? '' : u.email, role: u.role, aktif: u.is_active !== false,
     nama: (u.profile && (u.profile.full_name || u.profile.name)) || u.full_name || u.email,
-    peran: peranTersedia(u), saya: !!me && me.id === u.id,
+    peran: peranTersedia(u), bisaLihat: store.bisaLihatTampilan(u), saya: !!me && me.id === u.id,
   })).sort((a, b) => PERAN.findIndex(p => p[0] === a.role) - PERAN.findIndex(p => p[0] === b.role) || a.nama.localeCompare(b.nama));
   return {
     sideOpen: window.innerWidth > 1024,
@@ -52,6 +52,11 @@ export function hakAksesData() {
       // Kalau ditolak, pilihannya dikembalikan ke peran yang sebenarnya.
       if (this.gagal) el.value = u.role;
     },
+    async lihat(u) {
+      this.sibuk = u.id; this.pesan = '';
+      const r = await store.lihatTampilan(u.id);
+      if (r.error) { this.sibuk = ''; this.gagal = true; this.pesan = 'Tampilan ' + u.nama + ' belum bisa dibuka: ' + r.error; }
+    },
     async ubahAktif(u) {
       if (!confirm((u.aktif ? 'Nonaktifkan' : 'Aktifkan lagi') + ' akun ' + u.nama + '?')) return;
       await this.simpan(u, { is_active: !u.aktif }, 'Akun ' + u.nama + (u.aktif ? ' dinonaktifkan.' : ' aktif lagi.'));
@@ -67,7 +72,7 @@ export function adminHakAkses() {
       ${adminHeader()}
       <main class="p-4 lg:p-6 max-w-5xl mx-auto">
         <h2 class="text-xl font-bold text-gray-800">Hak Akses</h2>
-        <p class="text-sm text-gray-500 mt-1 mb-4">Hanya owner yang bisa membuka halaman ini. Email dan password diatur di <a href="#/admin/users" class="text-teal-600 font-semibold hover:underline">Manajemen User</a>.</p>
+        <p class="text-sm text-gray-500 mt-1 mb-4">Hanya owner yang bisa membuka halaman ini. Email dan password diatur di <a href="#/admin/users" class="text-teal-600 font-semibold hover:underline">Manajemen User</a>. Tombol Lihat Tampilan membuka aplikasi seperti yang dilihat akun itu, tanpa bisa mengubah apa pun.</p>
         <p x-show="pesan" x-cloak role="status" class="mb-4 p-3 rounded-xl text-sm" :class="gagal ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700'" x-text="pesan"></p>
         <div class="bg-white border border-slate-100 rounded-3xl divide-y divide-gray-50">
           <template x-for="u in users" :key="u.id + u.role + u.aktif">
@@ -79,7 +84,8 @@ export function adminHakAkses() {
               <select :aria-label="'Peran ' + u.nama" :disabled="sibuk === u.id || u.saya" @change="ubahPeran(u, $event.target.value, $event.target)" class="px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white disabled:opacity-60">
                 <template x-for="p in u.peran" :key="p.id"><option :value="p.id" :selected="p.id === u.role" x-text="p.label"></option></template>
               </select>
-              <span class="w-20 text-xs font-medium" :class="u.aktif ? 'text-green-700' : 'text-red-700'" x-text="u.aktif ? 'Aktif' : 'Nonaktif'"></span>
+              <span class="w-full sm:w-20 text-xs font-medium" :class="u.aktif ? 'text-green-700' : 'text-red-700'" x-text="u.aktif ? 'Aktif' : 'Nonaktif'"></span>
+              <button type="button" :disabled="sibuk === u.id || !u.bisaLihat" @click="lihat(u)" :aria-label="'Lihat tampilan ' + u.nama" class="px-3 py-2 rounded-lg text-xs font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 disabled:opacity-40">Lihat Tampilan</button>
               <button type="button" :disabled="sibuk === u.id || u.saya" @click="ubahAktif(u)" class="w-28 px-3 py-2 rounded-lg text-xs font-semibold disabled:opacity-40" :class="u.aktif ? 'text-red-700 bg-red-50 hover:bg-red-100' : 'text-green-700 bg-green-50 hover:bg-green-100'" x-text="u.aktif ? 'Nonaktifkan' : 'Aktifkan'"></button>
             </div>
           </template>
