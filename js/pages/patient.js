@@ -127,7 +127,7 @@ export function patientDashboard() {
       <div class="lg:hidden -mx-4">
         <div class="flex items-center justify-between px-4 pb-3"><span class="text-[15.5px] font-extrabold">Dokter Tersedia</span></div>
         <div class="flex gap-3.5 overflow-x-auto px-4 pb-1.5">
-          ${doctors.map(d => `<a href="#/patient/chat/start/${d.id}" class="shrink-0 w-[150px] bg-white border border-slate-100 rounded-3xl p-4 hover:shadow-md transition">
+          ${doctors.map(d => `<a href="#/patient/services" class="shrink-0 w-[150px] bg-white border border-slate-100 rounded-3xl p-4 hover:shadow-md transition">
             <div class="w-[52px] h-[52px] rounded-full bg-tint flex items-center justify-center"><span class="ms text-[26px] text-brand">person</span></div>
             <div class="mt-3 text-[13.5px] font-extrabold">${d.full_name}</div>
             <div class="text-[11px] text-faint font-medium">${d.specialization || '-'}</div>
@@ -660,14 +660,11 @@ export function patientProfile() {
 }
 
 function patientSidebar(active) {
-  const patient = getPatient();
-  const unreadChat = patient ? store.getConsultationsForPatient(patient.id).reduce((s, c) => s + (c.unread_count || 0), 0) : 0;
   const items = [
     { id: 'home', label: 'Dashboard', icon: 'home', href: '#/patient/dashboard' },
     { id: 'history', label: 'Riwayat', icon: 'clinical_notes', href: '#/patient/history' },
     { id: 'services', label: 'Layanan', icon: 'medical_services', href: '#/patient/services' },
     { id: 'prescriptions', label: 'Resep', icon: 'medication', href: '#/patient/prescriptions' },
-    { id: 'chat', label: 'Chat', icon: 'forum', href: '#/patient/chat', badge: unreadChat },
     { id: 'profile', label: 'Profil', icon: 'person', href: '#/patient/profile' },
   ];
   return `
@@ -695,15 +692,13 @@ function patientHeader(patient, unread = 0, title = '') {
 }
 
 export function patientBottomNav(active) {
-  const patient = getPatient();
-  const unreadChat = patient ? store.getConsultationsForPatient(patient.id).reduce((s, c) => s + (c.unread_count || 0), 0) : 0;
   // Ikon tanpa tulisan sulit ditebak pasien, dan "Layanan" dulu muncul dua
   // kali (ikon + tombol tengah) sementara Riwayat tidak ada sama sekali.
   const items = [
     { id: 'home', icon: 'home', label: 'Beranda', href: '#/patient/dashboard' },
     { id: 'history', icon: 'clinical_notes', label: 'Riwayat', href: '#/patient/history' },
     { id: 'services', icon: 'add', label: 'Daftar', href: '#/patient/services', fab: true },
-    { id: 'chat', icon: 'forum', label: 'Chat', href: '#/patient/chat', badge: unreadChat },
+    { id: 'prescriptions', icon: 'medication', label: 'Resep', href: '#/patient/prescriptions' },
     { id: 'profile', icon: 'person', label: 'Profil', href: '#/patient/profile' },
   ];
   return `<nav class="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200/80 pb-[env(safe-area-inset-bottom)]">

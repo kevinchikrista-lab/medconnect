@@ -7,7 +7,8 @@ SET client_min_messages = warning;
 CREATE TABLE public.profiles (id uuid PRIMARY KEY, auth_id uuid, email text, role text, is_active boolean DEFAULT true, full_name text);
 CREATE TABLE public.doctors (id uuid PRIMARY KEY, profile_id uuid, full_name text);
 CREATE TABLE public.patients (id uuid PRIMARY KEY, full_name text);
-CREATE TABLE public.medical_records (id uuid PRIMARY KEY);
+CREATE TABLE public.medical_records (id uuid PRIMARY KEY, patient_id uuid, visit_date date);
+CREATE TABLE public.patient_checkins (id uuid PRIMARY KEY, patient_id uuid, doctor_id uuid, visit_date date, payment_type text, medical_record_id uuid);
 CREATE TABLE public.prescriptions (id uuid PRIMARY KEY, rx_number text, record_id uuid REFERENCES public.medical_records(id), doctor_id uuid, patient_id uuid, status text DEFAULT 'sent', approval_status text, created_at timestamptz DEFAULT now() - interval '1 day');
 CREATE TABLE public.prescription_items (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), prescription_id uuid REFERENCES public.prescriptions(id) ON DELETE CASCADE, drug_name text);
 CREATE TABLE public.certificates (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), cert_type text, cert_number text, patient_name text, doctor_name text, details jsonb, record_id uuid, issued_at timestamptz DEFAULT now());
@@ -36,7 +37,9 @@ CREATE FUNCTION t.n(q text) RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER AS 
 INSERT INTO public.profiles SELECT t.u('2'||n), t.u('1'||n), n||'@x', r, r <> 'superadmin', r FROM (VALUES (1,'owner'),(2,'doctor'),(3,'manager'),(4,'pharmacy'),(5,'patient'),(6,'superadmin')) v(n,r);
 INSERT INTO public.doctors VALUES (t.u('31'), t.u('21'), 'dr. Kevin'), (t.u('32'), t.u('22'), 'dr. Lain');
 INSERT INTO public.patients VALUES (t.u('40'), 'Budi');
-INSERT INTO public.medical_records VALUES (t.u('50'));
+INSERT INTO public.medical_records VALUES (t.u('50'), NULL, NULL), (t.u('51'), t.u('40'), current_date - 9);
+INSERT INTO public.patient_checkins VALUES (t.u('81'), t.u('40'), t.u('32'), current_date - 5, 'bpjs', NULL), (t.u('82'), t.u('40'), t.u('32'), current_date - 9, 'umum', NULL),
+ (t.u('83'), t.u('40'), t.u('32'), current_date - 6, 'umum', t.u('50')), (t.u('84'), t.u('40'), t.u('31'), current_date - 7, 'umum', NULL), (t.u('85'), t.u('40'), t.u('32'), current_date + 1, 'umum', NULL);
 INSERT INTO public.prescriptions (id, rx_number, doctor_id, patient_id, record_id, approval_status) VALUES
  (t.u('61'), 'R1', t.u('31'), t.u('40'), NULL, 'approved'), (t.u('62'), 'R2', t.u('32'), t.u('40'), NULL, NULL),
  (t.u('63'), 'R3', t.u('31'), t.u('40'), t.u('50'), 'approved'), (t.u('64'), 'R4', t.u('31'), t.u('40'), NULL, 'pending');
@@ -91,6 +94,15 @@ SELECT public.rm_hapus_jalankan('rx', t.u('61'), 'langsung');
 SELECT t.sebagai('12');
 INSERT INTO public.prescriptions (id, rx_number, doctor_id, patient_id, created_at) VALUES (t.u('65'), 'R5', t.u('32'), t.u('40'), now());
 SELECT t.ya('resep baru tanpa obat bisa ditarik', t.kena(format('DELETE FROM public.prescriptions WHERE id=%L', t.u('65'))) = 1);
+-- Pasien yang datang tanpa rekam medis.
+SELECT t.tolak('kedatangan dokter lain', format('SELECT public.rm_hapus_usul(''datang'', %L, ''x'')', t.u('84')));
+SELECT t.tolak('kedatangan '||n||' bukan kewajiban', format('SELECT public.rm_hapus_usul(''datang'', %L, ''x'')', t.u(n))) FROM unnest(ARRAY['82','83','85']) n;
+SELECT public.rm_hapus_usul('datang', t.u('81'), 'tidak jadi diperiksa');
+SELECT t.tolak('dokter menghapus kedatangan', format('SELECT public.rm_hapus_jalankan(''datang'', %L, '''')', t.u('81')));
+SELECT t.sebagai('11');
+SELECT public.rm_hapus_jalankan('datang', t.u('81'), '');
+SELECT t.ya('kedatangan tetap ada, ditandai keluar dari daftar', t.n('SELECT count(*) FROM public.patient_checkins') = 5
+  AND public.rm_hapus_daftar() @> jsonb_build_array(jsonb_build_object('id', t.u('81'), 'status', 'dihapus', 'judul', 'Kunjungan BPJS')));
 RESET ROLE; SET ROLE anon;
 SELECT t.tolak('tanpa login', 'SELECT public.rm_hapus_daftar()');
 RESET ROLE;
