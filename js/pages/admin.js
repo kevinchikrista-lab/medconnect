@@ -276,6 +276,7 @@ export function adminUsers() {
                 <td class="px-4 py-3 text-sm hidden sm:table-cell"><span x-show="!user.no_email" class="text-gray-600" x-text="user.email"></span><span x-show="user.no_email" x-cloak class="text-xs px-2 py-0.5 rounded-full bg-amber-50 text-amber-600">Tanpa email — belum bisa login</span></td>
                 <td class="px-4 py-3 hidden md:table-cell"><span class="w-2 h-2 rounded-full inline-block" :class="user.is_active ? 'bg-green-500' : 'bg-red-500'"></span><span class="text-xs ml-1" x-text="user.is_active ? 'Aktif' : 'Nonaktif'"></span></td>
                 <td class="px-4 py-3"><div class="flex gap-1">
+                  <button x-show="bolehAturAkun && lihatBisa(user)" @click="lihatTampilan(user)" :aria-label="'Lihat tampilan ' + (user.profile?.full_name || user.profile?.name || user.email)" class="px-2 py-1 rounded text-xs font-medium text-teal-700 bg-teal-50 hover:bg-teal-100 transition whitespace-nowrap">Lihat Tampilan</button>
                   <button x-show="bolehAturAkun" @click="editingUser=user; newEmail=user.email; editMsg=''" class="px-2 py-1 rounded text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 transition">Email</button>
                   <button x-show="bolehAturAkun" @click="toggleActive(user.id)" class="px-2 py-1 rounded text-xs font-medium" :class="user.is_active ? 'text-red-700 bg-red-50 hover:bg-red-100' : 'text-green-700 bg-green-50 hover:bg-green-100'" x-text="user.is_active ? 'Nonaktifkan' : 'Aktifkan'"></button>
                   <button x-show="bolehAturAkun" @click="resetUser=user; resetNewPass=''; resetMsg=''" class="px-2 py-1 rounded text-xs font-medium text-amber-700 bg-amber-50 hover:bg-amber-100 transition">Reset Pass</button>
@@ -409,6 +410,11 @@ export function adminUsersData() {
     // daripada panel tugas.
     bolehAturCatatan: window.__bolehAturCatatan === true,
     bolehAturAkun: window.__bolehAturAkun === true,
+    lihatBisa(user) { return window.__store.bisaLihatTampilan(user); },
+    async lihatTampilan(user) {
+      const r = await window.__store.lihatTampilan(user.id);
+      if (r.error) window.__showToast('Tampilan belum bisa dibuka', r.error);
+    },
     punyaCatatan(user) { return !!(user && (user.can_notes === true || (user.profile && user.profile.can_notes === true))); },
     async toggleCatatan(user) {
       const nyala = this.punyaCatatan(user);
