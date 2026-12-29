@@ -683,7 +683,7 @@ window.__prResep = (docId, denganResep) => ({
 
 function prResepBlok(doc, denganResep) {
   return `
-        <div data-pr-resep x-data="window.__prResep('${doc?.id || ''}', ${!!denganResep})" x-init="muat()" @antrean-foto.window="muat()" x-show="foto + resep > 0" x-cloak class="mb-6 px-4 py-3 rounded-2xl bg-amber-50 border-2 border-amber-200">
+        <div data-pr-resep x-data="window.__prResep('${doc?.id || ''}', ${!!denganResep})" x-init="muat(); window.__antreanFoto.sinkron()" @antrean-foto.window="muat()" x-show="foto + resep > 0" x-cloak class="mb-6 px-4 py-3 rounded-2xl bg-amber-50 border-2 border-amber-200">
           <p class="text-sm font-bold text-amber-900">PR Anda: rekam medis yang belum diisi</p>
           <div x-show="foto" class="mt-2 flex items-center justify-between gap-3">
             <p class="text-sm text-amber-900"><b x-text="foto"></b> foto resep belum dicocokkan dengan pasien</p>
@@ -3031,7 +3031,7 @@ export function doctorResepCepat(params = {}) {
     async muatFotoAsal() {
       if (!window.__fotoCepatId) return;
       this.fotoAsal = await window.__antreanFoto.ambil(window.__fotoCepatId).catch(() => null);
-      if (!this.fotoAsal) { window.__showToast && window.__showToast('Foto tidak ditemukan', 'Fotonya sudah dipakai, dihapus, atau ada di perangkat lain.'); return; }
+      if (!this.fotoAsal) { window.__showToast && window.__showToast('Foto tidak ditemukan', 'Fotonya sudah dipakai atau dihapus.'); return; }
       // Draf yang gagal terkirim sudah berisi obat dari foto ini.
       if (!this.adaDraf) this.bukaFotoAntre(this.fotoAsal);
     },
@@ -3196,7 +3196,7 @@ function resepCepatPilihPasien(doc) {
       if (!r.profile) { this.baru = false; this.cari = this.newPatient.full_name; return; }
       window.location.hash = this.href(r.profile.id, this.cocok);
     }
-  }" x-init="muat(); muatFoto(); window.__antreanFoto.bacaSemua()" @antrean-foto.window="muatFoto()" class="min-h-screen bg-wash">
+  }" x-init="muat(); muatFoto(); window.__antreanFoto.bacaSemua(); window.__antreanFoto.sinkron()" @antrean-foto.window="muatFoto()" class="min-h-screen bg-wash">
     ${doctorSidebar('resep-cepat')}
     <div class="transition-all duration-300" :class="sideOpen ? 'lg:ml-64' : 'ml-0'">
       ${doctorHeader(doc)}
@@ -3207,7 +3207,7 @@ function resepCepatPilihPasien(doc) {
           <label class="w-full min-h-[56px] px-4 py-3 rounded-2xl text-base font-semibold text-white flex items-center justify-center gap-2 cursor-pointer" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)"><span class="ms text-[24px]">photo_camera</span><span x-text="fotoSimpan ? 'Menyimpan foto...' : foto.length ? 'Foto Resep Berikutnya' : 'Foto Resep Dulu'"></span><input type="file" accept="image/*" capture="environment" class="sr-only" @change="potret($event.target)"></label>
           <label class="mt-2 w-full px-4 py-2.5 rounded-xl text-sm font-medium text-teal-700 bg-teal-50 flex items-center justify-center gap-2 cursor-pointer">Ambil dari galeri, bisa beberapa foto<input type="file" accept="image/*" multiple class="sr-only" @change="potret($event.target)"></label>
           <p x-show="fotoGalat" x-cloak role="alert" class="mt-2 text-sm text-red-700" x-text="fotoGalat"></p>
-          <p class="text-xs text-gray-600 mt-2">Satu foto untuk satu resep. Foto tersimpan di perangkat ini sampai resepnya dikirim.</p>
+          <p class="text-xs text-gray-600 mt-2">Satu foto untuk satu resep. Foto muncul di HP dan web yang masuk dengan akun Anda, dan dihapus setelah resepnya dikirim.</p>
         </div>
         <div x-show="!cocok && !baru && foto.length" x-cloak data-antrean-foto class="mb-6">
           <p class="text-sm font-semibold text-gray-800 mb-2" x-text="foto.length + ' foto menunggu dicocokkan'"></p>
@@ -3221,6 +3221,7 @@ function resepCepatPilihPasien(doc) {
                     <p class="text-xs text-gray-500" x-text="jamFoto(f)"></p>
                     <p x-show="f.hasil" class="text-xs text-gray-700 mt-1 break-words" x-text="f.hasil ? (f.hasil.obat.map(o => o.drug_name).filter(Boolean).join(', ') || 'Tidak ada obat yang terbaca') : ''"></p>
                     <p x-show="f.galat" class="text-xs text-red-700 mt-1 break-words" x-text="f.galat"></p>
+                    <p x-show="!f.diServer" data-baru-di-sini class="text-xs text-amber-800 mt-1">Belum terkirim ke server, jadi baru terlihat di perangkat ini.</p>
                   </div>
                 </div>
                 <div x-show="usul(f).length" class="mt-3">

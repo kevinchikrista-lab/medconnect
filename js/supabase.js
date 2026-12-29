@@ -130,6 +130,16 @@ export const supabase = {
     } catch (e) { return { error: e.message || 'Network error' }; }
   },
 
+  // Permintaan tabel dengan kegagalan yang bisa dibedakan. jalur: 'tabel?saringan'.
+  async tabel(method, jalur, body, { timeoutMs = 60000 } = {}) {
+    try {
+      const res = await authedFetch(`${SUPA_URL}/rest/v1/${jalur}`, { method, timeoutMs, ...(body ? { body: JSON.stringify(body) } : {}) });
+      const isi = await res.json().catch(() => null);
+      if (!res.ok) return { error: (isi && isi.message) || `Gagal (${res.status})`, status: res.status };
+      return { rows: Array.isArray(isi) ? isi : [] };
+    } catch (e) { return { error: e.message || 'Network error', status: 0 }; }
+  },
+
   // Menyimpan tanpa meminta barisnya kembali.
   async insertSaja(table, data) {
     const res = await authedFetch(`${SUPA_URL}/rest/v1/${table}`, { method: 'POST', body: JSON.stringify(data), noPrefer: true });
