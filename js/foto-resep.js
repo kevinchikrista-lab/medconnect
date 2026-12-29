@@ -216,7 +216,7 @@ export function fotoResepModal(pasien) {
               </div>
               <div x-show="!teksMode">
                 <button type="button" x-show="fotoUrl" @click="window.__lihatFotoResep(fotoUrl)" class="block w-full"><img :src="fotoUrl" alt="Foto resep" class="w-full max-h-[45vh] md:max-h-[68vh] object-contain rounded-xl bg-slate-100"><span class="block text-xs font-semibold text-teal-700 mt-1.5">Ketuk foto untuk memperbesar</span></button>
-                <p class="text-[11px] text-gray-400 mt-1" x-text="'Foto dibaca oleh Google Gemini dan ' + (fotoAntre ? 'tersimpan di perangkat ini sampai resepnya dikirim.' : 'tidak disimpan di MedConnect.')"></p>
+                <p class="text-[11px] text-gray-400 mt-1" x-text="'Foto dibaca oleh Google Gemini dan ' + (fotoAntre ? 'disimpan sampai resepnya dikirim.' : 'tidak disimpan di MedConnect.')"></p>
               </div>
               <div>
                 <p x-show="fotoSibuk" class="text-sm text-gray-500 py-6 text-center">Membaca resep, biasanya kurang dari satu menit...</p>

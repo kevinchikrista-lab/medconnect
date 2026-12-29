@@ -53,3 +53,5 @@ Semuanya di dalam satu transaksi yang dibatalkan di akhir.
 `alur-kunjungan.sql` diuji di database yang sama dengan `stok-keuangan.sql`, sesudah `supabase-alur-kunjungan.sql`. `konfirmasi-jadwal.sql` cukup dengan tabel dasar dan `supabase-konfirmasi-jadwal.sql`.
 
 `arus-kas-peringatan.sql` diuji di database yang sama, sesudah `supabase-arus-kas-peringatan.sql`.
+
+`resep-foto.sql` cukup dengan `auth.users`, `profiles`, `is_doctor()`, `is_rm_manager()`, dan `supabase-resep-foto.sql` di database kosong.
