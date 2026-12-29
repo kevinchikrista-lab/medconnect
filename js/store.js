@@ -2049,7 +2049,8 @@ class Store {
   // yet, Supabase rejected the prescription with "invalid input syntax for
   // type uuid: id_...". Awaiting the insert here means newRecord.id is the real
   // UUID by the time we return.
-  async createRecord(record) {
+  // tolakGagal: pemanggilnya menampilkan { error } dan menahan formulirnya.
+  async createRecord(record, { tolakGagal = false } = {}) {
     // created_at is set here (not left to the DB's default now()) so the
     // sort-by-input-time getters above have something to sort by in the
     // local optimistic copy immediately, before the next Supabase refresh.
@@ -2064,11 +2065,16 @@ class Store {
       if (kedatangan) newRecord.payment_type = kedatangan.payment_type;
     }
     this.data.medical_records.push(newRecord);
-    if (record.follow_up_date) {
+    const kontrol = () => {
+      if (!record.follow_up_date) return;
       const apt = { id: generateId(), patient_id: record.patient_id, doctor_id: record.doctor_id, date: record.follow_up_date, time_slot: '09:00', type: 'follow_up', status: 'scheduled', queue_number: null, notes: record.follow_up_notes || 'Kontrol ulang' };
       this.data.appointments.push(apt);
+      this._save();
       this._syncInsert('appointments', apt);
-    }
+    };
+    // Yang bisa diulang menjadwalkan kontrolnya sesudah berhasil, supaya
+    // percobaan kedua tidak membuat jadwal ganda.
+    if (!tolakGagal) kontrol();
     this._save();
     // Insert with empty date strings normalized to null (see sanitizeDates)
     // — otherwise the whole insert fails and the record is stranded on its
@@ -2079,6 +2085,14 @@ class Store {
     // dicoba ulang tanpa kolom itu, bukan gagal seluruhnya.
     await this._syncInsert('medical_records', newRecord,
       sanitizeDates(newRecord, ['visit_date', 'follow_up_date']), KOLOM_RM_BARU);
+    if (tolakGagal && !CONFIG.DEMO_MODE && String(newRecord.id).startsWith('id_')) {
+      // Belum sampai ke server: baris lokalnya akan lenyap begitu data dimuat
+      // ulang, jadi jangan pura-pura tersimpan. Formulirnya masih terbuka.
+      this.data.medical_records = this.data.medical_records.filter(r => r !== newRecord);
+      this._save();
+      return { error: 'Rekam medis belum tersimpan karena server tidak bisa dihubungi atau menolak.' };
+    }
+    if (tolakGagal) kontrol();
     // Menandai kedatangannya "sudah ditangani" TERPISAH dari insert rekam
     // medisnya sendiri -- kegagalan menandai ini (mis. migrasinya belum
     // dijalankan) tidak boleh menggagalkan rekam medis yang baru saja
@@ -4529,17 +4543,19 @@ class Store {
     // dikenal, jadi tanpa jalur cadangan ini SEMUA suntingan (anamnesis,
     // diagnosis, dst) ikut gagal tersimpan ke server hanya gara-gara satu
     // kolom baru, bukan cuma kolom itu sendiri.
+    let server = Promise.resolve({ success: true });
     if (!CONFIG.DEMO_MODE) {
-      supabase.update('medical_records', recordId, updates).then(res => {
+      server = supabase.update('medical_records', recordId, updates).then(res => {
         if (res && res.error && ('location_detail' in updates || 'satusehat_akun' in updates)) {
           const { location_detail, satusehat_akun, ...tanpaLokasiDetail } = updates;
           console.warn('Update rekam medis ditolak — mencoba ulang tanpa kolom location_detail. Jalankan migrasi supabase-homecare-address.sql agar kolom ini ikut tersimpan.', res.error);
           return supabase.update('medical_records', recordId, tanpaLokasiDetail);
         }
         return res;
-      }).catch(() => {});
+      }).catch(e => ({ error: e.message || 'Network error' }));
     }
-    return { success: true };
+    // server: jawaban servernya, bagi yang perlu menunggu.
+    return { success: true, server };
   }
 
   // Diagnosis tambahan yang ditulis dari halaman Buat E-Resep. Jawaban server

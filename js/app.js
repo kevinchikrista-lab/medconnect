@@ -10,6 +10,7 @@ import { doctorVaksin, doctorJadwal, doctorDashboard, doctorPatients, doctorReco
 import { patientDashboard, patientHistory, patientPrescriptions, patientServices, patientBooking, patientProfile, patientChatList, patientChatThread, patientChatStart } from './pages/patient.js';
 import { pharmacyDashboard, pharmacyPrescriptions, pharmacyCertificates, pharmacyInventory } from './pages/pharmacy.js';
 import { notificationsPage } from './pages/notifications.js';
+import { sebelumGambarUlang } from './jaga-draf.js';
 import { pantauPembaruan } from './pembaruan.js';
 import { posPage, canOpenPos } from './pages/pos.js';
 import { verifyPage } from './pages/verify.js';
@@ -157,6 +158,7 @@ window.__laporBug = function () {
 };
 
 function render(htmlFn, params) {
+  sebelumGambarUlang();
   // The hash router has no "unmount" hook, so this is the one chokepoint every
   // page change passes through — clearing any page-level polling interval
   // (chat, bookings, consultations, ...) here means it always stops, no

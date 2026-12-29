@@ -137,7 +137,7 @@ ok('izin ditolak: ada pesannya dan bisa dicoba lagi', layar.p_3.status === 'siap
 console.log('\n=== (4) HALAMAN ===');
 const { doctorEMRNew } = await import('../../js/pages/doctor.js');
 const html = doctorEMRNew({ patientId: 'p_2' });
-ok('kartu rekam ada dan terpasang saat halaman dibuka', html.includes('data-rekam-suara') && /x-init="[^"]*pasangSuara\(\)/.test(html));
+ok('kartu rekam ada dan terpasang saat halaman dibuka', html.includes('data-rekam-suara') && /x-init="mulaiHalaman\(\)"/.test(html) && /mulaiHalaman\(\) \{[^"]*this\.pasangSuara\(\)/.test(html));
 ok('persetujuan pasien ditanyakan sebelum merekam', html.indexOf('@click="mulaiSuara()"') > html.indexOf('sudah setuju percakapannya direkam'));
 ok('Simpan terkunci selagi merekam atau meringkas', html.includes('saved || suaraSibuk'));
 
