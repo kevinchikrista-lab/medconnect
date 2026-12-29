@@ -13,6 +13,7 @@ import { saranPasienDropdown } from '../saran-pasien.js';
 import { kolomTanggalLahir } from '../usia.js';
 import { suaraXData, suaraCard } from '../rekam-suara.js';
 import { kfaBlok } from '../kfa.js';
+import { kartuDraf, drafFormXData, drafFormInfo, drafFormJam } from '../jaga-draf.js';
 import { tagihanIsian } from '../tagihan-kunjungan.js';
 import { rmHapusXData, rmHapusTombol, rmHapusStatus, rmUsulanKotak, rmHapusDialog, rmJenisPilihan, RM_JENIS } from '../rm-hapus.js';
 import { produkVaksin, kunciKfaVaksin, kunciBatch } from '../vaksin-satusehat.js';
@@ -728,6 +729,7 @@ export function doctorDashboard() {
           </div>
           ${tombolResepCepat('#/doctor/resep-cepat')}
         </div>
+        ${kartuDraf({ kelas: 'mb-6' })}
         ${prResepBlok(doc, true)}
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
           <div class="bg-white rounded-xl p-4 border border-slate-100 shadow-sm hover:shadow-md transition"><div class="flex items-center gap-3"><div class="w-10 h-10 rounded-lg bg-brand flex items-center justify-center"><span class="ms text-[22px] text-white">groups</span></div><div><p class="text-2xl font-bold text-ink">${kunjungan.length}</p><p class="text-xs text-faint">Pasien Hari Ini</p></div></div></div>
@@ -1203,6 +1205,7 @@ export function doctorEMR(params) {
           <a href="#/doctor/emr/${patient.id}/new" class="px-4 py-2 rounded-lg text-sm font-medium text-white" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">+ Kunjungan Baru</a>
         </div>
         <div x-show="activeTab==='records'">
+          ${kartuDraf({ pasienId: patient.id })}
           ${kartuResepLepas(patient.id, doc?.id)}
           ${records.length === 0 ? '<div class="bg-white rounded-xl border border-gray-100 p-8 text-center text-gray-400">Belum ada rekam medis</div>' :
           records.map(r => {
@@ -2068,6 +2071,8 @@ export function doctorEMRNew(params) {
     ${icdMethods()}
     ${secondaryDxMethods()}
     vaxForm: { vaccine_name:'', vaccine_brand:'', vax_mode:'series', dose_number:1, total_doses:1, batch_number:'', dose_schedule:[], booster_interval_months:12, next_dose_date:'', location:'${locations[0]}', notes:'' },
+    ${drafFormXData()}
+    simpanGalat: '', vaksinTercatat: false,
     saving: false, saved: false, hutangRm: window.__rmDebt || [], tautGalat: '', resepSudahAda: ${resepSudahAda},
     updateDoseSchedule() {
       const currentDose = parseInt(this.vaxForm.dose_number) || 1;
@@ -2108,8 +2113,15 @@ export function doctorEMRNew(params) {
     },
     saveRecord() {
       if (this.rxIsi.length && !this.rxAlergiSetuju()) return;
-      this.saving = true;
+      this.saving = true; this.simpanGalat = '';
       const self = this;
+      const gagal = function(r) {
+        if (!r || !r.error) return false;
+        self.saving = false; self.kirimOpen = false;
+        self.simpanGalat = r.error + ' Isiannya masih ada di sini. Periksa internet, lalu tekan Simpan lagi.';
+        window.scrollTo(0, 0);
+        return true;
+      };
       setTimeout(async function() {
         // Riwayat yang diketik tapi belum disimpan ikut disimpan di sini. Kalau
         // gagal, rekam medisnya tetap disimpan dan dokternya diberi tahu.
@@ -2121,7 +2133,8 @@ export function doctorEMRNew(params) {
         var result = null, rmVaksin = null;
         if (self.visitType === 'consultation' || self.visitType === 'both') {
           self.form.examination = self.peCompile();
-          result = await window.__store.createRecord({patient_id:'${patient.id}', doctor_id:'${doc?.id}', ...self.form, visit_date: self.visitDate, ...self.akunUntuk(self.form.location)});
+          result = await window.__store.createRecord({patient_id:'${patient.id}', doctor_id:'${doc?.id}', ...self.form, visit_date: self.visitDate, ...self.akunUntuk(self.form.location)}, { tolakGagal: true });
+          if (gagal(result)) return;
         }
         if (self.visitType === 'vaccination' || self.visitType === 'both') {
           const vd = {...self.vaxForm};
@@ -2134,11 +2147,14 @@ export function doctorEMRNew(params) {
           } else {
             vd.next_dose_date = vd.dose_schedule && vd.dose_schedule.length > 0 ? vd.dose_schedule[0].date : '';
           }
-          window.__store.createVaccination({patient_id:'${patient.id}', administered_by:'${doc?.id}', date_given: self.visitDate, ...vd});
+          // Percobaan ulang tidak mencatat vaksinasi yang sama dua kali.
+          if (!self.vaksinTercatat) window.__store.createVaccination({patient_id:'${patient.id}', administered_by:'${doc?.id}', date_given: self.visitDate, ...vd});
+          self.vaksinTercatat = true;
           if (self.visitType === 'vaccination') {
             const followDate = vd.next_dose_date || '';
             const modeLabel = vd.vax_mode === 'booster' ? ' (Booster tiap '+vd.booster_interval_months+' bulan)' : ' Dosis '+vd.dose_number+'/'+vd.total_doses;
-            rmVaksin = await window.__store.createRecord({patient_id:'${patient.id}', doctor_id:'${doc?.id}', visit_type:'vaccination', visit_date: self.visitDate, location:vd.location, ...self.akunUntuk(vd.location), anamnesis:'Vaksinasi '+vd.vaccine_name+' '+vd.vaccine_brand+modeLabel, diagnosis:'Vaksinasi '+vd.vaccine_name, therapy:'Pemberian vaksin '+vd.vaccine_brand+modeLabel, vital_signs:self.form.vital_signs, follow_up_date:followDate, follow_up_notes:vd.vax_mode==='booster'?'Booster berikutnya':'Vaksin dosis berikutnya', notes:'Batch: '+vd.batch_number });
+            rmVaksin = await window.__store.createRecord({patient_id:'${patient.id}', doctor_id:'${doc?.id}', visit_type:'vaccination', visit_date: self.visitDate, location:vd.location, ...self.akunUntuk(vd.location), anamnesis:'Vaksinasi '+vd.vaccine_name+' '+vd.vaccine_brand+modeLabel, diagnosis:'Vaksinasi '+vd.vaccine_name, therapy:'Pemberian vaksin '+vd.vaccine_brand+modeLabel, vital_signs:self.form.vital_signs, follow_up_date:followDate, follow_up_notes:vd.vax_mode==='booster'?'Booster berikutnya':'Vaksin dosis berikutnya', notes:'Batch: '+vd.batch_number }, { tolakGagal: true });
+            if (gagal(rmVaksin)) return;
           }
         }
         const savedId = result && result.id ? String(result.id) : '';
@@ -2175,16 +2191,32 @@ export function doctorEMRNew(params) {
     // boleh ditimpa diam-diam oleh data yang datang belakangan.
     async cekKedatangan() {
       try { this.kedatangan = await window.__store.fetchCheckinForPatientToday('${patient.id}', '${tanggalAwal}'); } catch (e) { this.kedatangan = null; }
-      if (this.kedatangan) {
+      if (this.kedatangan) window.__jaga.otomatis(() => {
         if (this.kedatangan.td && !this.form.vital_signs.td) this.form.vital_signs.td = this.kedatangan.td;
         if (this.kedatangan.nadi && !this.form.vital_signs.nadi) this.form.vital_signs.nadi = window.__store.angkaTtv(this.kedatangan.nadi);
         if (this.kedatangan.suhu && !this.form.vital_signs.suhu) this.form.vital_signs.suhu = window.__store.angkaTtv(this.kedatangan.suhu);
         if (this.kedatangan.bb && !this.form.vital_signs.bb) this.form.vital_signs.bb = window.__store.angkaTtv(this.kedatangan.bb);
         if (this.kedatangan.tb && !this.form.vital_signs.tb) this.form.vital_signs.tb = window.__store.angkaTtv(this.kedatangan.tb);
         window.__store.mulaiPeriksa(this.kedatangan);
-      }
+      });
+    },
+    // Draftnya dituangkan lebih dulu, supaya ringkasan suara yang menunggu dan
+    // TTV dari perawat ditambahkan ke isian dokter, bukan ditimpa olehnya.
+    mulaiHalaman() {
+      const draf = window.__jaga.pasang(this, {
+        judul: 'Rekam medis', nama: window.__rxPasienNama, pasienId: '${patient.id}', suara: true,
+        ambil: () => ({ visitType: this.visitType, visitDate: this.visitDate, form: this.form, akunSs: this.akunSs, pe: this.pe, peOther: this.peOther,
+          icdSearch: this.icdSearch, icdSearch2: this.icdSearch2, secondaries: this.secondaries, vaxForm: this.vaxForm, vaksinTercatat: this.vaksinTercatat, items: this.items, notes: this.notes, tgIsi: this.tgIsi, suaraHasil: this.suaraHasil,
+          riw: this.riwBerubah ? { alergi: this.riw.alergi, penyakit: this.riw.penyakit } : null }),
+        isi: d => { const { riw, tgIsi, ...lain } = d; Object.assign(this, lain); },
+      });
+      this.cekKedatangan();
+      this.muatRiwayat().then(() => { if (draf && draf.riw) { this.riw.alergi = draf.riw.alergi; if (!this.riw.galatMuat) this.riw.penyakit = draf.riw.penyakit; this.riw.edit = true; } });
+      this.pasangSuara();
+      const tagihan = ${resepSudahAda ? `window.__store.tagihanResepHariIni('${patient.id}', '${doc?.id}')` : 'Promise.resolve(null)'};
+      tagihan.then(t => { this.tgMulai(t); if (draf && draf.tgIsi.length && !this.tgTerkunci()) this.tgIsi = draf.tgIsi; });
     }
-  }" x-init="cekKedatangan(); muatRiwayat(); pasangSuara(); ${resepSudahAda ? `window.__store.tagihanResepHariIni('${patient.id}', '${doc?.id}').then(t => tgMulai(t))` : 'tgMulai(null)'}" class="min-h-screen bg-wash">
+  }" x-init="mulaiHalaman()" class="min-h-screen bg-wash">
     ${doctorSidebar('emr')}
     <div class="transition-all duration-300" :class="sideOpen ? 'lg:ml-64' : 'ml-0'">
       ${doctorHeader(doc)}
@@ -2198,7 +2230,11 @@ export function doctorEMRNew(params) {
             ${tombolSimpan}
             <a href="#/doctor/emr/${patient.id}" class="px-4 py-2 rounded-lg text-sm font-medium text-gray-600 border border-gray-200">Batal</a>
           </div>
+          ${drafFormJam()}
         </div>
+        <p x-show="simpanGalat" x-cloak data-simpan-galat role="alert" class="mb-4 px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm font-medium" x-text="simpanGalat"></p>
+        ${drafFormInfo()}
+        ${kartuDraf({ pasienId: patient.id, rekaman: false })}
         ${hutangIni ? `
         <div data-hutang-rm class="mb-4 px-4 py-3 rounded-2xl bg-amber-50 border-2 border-amber-200">
           <p class="text-sm font-bold text-amber-900">${resepSudahAda ? 'Rekam medis untuk resep yang sudah dikirim' : 'Melunasi kewajiban rekam medis'}</p>
@@ -3037,6 +3073,7 @@ export function doctorResepCepat(params = {}) {
     },
     async mulai() {
       this.bukaDraf();
+      window.__jaga.pasang(this, { judul: 'Resep', nama: window.__rxPasienNama, ambil: () => [this.items, this.notes, this.riwBerubah] });
       this.muatFotoAsal().then(() => this.muatRm());
       await this.muatRiwayat();
       // Yang kosong cukup terlihat belum dicatat; formulirnya dibuka bila perlu.
@@ -3321,7 +3358,7 @@ export function doctorPrescriptionNew(params) {
         this.error = result.error || 'Gagal menyimpan resep ke server. Coba lagi.';
       }
     }
-  }" x-init="bukaDraf()" class="min-h-screen bg-wash">
+  }" x-init="bukaDraf(); window.__jaga.pasang($data, { judul: 'Resep', nama: window.__rxPasienNama, ambil: () => [$data.items, $data.notes] })" class="min-h-screen bg-wash">
     ${doctorSidebar('prescriptions')}
     <div class="transition-all duration-300" :class="sideOpen ? 'lg:ml-64' : 'ml-0'">
       ${doctorHeader(doc)}
@@ -3409,7 +3446,7 @@ export function doctorPrescriptionEdit(params) {
       this.saved = true;
       setTimeout(() => window.location.hash = '/doctor/prescriptions', 800);
     }
-  }" class="min-h-screen bg-wash">
+  }" x-init="window.__jaga.pasang($data, { judul: 'Perubahan resep', nama: window.__rxPasienNama, ambil: () => [$data.items, $data.notes, $data.pharmacy_id, $data.rxTarget, $data.delivery_method, $data.delivery_address, $data.kopId, $data.serviceFeeEnabled, $data.serviceFee] })" class="min-h-screen bg-wash">
     ${doctorSidebar('prescriptions')}
     <div class="transition-all duration-300" :class="sideOpen ? 'lg:ml-64' : 'ml-0'">
       ${doctorHeader(doc)}
@@ -3547,6 +3584,8 @@ export function doctorEMREdit(params) {
   const tombolSimpan = `<button type="button" data-simpan @click="rxIsi.length ? kirimOpen = true : saveEdit()" :disabled="saving || saved || kurang.length > 0" class="px-4 py-2 rounded-lg text-sm font-medium text-white disabled:opacity-50" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)"><span x-show="!saving && !saved" x-text="!rxIsi.length ? 'Simpan Perubahan' : 'Simpan dan Kirim E-Resep'"></span><span x-show="saving" x-cloak>Menyimpan...</span><span x-show="saved" x-cloak>Tersimpan!</span></button>`;
   return `
   <div x-data="{
+    ${drafFormXData()}
+    simpanGalat: '',
     sideOpen: window.innerWidth > 1024, saving: false, saved: false, tautGalat: '', resepSudahAda: false,
     form: JSON.parse(JSON.stringify(window.__emrEdit)),
     homeCareAddrChoices: window.__homeCareAddrChoices || [],
@@ -3572,14 +3611,24 @@ export function doctorEMREdit(params) {
     },
     saveEdit(tujuan) {
       if (this.rxIsi.length && !this.rxAlergiSetuju()) return;
-      this.saving = true;
+      this.saving = true; this.simpanGalat = '';
       const self = this;
       setTimeout(async function() {
         self.form.examination = self.peCompile();
         // Yang sudah diketik tapi belum ditekan Tambah tetap ikut tersimpan.
         self.addSecondary();
         self.form.diagnosis_secondary = self.secondaries.join('; ');
-        window.__store.updateRecord('${record.id}', { ...self.form, ...((self.akunSs || window.__emrAkun) ? { satusehat_akun: self.form.location === 'Home Care' ? self.akunSs || null : null } : {}) });
+        const rm = window.__store.data.medical_records.find(r => r.id === '${record.id}'), semula = { ...rm };
+        const hasil = window.__store.updateRecord('${record.id}', { ...self.form, ...((self.akunSs || window.__emrAkun) ? { satusehat_akun: self.form.location === 'Home Care' ? self.akunSs || null : null } : {}) });
+        const jawab = hasil.error ? hasil : await hasil.server;
+        if (jawab && jawab.error) {
+          self.saving = false; self.kirimOpen = false;
+          // Yang tampil di perangkat ini harus sama dengan yang ada di server.
+          Object.assign(rm, semula); window.__store._save();
+          self.simpanGalat = 'Perubahan belum sampai ke server. Isiannya masih ada di sini. Periksa internet, lalu tekan Simpan lagi.';
+          window.scrollTo(0, 0);
+          return;
+        }
         self.rmBaru = window.__store.data.medical_records.find(r => r.id === '${record.id}');
         if (self.rxIsi.length) await self.kirimResepKunjungan();
         // Semua obatnya dihapus dokter: tidak ada lagi yang perlu diselesaikan.
@@ -3588,8 +3637,17 @@ export function doctorEMREdit(params) {
         // Bila ada resepnya, hasilnya ditampilkan dulu.
         if (!self.rxTerkirim && !self.rxGalat) setTimeout(function(){ window.location.hash = tujuan || '/doctor/emr/${record.patient_id}'; }, 800);
       }, 400);
+    },
+    mulaiHalaman() {
+      this.bukaDraf();
+      window.__jaga.pasang(this, {
+        judul: 'Perubahan rekam medis', nama: window.__rxPasienNama, pasienId: '${record.patient_id}', versi: JSON.stringify([window.__emrEdit, window.__peState]),
+        ambil: () => ({ form: this.form, akunSs: this.akunSs, pe: this.pe, peOther: this.peOther, icdSearch: this.icdSearch, icdSearch2: this.icdSearch2, secondaries: this.secondaries,
+          items: this.items, notes: this.notes, rxBuka: this.rxBuka }),
+        isi: d => Object.assign(this, d),
+      });
     }
-  }" x-init="bukaDraf()" class="min-h-screen bg-wash">
+  }" x-init="mulaiHalaman()" class="min-h-screen bg-wash">
     ${doctorSidebar('emr')}
     <div class="transition-all duration-300" :class="sideOpen ? 'lg:ml-64' : 'ml-0'">
       ${doctorHeader(doc)}
@@ -3600,7 +3658,11 @@ export function doctorEMREdit(params) {
             ${tombolSimpan}
             <a href="#/doctor/emr/${record.patient_id}" class="px-4 py-2 rounded-lg text-sm font-medium text-gray-600 border border-gray-200">Batal</a>
           </div>
+          ${drafFormJam()}
         </div>
+        <p x-show="simpanGalat" x-cloak data-simpan-galat role="alert" class="mb-4 px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm font-medium" x-text="simpanGalat"></p>
+        ${drafFormInfo()}
+        ${kartuDraf({ pasienId: record.patient_id, rekaman: false })}
         <div class="space-y-4">
           <div class="bg-white border border-slate-100 rounded-3xl p-4">
             <div class="grid sm:grid-cols-2 gap-3">
@@ -4460,7 +4522,7 @@ export function doctorKunjunganHariIni() {
         <p class="text-[12.5px] text-muted leading-relaxed">Semua pasien Anda hari ini: yang didaftarkan admin, yang punya jadwal, dan yang sudah diperiksa. Klik yang belum diperiksa untuk mulai memeriksa, atau yang sudah selesai untuk membuka rekam medisnya.</p>
         <p x-show="!loading && daftar.length" x-cloak class="mt-2 text-[12.5px] font-semibold text-ink" x-text="daftar.length + ' pasien · ' + jumlah('menunggu') + ' menunggu · ' + jumlah('terjadwal') + ' terjadwal · ' + (jumlah('resep') ? jumlah('resep') + ' belum diisi rekam medisnya · ' : '') + jumlah('selesai') + ' selesai'"></p>
         <div x-show="gagal && !loading" x-cloak class="mt-3 p-3 rounded-xl bg-red-50 text-red-700 text-[12.5px] flex items-center justify-between gap-3"><span>Sebagian data gagal dimuat, jadi daftar ini mungkin belum lengkap.</span><button type="button" @click="load()" class="font-semibold underline shrink-0">Coba lagi</button></div>
-
+        ${kartuDraf({ kelas: 'mt-4' })}
         <div class="mt-4 bg-white rounded-2xl border border-slate-100 divide-y divide-slate-100 overflow-hidden">
           <template x-if="loading"><p class="p-6 text-center text-slate-400 text-sm">Memuat&hellip;</p></template>
           <template x-if="!loading && !gagal && daftar.length === 0"><p class="p-6 text-center text-slate-400 text-sm">Belum ada kunjungan hari ini.</p></template>

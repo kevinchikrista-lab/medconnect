@@ -120,7 +120,7 @@ ok('updateCheckin dipanggil saat menyunting (bukan createCheckin lagi)',
    () => /editingId \? await window\.__store\.updateCheckin/.test(adminSrc));
 
 ok('halaman dokter (EMR & Kunjungan Baru) SAMA-SAMA memuat kedatangan hari ini saat dibuka',
-   () => (doctorSrc.match(/x-init="[^"]*cekKedatangan\(\)/g) || []).length >= 2);
+   () => /x-init="[^"]*cekKedatangan\(\)/.test(doctorSrc) && /mulaiHalaman\(\) \{[\s\S]*?this\.cekKedatangan\(\);[\s\S]*?x-init="mulaiHalaman\(\)"/.test(doctorSrc));
 ok('badge "Kunjungan BPJS" / "Kunjungan Umum" ditampilkan di halaman rekam medis',
    () => doctorSrc.includes("'Kunjungan BPJS' : 'Kunjungan Umum'"));
 ok('badge BPJS/Umum juga ditampilkan di formulir Kunjungan Baru',

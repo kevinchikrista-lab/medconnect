@@ -1,3 +1,6 @@
+// Dimuat paling dulu: penjaga isian harus mendengar hashchange sebelum router.
+import './jaga-draf.js';
+
 export class Router {
   constructor() {
     this.routes = {};

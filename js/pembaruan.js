@@ -1,6 +1,8 @@
 // Memastikan aplikasi yang terbuka memakai versi terbaru. PWA di HP bisa
 // berhari-hari hanya "tertidur" di latar tanpa pernah dimuat ulang, jadi setiap
 // kali dibuka lagi kita tanya server apakah berkasnya sudah berganti.
+import { sebelumPergi } from './jaga-draf.js';
+
 const JEDA_CEK = 60 * 1000;
 const LAMA_DI_LATAR = 30 * 1000;
 // Server-server GitHub Pages mencatat waktu tayang yang berselisih beberapa
@@ -31,7 +33,7 @@ function tawarkan(muat) {
     + '<button type="button" data-nanti style="padding:10px 8px;border:0;background:none;color:#4b5563;font-size:13px">Nanti</button>'
     + '<button type="button" data-muat style="padding:10px 14px;border:0;border-radius:9px;background:#2b7ee0;color:#fff;font-size:13px;font-weight:700">Muat Ulang</button>';
   el.querySelector('[data-nanti]').onclick = () => el.remove();
-  el.querySelector('[data-muat]').onclick = muat;
+  el.querySelector('[data-muat]').onclick = () => sebelumPergi(muat, { muat: true });
   document.body.appendChild(el);
 }
 

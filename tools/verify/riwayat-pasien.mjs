@@ -55,7 +55,7 @@ store.getPatient('p_2').allergies = 'Obat "X"';
 const { doctorEMRNew, doctorEMR } = await import('../../js/pages/doctor.js');
 const baru = doctorEMRNew({ patientId: 'p_2' });
 ok('kartu riwayat ada, sebelum Tipe Kunjungan', baru.includes('data-riwayat') && baru.indexOf('data-riwayat') < baru.indexOf('Tipe Kunjungan & Lokasi'));
-ok('riwayat dimuat saat halaman dibuka', /x-init="[^"]*muatRiwayat\(\)/.test(baru));
+ok('riwayat dimuat saat halaman dibuka', /x-init="mulaiHalaman\(\)"/.test(baru) && /mulaiHalaman\(\) \{[^"]*this\.muatRiwayat\(\)/.test(baru));
 ok('ringkasan juga ada di halaman rekam medis pasien', /x-init="[^"]*muatRiwayat\(\)/.test(doctorEMR({ patientId: 'p_2' })));
 
 console.log('\n' + (fails ? `❌ ${fails} gagal` : '✅ semua lolos'));
