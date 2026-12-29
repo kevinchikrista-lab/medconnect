@@ -10,6 +10,7 @@ const STATIC_ASSETS = [
   'js/lihat-akun.js',
   'js/app.js',
   'js/foto-resep.js',
+  'js/antrean-foto.js',
   'js/teks-resep.js',
   'js/kfa.js',
   'js/nama-obat.js',

@@ -107,6 +107,8 @@ window.__fotoResep = { siapkan: siapkanFotoResep, baca: bacaFotoResep, bacaTeks:
 export function fotoResepXData({ daftar, pasien, catatan }) {
   return `
     fotoOpen: false, fotoSibuk: false, fotoErr: '', fotoUrl: '', fotoObat: [], fotoNama: '', fotoCatatan: '', fotoKe: 0,
+    // Terisi bila fotonya dari antrean Resep Cepat (js/antrean-foto.js).
+    fotoAntre: '',
     teksMode: false, teksResep: '', teksPeringatan: '',
     get fotoNamaBeda() { return window.__fotoResep.namaBeda(this.fotoNama, ${pasien}); },
     async pilihFoto(input) {
@@ -127,6 +129,17 @@ export function fotoResepXData({ daftar, pasien, catatan }) {
       this.fotoSibuk = false;
       if (res.error) { this.fotoErr = res.error; return; }
       this.fotoObat = res.obat; this.fotoNama = res.nama; this.fotoCatatan = res.catatan;
+    },
+    async bukaFotoAntre(f) {
+      const ke = ++this.fotoKe;
+      this.teksMode = false; this.teksPeringatan = '';
+      this.fotoAntre = f.id; this.fotoUrl = f.dataUrl; this.fotoErr = ''; this.fotoObat = []; this.fotoNama = ''; this.fotoCatatan = '';
+      this.fotoSibuk = !f.hasil; this.fotoOpen = true;
+      const res = f.hasil || await window.__fotoResep.baca(f.dataUrl);
+      if (ke !== this.fotoKe) return;
+      this.fotoSibuk = false;
+      if (res.error) { this.fotoErr = res.error; return; }
+      this.fotoObat = JSON.parse(JSON.stringify(res.obat)); this.fotoNama = res.nama; this.fotoCatatan = res.catatan;
     },
     bukaTeks() {
       this.fotoKe++;
@@ -176,7 +189,7 @@ export function fotoResepModal(pasien) {
               </div>
               <div x-show="!teksMode">
                 <a x-show="fotoUrl" :href="fotoUrl" download="resep.jpg" class="block"><img :src="fotoUrl" alt="Foto resep" class="w-full max-h-[34vh] md:max-h-[68vh] object-contain rounded-xl bg-slate-100"></a>
-                <p class="text-[11px] text-gray-400 mt-1">Foto dibaca oleh Google Gemini dan tidak disimpan di MedConnect.</p>
+                <p class="text-[11px] text-gray-400 mt-1" x-text="'Foto dibaca oleh Google Gemini dan ' + (fotoAntre ? 'tersimpan di perangkat ini sampai resepnya dikirim.' : 'tidak disimpan di MedConnect.')"></p>
               </div>
               <div>
                 <p x-show="fotoSibuk" class="text-sm text-gray-500 py-6 text-center">Membaca resep, biasanya kurang dari satu menit...</p>
