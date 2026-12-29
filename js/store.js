@@ -3412,7 +3412,8 @@ class Store {
         const galat = 'Resep ' + (rx.rx_number || '') + ' belum tersambung ke rekam medis ini. Sambungkan lewat menu Kewajiban RM.';
         if (String(id).startsWith('id_') || String(recordId).startsWith('id_')) return { error: galat };
         const r = await supabase.update('prescriptions', id, { record_id: recordId });
-        if (r && r.error) return { error: galat };
+        // Yang ditolak aturan akses dijawab kosong, tanpa galat.
+        if (!r || r.error || r.record_id !== recordId) return { error: galat };
       }
       rx.record_id = recordId;
       this._save();

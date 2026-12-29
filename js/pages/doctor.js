@@ -1173,6 +1173,7 @@ export function doctorEMR(params) {
           <a href="#/doctor/emr/${patient.id}/new" class="px-4 py-2 rounded-lg text-sm font-medium text-white" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">+ Kunjungan Baru</a>
         </div>
         <div x-show="activeTab==='records'">
+          ${kartuResepLepas(patient.id, doc?.id)}
           ${records.length === 0 ? '<div class="bg-white rounded-xl border border-gray-100 p-8 text-center text-gray-400">Belum ada rekam medis</div>' :
           records.map(r => {
             const doctor = store.getDoctor(r.doctor_id);
@@ -2898,7 +2899,65 @@ function hasilSimpanKunjungan(patientId, tampil, tagihan = false) {
 // Resepnya dikirim tanpa record_id, sehingga masuk Kewajiban RM dan Kunjungan
 // Hari Ini sampai rekam medisnya diisi. Kunjungan Baru lalu menyambungkannya
 // sendiri (store.rmDebtsForVisit); resepnya tidak pernah dikirim ulang.
+// Kalau rekam medisnya sudah lebih dulu ada, resepnya langsung digabungkan ke
+// sana; yang terlanjur terpisah digabungkan dari halaman pasien (kartuResepLepas).
 // ===========================================================================
+function pilihanRm(patientId) {
+  return store.getRecords(patientId).slice(0, 20).map(r => ({
+    id: r.id, tanggal: String(r.visit_date || '').slice(0, 10),
+    label: (r.visit_date ? formatDate(r.visit_date) : 'Tanpa tanggal') + ' - ' + (r.diagnosis || r.anamnesis || 'Kunjungan'),
+  }));
+}
+
+// Rekam medis dokter ini di tanggal itu, hanya bila tepat satu: yang lebih dari
+// satu tidak ditebak.
+function rmSehari(patientId, doctorId, tanggal) {
+  const r = store.getRecords(patientId).filter(x => x.doctor_id === doctorId && String(x.visit_date || '').slice(0, 10) === tanggal);
+  return r.length === 1 ? r[0].id : '';
+}
+
+// Resep pasien ini yang belum tergabung ke rekam medis mana pun.
+function kartuResepLepas(patientId, doctorId) {
+  // Lewat window: isinya teks bebas dan tidak boleh ditulis ke dalam x-data.
+  window.__resepLepas = () => store.rmDebtsForDoctor(doctorId).filter(h => h.kind === 'rx' && h.patient_id === patientId)
+    .map(h => ({ id: h.id, label: h.label, detail: h.detail, tanggal: tanggalHari(h.date), rm: rmSehari(patientId, doctorId, h.date) }));
+  window.__pilihanRm = () => pilihanRm(patientId);
+  return `
+        <div data-resep-lepas x-data="{
+          lepas: window.__resepLepas(), daftarRm: window.__pilihanRm(), sibuk: false,
+          // Halaman bisa tergambar sebelum data server selesai dimuat.
+          async muatLepas() {
+            await window.__store.muatAwal;
+            this.daftarRm = window.__pilihanRm(); this.lepas = window.__resepLepas();
+          },
+          async gabungkan(x) {
+            if (!x.rm || this.sibuk) return;
+            this.sibuk = true;
+            const r = await window.__store.linkRecordTo('rx', x.id, x.rm).catch(e => ({ error: e.message }));
+            this.sibuk = false;
+            if (r.error) { window.__showToast && window.__showToast('Belum tergabung', r.error); return; }
+            window.__showToast && window.__showToast('Tergabung', x.label + ' sudah masuk ke rekam medis.');
+            window.__rerender && window.__rerender();
+          }
+        }" x-init="muatLepas()" x-show="lepas.length" x-cloak class="mb-4 px-4 py-3 rounded-2xl bg-amber-50 border border-amber-200">
+          <p class="text-sm font-bold text-amber-900" x-text="lepas.length + ' resep belum tergabung ke rekam medis'"></p>
+          <template x-for="x in lepas" :key="x.id">
+            <div class="mt-3 pt-3 border-t border-amber-200">
+              <p class="text-[13px] font-semibold text-amber-900" x-text="x.tanggal"></p>
+              <p class="text-xs text-amber-900 break-words" x-text="x.label + ': ' + x.detail"></p>
+              <div class="flex flex-wrap gap-2 mt-2">
+                <select x-show="daftarRm.length" x-model="x.rm" aria-label="Pilih rekam medis" class="flex-1 min-w-[200px] px-3 py-2 border border-amber-300 rounded-lg text-sm bg-white">
+                  <option value="">Pilih rekam medis...</option>
+                  <template x-for="k in daftarRm" :key="k.id"><option :value="k.id" :selected="k.id === x.rm" x-text="k.label"></option></template>
+                </select>
+                <button type="button" x-show="daftarRm.length" @click="gabungkan(x)" :disabled="!x.rm || sibuk" class="px-3 py-2 rounded-lg text-xs font-semibold text-white bg-teal-600 disabled:opacity-50">Gabungkan</button>
+                <a :href="'#/doctor/emr/${patientId}/new/rx/' + x.id" class="px-3 py-2 rounded-lg text-xs font-semibold text-amber-900 bg-white border border-amber-300">Buat RM dari Resep Ini</a>
+              </div>
+            </div>
+          </template>
+        </div>`;
+}
+
 function tombolResepCepat(href) {
   return `<a href="${href}" class="px-4 py-2 rounded-lg text-sm font-medium text-purple-700 bg-purple-50 border border-purple-200 hover:bg-purple-100 transition inline-flex items-center gap-1.5"><span class="ms text-[18px]">bolt</span>Resep Cepat</a>`;
 }
@@ -2913,11 +2972,13 @@ export function doctorResepCepat(params = {}) {
   const age = calculateAge(patient.birth_date);
   const kunci = 'pasien:' + patient.id;
   const sudahAda = store.rmDebtsForVisit(doc?.id, patient.id);
+  // Pasien yang sudah diperiksa hari ini: resepnya bagian dari kunjungan itu.
+  window.__rmResepCepat = () => ({ daftar: pilihanRm(patient.id), hariIni: rmSehari(patient.id, doc?.id, todayLocal()) });
   rxSetup(doc, patient, '');
   return `
   <div x-data="{
     sideOpen: window.innerWidth > 1024,
-    adaDraf: false, sending: false, terkirim: null, error: '',
+    adaDraf: false, sending: false, terkirim: null, error: '', daftarRm: window.__rmResepCepat().daftar, rmId: window.__rmResepCepat().hariIni, rmDipilih: false,
     ${drafXData(kunci)}
     ${riwayatXData(patient.id)}
     ${rxXData({ doc, patient, items: '[window.__obatKosong()]', notes: "''", alergi: 'this.riw.alergi' })}
@@ -2927,7 +2988,15 @@ export function doctorResepCepat(params = {}) {
       if (this.items.some(i => !i.frequency)) k.push('signa');
       return k;
     },
+    // Halaman bisa tergambar sebelum data server selesai dimuat.
+    async muatRm() {
+      await window.__store.muatAwal;
+      const r = window.__rmResepCepat();
+      this.daftarRm = r.daftar;
+      if (!this.rmDipilih && !this.sending && !this.terkirim) this.rmId = r.hariIni;
+    },
     async mulai() {
+      this.muatRm();
       this.bukaDraf();
       await this.muatRiwayat();
       // Yang kosong cukup terlihat belum dicatat; formulirnya dibuka bila perlu.
@@ -2937,7 +3006,7 @@ export function doctorResepCepat(params = {}) {
       if (this.sending || this.terkirim || this.kurang.length || !this.rxAlergiSetuju()) return;
       this.sending = true; this.error = '';
       if (!(await this.simpanRiwayat())) window.__showToast && window.__showToast('Riwayat belum tersimpan', this.riw.galat);
-      const r = await this.kirimRx(null, this.items);
+      const r = await this.kirimRx(this.rmId || null, this.items);
       this.sending = false; this.kirimOpen = false;
       if (r.success) { this.terkirim = r.rx; window.__store.deleteRxDraft('${kunci}'); return; }
       this.error = (r.error || 'Gagal menyimpan resep ke server.') + ' Obatnya masih tersimpan di perangkat ini. Tekan Kirim E-Resep untuk mencoba lagi.';
@@ -2979,6 +3048,14 @@ export function doctorResepCepat(params = {}) {
           </div>
           ${rxDaftarObat()}
         </div>
+        <div data-pilih-rm x-show="daftarRm.length" x-cloak class="bg-white border border-slate-100 rounded-3xl p-4 mb-4">
+          <label for="rc-rm" class="block font-semibold text-gray-800">Gabungkan ke Rekam Medis</label>
+          <p class="text-xs text-gray-600 mt-0.5 mb-2" x-text="rmId ? 'Resep ini langsung masuk ke rekam medis yang dipilih.' : 'Rekam medisnya diisi belakangan dan masuk Kewajiban RM.'"></p>
+          <select id="rc-rm" x-model="rmId" @change="rmDipilih = true" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-teal-400/50">
+            <option value="">Belum ada, isi belakangan</option>
+            <template x-for="k in daftarRm" :key="k.id"><option :value="k.id" :selected="k.id === rmId" x-text="k.label"></option></template>
+          </select>
+        </div>
         <div class="flex flex-wrap items-center justify-end gap-3">
           <p x-show="kurang.length" class="text-xs text-gray-600" x-text="'Belum diisi: ' + kurang.join(', ')"></p>
           <button type="button" data-simpan @click="kirimOpen = true" :disabled="sending || !!terkirim || !!kurang.length" class="w-full sm:w-auto px-5 py-3 rounded-xl text-sm font-semibold text-white disabled:opacity-50" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">Kirim E-Resep</button>
@@ -2992,11 +3069,11 @@ export function doctorResepCepat(params = {}) {
             <div class="w-16 h-16 rounded-full bg-green-100 flex items-center justify-center mx-auto mb-4"><span class="ms text-[32px] text-green-700">check</span></div>
             <h3 class="text-lg font-bold text-gray-800 mb-2" x-text="rxTarget === 'luar' ? 'Resep Luar Dibuat' : 'Resep Terkirim ke Apotek'"></h3>
             <p class="text-sm text-gray-600" x-text="terkirim && (terkirim.rx_number + ' untuk ' + window.__rxPasienNama)"></p>
-            <p class="text-sm text-gray-600 mt-2 mb-5">Rekam medisnya belum diisi. Pengingatnya ada di Kunjungan Hari Ini dan Kewajiban RM.</p>
+            <p class="text-sm text-gray-600 mt-2 mb-5" x-text="terkirim && terkirim.record_id ? 'Resep sudah tergabung ke rekam medis yang dipilih.' : 'Rekam medisnya belum diisi. Pengingatnya ada di Kunjungan Hari Ini dan Kewajiban RM.'"></p>
             <div class="space-y-2">
-              <a :href="terkirim ? '#/doctor/emr/${patient.id}/new/rx/' + terkirim.id : '#'" class="block w-full py-2.5 rounded-xl text-sm font-semibold text-white" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">Isi Rekam Medis Sekarang</a>
+              <a :href="!terkirim ? '#' : '#/doctor/emr/${patient.id}' + (terkirim.record_id ? '' : '/new/rx/' + terkirim.id)" class="block w-full py-2.5 rounded-xl text-sm font-semibold text-white" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)" x-text="terkirim && terkirim.record_id ? 'Lihat Rekam Medis' : 'Isi Rekam Medis Sekarang'"></a>
               <button type="button" @click="window.__printResep(terkirim.id)" class="w-full py-2.5 rounded-xl text-sm font-medium text-purple-700 bg-purple-50 hover:bg-purple-100">Cetak Resep</button>
-              <a href="#/doctor/resep-cepat" class="block w-full py-2.5 rounded-xl text-sm font-medium text-gray-600 border border-gray-200">Nanti Saja, Pasien Berikutnya</a>
+              <a href="#/doctor/resep-cepat" class="block w-full py-2.5 rounded-xl text-sm font-medium text-gray-600 border border-gray-200">Pasien Berikutnya</a>
             </div>
           </div>
         </div>

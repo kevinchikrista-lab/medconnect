@@ -13,7 +13,7 @@ const { supabase } = await import('../../js/supabase.js');
 window.__store = store;
 sessionStorage.setItem('medconnect_user', JSON.stringify({ id: 'u_doc1', role: 'doctor' }));
 await import('../../js/rekam-suara.js');
-const { doctorResepCepat, doctorEMRNew, doctorPrescriptions, doctorRmDebt } = await import('../../js/pages/doctor.js');
+const { doctorResepCepat, doctorEMRNew, doctorPrescriptions, doctorRmDebt, doctorEMR } = await import('../../js/pages/doctor.js');
 
 let fails = 0;
 const ok = (n, c) => { if (!c) fails++; console.log(`  ${c ? '✅' : '❌'} ${n}`); };
@@ -90,6 +90,29 @@ CONFIG.DEMO_MODE = false; const up = supabase.update; supabase.update = async ()
 const t = await store.linkRecordTo('rx', 'rx_k3', susul.rmBaru.id).catch(e => ({ error: e.message }));
 CONFIG.DEMO_MODE = true; supabase.update = up;
 ok('tautan yang gagal di server dilaporkan dan tetap jadi kewajiban', !!t.error && !store.data.prescriptions.find(r => r.id === 'rx_k3').record_id);
+
+// Rekam medis sudah lebih dulu ada: resepnya langsung digabungkan
+store.data.medical_records = store.data.medical_records.filter(r => r.patient_id !== P).concat({ id: 'mr_kini', patient_id: P, doctor_id: dok, visit_date: hariIni, diagnosis: 'Faringitis' }, { id: 'mr_tadi', patient_id: P, doctor_id: dok, visit_date: tgl, diagnosis: 'ISPA' });
+f = await bukaResep();
+ok('Resep Cepat memilih rekam medis hari ini', f.rmId === 'mr_kini' && doctorResepCepat({ patientId: P }).includes('data-pilih-rm'));
+f.items = [obat('Paracetamol')]; f.rxTarget = 'luar'; await f.kirim();
+ok('resepnya langsung tergabung dan tidak menjadi kewajiban', f.terkirim.record_id === 'mr_kini' && !store.rmDebtsForDoctor(dok).some(h => h.id === f.terkirim.id));
+f = await bukaResep(); f.rmId = ''; f.items = [obat('Paracetamol')]; f.rxTarget = 'luar'; await f.kirim();
+ok('bisa tetap dipilih isi belakangan', !f.terkirim.record_id && store.rmDebtsForDoctor(dok).some(h => h.id === f.terkirim.id));
+
+// Resep yang terlanjur terpisah, digabungkan dari halaman pasien
+const lepasXdata = () => { const m = doctorEMR({ patientId: P }).match(/data-resep-lepas x-data="([\s\S]*?)" x-init=/); return m && new Function('window', 'return (' + m[1] + ')')(window); };
+let kl = lepasXdata();
+const k3 = kl.lepas.find(x => x.id === 'rx_k3');
+ok('halaman pasien menawarkan resep lepas dengan rekam medis di tanggal yang sama', k3.rm === 'mr_tadi' && kl.lepas.some(x => x.id === f.terkirim.id && x.rm === 'mr_kini'));
+await kl.gabungkan(k3);
+ok('tergabung dari halaman pasien', store.data.prescriptions.find(r => r.id === 'rx_k3').record_id === 'mr_tadi' && !lepasXdata().lepas.some(x => x.id === 'rx_k3'));
+store.data.medical_records.push({ id: 'mr_kini2', patient_id: P, doctor_id: dok, visit_date: hariIni, diagnosis: 'Kontrol' });
+ok('dua rekam medis di hari yang sama tidak ditebak', (await bukaResep()).rmId === '' && lepasXdata().lepas.find(x => x.id === f.terkirim.id).rm === '');
+CONFIG.DEMO_MODE = false; supabase.update = async () => ({ success: true });
+const kosong = await store.linkRecordTo('rx', f.terkirim.id, 'mr_kini').catch(e => ({ error: e.message }));
+CONFIG.DEMO_MODE = true; supabase.update = up;
+ok('server menjawab tanpa mengubah apa pun: dilaporkan gagal', !!kosong.error && !f.terkirim.record_id);
 
 const pagi = '2026-09-08T01:00:00Z', siang = '2026-09-08T05:00:00Z';
 const st = (c, a, r, x) => mergeKunjunganHariIni(c, a, r, x)[0].status;
