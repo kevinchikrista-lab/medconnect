@@ -3214,9 +3214,9 @@ function resepCepatPilihPasien(doc) {
           <div class="space-y-3">
             <template x-for="f in foto" :key="f.id">
               <div class="bg-white border border-slate-100 rounded-2xl p-3">
-                <div class="flex gap-3">
-                  <img :src="f.dataUrl" alt="Foto resep" class="w-20 h-24 object-cover rounded-lg bg-slate-100 shrink-0">
-                  <div class="flex-1 min-w-0">
+                <div>
+                  <button type="button" data-foto-utuh @click="window.__lihatFotoResep(f.dataUrl)" class="block w-full mb-2"><img :src="f.dataUrl" alt="Foto resep" class="w-full max-h-[50vh] object-contain rounded-lg bg-slate-100"><span class="block text-xs font-semibold text-teal-700 mt-1.5">Ketuk foto untuk memperbesar</span></button>
+                  <div class="min-w-0">
                     <p class="text-sm font-semibold text-gray-800 break-words" x-text="f.hasil ? (f.hasil.nama || 'Nama tidak terbaca') : f.galat ? 'Belum terbaca' : f.dibaca ? 'Sedang dibaca...' : 'Menunggu dibaca'"></p>
                     <p class="text-xs text-gray-500" x-text="jamFoto(f)"></p>
                     <p x-show="f.hasil" class="text-xs text-gray-700 mt-1 break-words" x-text="f.hasil ? (f.hasil.obat.map(o => o.drug_name).filter(Boolean).join(', ') || 'Tidak ada obat yang terbaca') : ''"></p>
@@ -3243,7 +3243,7 @@ function resepCepatPilihPasien(doc) {
         </div>
         <template x-if="fotoCocok">
           <div data-sedang-cocok class="flex items-center gap-3 bg-teal-50 border border-teal-200 rounded-2xl p-3 mb-4">
-            <img :src="fotoCocok.dataUrl" alt="Foto resep" class="w-16 h-20 object-cover rounded-lg shrink-0">
+            <button type="button" aria-label="Perbesar foto" @click="window.__lihatFotoResep(fotoCocok.dataUrl)" class="shrink-0"><img :src="fotoCocok.dataUrl" alt="Foto resep" class="w-24 h-28 object-contain rounded-lg bg-slate-100"></button>
             <div class="flex-1 min-w-0">
               <p class="text-sm font-semibold text-gray-800">Pilih pasien untuk foto ini</p>
               <p class="text-xs text-gray-700 break-words" x-text="fotoCocok.hasil && fotoCocok.hasil.nama ? 'Nama di resep: ' + fotoCocok.hasil.nama : jamFoto(fotoCocok)"></p>
