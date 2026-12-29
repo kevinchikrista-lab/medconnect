@@ -99,6 +99,33 @@ export function namaBeda(diFoto, pasien) {
   return a.length > 0 && b.length > 0 && !a.some(k => b.includes(k));
 }
 
+// Foto utuh selayar penuh. Diketuk: diperbesar dan bisa digeser; diketuk lagi:
+// kembali utuh.
+window.__lihatFotoResep = url => {
+  const el = document.createElement('div');
+  el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Foto resep'); el.dataset.fotoPenuh = '';
+  el.style.cssText = 'position:fixed;inset:0;z-index:9990;background:#000;overflow:auto;-webkit-overflow-scrolling:touch';
+  const img = document.createElement('img');
+  img.src = url; img.alt = 'Foto resep';
+  let besar = false;
+  const atur = () => { img.style.cssText = besar ? 'display:block;width:250%;max-width:none;height:auto;cursor:zoom-out' : 'display:block;width:100%;height:100%;object-fit:contain;cursor:zoom-in'; };
+  img.onclick = e => {
+    const k = img.getBoundingClientRect(), x = (e.clientX - k.left) / k.width, y = (e.clientY - k.top) / k.height;
+    besar = !besar; atur();
+    if (besar) { el.scrollLeft = x * img.offsetWidth - el.clientWidth / 2; el.scrollTop = y * img.offsetHeight - el.clientHeight / 2; }
+  };
+  atur();
+  const tutup = document.createElement('button');
+  tutup.type = 'button'; tutup.textContent = 'Tutup';
+  tutup.style.cssText = 'position:fixed;right:12px;top:calc(12px + env(safe-area-inset-top, 0px));padding:10px 16px;border-radius:12px;background:#fff;color:#12203a;font-weight:600;font-size:14px';
+  const pergi = () => { el.remove(); window.removeEventListener('hashchange', pergi); document.removeEventListener('keydown', esc); };
+  const esc = e => { if (e.key === 'Escape') pergi(); };
+  tutup.onclick = pergi;
+  window.addEventListener('hashchange', pergi); document.addEventListener('keydown', esc);
+  el.append(img, tutup);
+  document.body.appendChild(el);
+};
+
 window.__fotoResep = { siapkan: siapkanFotoResep, baca: bacaFotoResep, bacaTeks: bacaTeksResep, jadiItem: jadiItemResep, namaBeda };
 
 // Potongan x-data. daftar = jalur ke array obat di formulirnya, pasien =
@@ -188,7 +215,7 @@ export function fotoResepModal(pasien) {
                 <p class="text-[11px] text-gray-400 mt-1">Teks dipisahkan di perangkat ini, tidak dikirim ke AI.</p>
               </div>
               <div x-show="!teksMode">
-                <a x-show="fotoUrl" :href="fotoUrl" download="resep.jpg" class="block"><img :src="fotoUrl" alt="Foto resep" class="w-full max-h-[34vh] md:max-h-[68vh] object-contain rounded-xl bg-slate-100"></a>
+                <button type="button" x-show="fotoUrl" @click="window.__lihatFotoResep(fotoUrl)" class="block w-full"><img :src="fotoUrl" alt="Foto resep" class="w-full max-h-[45vh] md:max-h-[68vh] object-contain rounded-xl bg-slate-100"><span class="block text-xs font-semibold text-teal-700 mt-1.5">Ketuk foto untuk memperbesar</span></button>
                 <p class="text-[11px] text-gray-400 mt-1" x-text="'Foto dibaca oleh Google Gemini dan ' + (fotoAntre ? 'tersimpan di perangkat ini sampai resepnya dikirim.' : 'tidak disimpan di MedConnect.')"></p>
               </div>
               <div>
