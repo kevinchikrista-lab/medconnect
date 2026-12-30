@@ -2719,10 +2719,10 @@ function rxXData({ doc, patient, items, notes, alergi }) {
     teksWa(nomor) {
       return window.__resepWa.teks({ ...window.__rxWa, nomor, pasien: window.__rxPasienNama, items: this.items, catatan: this.notes, jasa: this.serviceFeeEnabled ? this.serviceFee : 0, alamat: this.rxTarget === 'apotek' && this.delivery_method === 'delivery' ? this.delivery_address : '' });
     },
-    get waResep() { return 'https://wa.me/?text=' + encodeURIComponent(this.teksWa((this.terkirim || {}).rx_number)); },
+    get waResep() { return window.__resepWa.href(this.teksWa((this.terkirim || {}).rx_number)); },
     async salinWa() {
       const ok = await window.__resepWa.salin(this.teksWa((this.terkirim || {}).rx_number));
-      window.__showToast && window.__showToast(ok ? 'Teks resep disalin' : 'Belum tersalin', ok ? 'Buka WhatsApp lalu tempel di chatnya.' : 'Browser ini menolak menyalin. Pakai Buka WhatsApp.');
+      window.__showToast && window.__showToast(ok ? 'Teks resep disalin' : 'Belum tersalin', ok ? 'Buka WhatsApp Business lalu tempel di chatnya.' : 'Browser ini menolak menyalin. Pakai Buka WA Business.');
     },
     async kirimRx(recordId, obat) {
       const isLuar = this.rxTarget === 'luar';
@@ -2868,11 +2868,11 @@ function rxKirimModal(kirim, sibuk) {
                 <textarea x-model="notes" rows="2" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50 resize-none" placeholder="Instruksi khusus untuk apoteker..."></textarea>
               </div>
               <div data-wa-resep>
-                <h4 class="text-sm font-semibold text-gray-800">Lewat WhatsApp</h4>
+                <h4 class="text-sm font-semibold text-gray-800">Lewat WhatsApp Business</h4>
                 <p class="text-xs text-gray-600 mt-0.5 mb-2">Berisi nama pasien, obat, jasa dokter, dan keterangan. Menyalin belum mencatat resepnya, jadi tetap pilih tujuannya lalu kirim.</p>
                 <div class="flex gap-2">
                 <button type="button" data-salin-wa @click="salinWa()" class="flex-1 px-3 py-2.5 rounded-lg text-sm font-medium text-green-800 bg-green-50 border border-green-200">Salin Teks</button>
-                <a data-buka-wa :href="waResep" target="_blank" rel="noopener" class="flex-1 px-3 py-2.5 rounded-lg text-sm font-medium text-center text-white bg-[#158a54]">Buka WhatsApp</a>
+                <a data-buka-wa :href="waResep" target="_blank" rel="noopener" class="flex-1 px-3 py-2.5 rounded-lg text-sm font-medium text-center text-white bg-[#158a54]">Buka WA Business</a>
               </div>
               </div>
             </div>
@@ -3183,7 +3183,7 @@ export function doctorResepCepat(params = {}) {
               <button type="button" @click="window.__printResep(terkirim.id)" class="w-full py-2.5 rounded-xl text-sm font-medium text-purple-700 bg-purple-50 hover:bg-purple-100">Cetak Resep</button>
               <div class="flex gap-2">
                 <button type="button" data-salin-wa @click="salinWa()" class="flex-1 py-2.5 rounded-xl text-sm font-medium text-green-800 bg-green-50 border border-green-200">Salin Teks</button>
-                <a data-buka-wa :href="waResep" target="_blank" rel="noopener" class="flex-1 py-2.5 rounded-xl text-sm font-medium text-center text-white bg-[#158a54]">Buka WhatsApp</a>
+                <a data-buka-wa :href="waResep" target="_blank" rel="noopener" class="flex-1 py-2.5 rounded-xl text-sm font-medium text-center text-white bg-[#158a54]">Buka WA Business</a>
               </div>
               <a href="#/doctor/resep-cepat" class="block w-full py-2.5 rounded-xl text-sm font-medium text-gray-600 border border-gray-200">Pasien Berikutnya</a>
             </div>
