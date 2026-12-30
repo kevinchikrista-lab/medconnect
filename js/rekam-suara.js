@@ -343,8 +343,8 @@ export function suaraXData(patientId) {
   return `suara: { status: 'siap', detik: 0, pesan: '', galat: '', bisaUlang: false, adaLain: false }, suaraTanya: false, suaraHasil: null,
     get suaraSibuk() { return ['izin', 'merekam', 'jeda', 'memproses'].includes(this.suara.status); },
     get suaraJam() { const d = this.suara.detik; return String(Math.floor(d / 60)).padStart(2, '0') + ':' + String(d % 60).padStart(2, '0'); },
-    pasangSuara() { window.__suara.pasang('${patientId}', s => { this.suara = s; }, h => { window.__jaga.tandai(); this.suaraHasil = window.__suara.tuang(this, h); const aman = window.__jaga.tulis(); if (!this.saran) this.mintaSaran(); return aman; }); },
-    mulaiSuara() { this.suaraTanya = false; this.suaraHasil = null; window.__suara.mulai('${patientId}'); },
+    pasangSuara() { window.__suara.pasang('${patientId}', s => { this.suara = s; this.saranBerkala(); }, h => { window.__jaga.tandai(); this.suaraHasil = window.__suara.tuang(this, h); const aman = window.__jaga.tulis(); this.mintaSaran(true); return aman; }); },
+    mulaiSuara() { this.suaraTanya = false; this.suaraHasil = null; this.saranDetik = 0; window.__suara.mulai('${patientId}'); },
     buangSuara() { if (confirm('Hapus rekaman ini? Isinya tidak bisa dikembalikan.')) window.__suara.buang(); },
     ${saranXData(patientId)}`;
 }

@@ -67,6 +67,31 @@ ok('fungsi belum dipasang: ada pesannya, saran lama tetap ada', /belum dipasang/
 jawaban = () => J({ ok: true, hasil: { ...saran, cukup_bahan: false } }); f = formulir(); await f.mintaSaran();
 ok('bahan belum cukup: tidak menampilkan saran', !f.saran && /belum cukup jelas/.test(f.saranGalat));
 
+console.log('\n=== (2b) MUNCUL SENDIRI ===');
+let jumlah = 0;
+jawaban = () => { jumlah++; return J({ ok: true, hasil: saran }); };
+const jalan = async (f, dari, sampai, status = 'merekam') => {
+  for (let d = dari; d <= sampai; d++) { rekaman = { suara: new Blob(['abc'], { type: 'audio/webm' }), detik: d }; f.suara = { ...f.suara, status, detik: d }; f.saranBerkala(); while (f.saranSibuk) await new Promise(r => setTimeout(r)); }
+};
+f = formulir(); await jalan(f, 1, 59);
+ok('menit pertama belum meminta apa pun', jumlah === 0);
+await jalan(f, 60, 60);
+ok('muncul sendiri di menit pertama tanpa ditekan', jumlah === 1 && f.saran.detik === 60);
+await jalan(f, 61, 900);
+ok('kunjungan 15 menit: 5 permintaan, bukan tiap detik', jumlah === 5 && f.saran.detik === 900);
+await jalan(f, 901, 3600);
+ok('rekaman 60 menit: paling banyak 8 permintaan', jumlah === 8);
+f = formulir(); jumlah = 0; await jalan(f, 60, 200, 'jeda');
+ok('selagi dijeda tidak meminta', jumlah === 0);
+f.visitType = 'vaccination'; await jalan(f, 60, 200); f.visitType = ''; f.saved = true; await jalan(f, 60, 200);
+ok('vaksinasi atau sudah disimpan: tidak meminta', jumlah === 0);
+f = formulir(); await jalan(f, 100, 100); await f.mintaSaran(); jumlah = 0; await jalan(f, 101, 179);
+ok('sesudah diminta dengan tombol, menunggu jadwal berikutnya', jumlah === 0);
+jawaban = () => J({ ok: true, hasil: { ...saran, cukup_bahan: false } }); f = formulir(); await jalan(f, 60, 60);
+ok('bahan belum cukup: diam, tanpa pesan merah', !f.saran && !f.saranGalat);
+jawaban = () => J({ error: 'Layanan Gemini sedang sibuk.' }, 502); await jalan(f, 180, 180);
+ok('gagal: pesannya tetap terlihat', /sibuk/.test(f.saranGalat));
+
 console.log('\n=== (3) EDGE FUNCTION ===');
 let layani, env, profil, jawabGemini, panggil;
 global.Deno = { serve: h => { layani = h; }, env: { get: k => env[k] } };
