@@ -2260,18 +2260,20 @@ class Store {
     return null;
   }
 
-  // Resep tidak punya kolom tanggal, jadi disaring dari jam 00.00 waktu
-  // setempat.
-  async _muatResepHariIni() {
+  // Resep dan pasien tidak punya kolom tanggal, jadi disaring dari jam 00.00
+  // waktu setempat.
+  async _muatDibuatHariIni(tabel, ubah = x => x) {
     if (CONFIG.DEMO_MODE) return null;
     const awal = new Date(todayLocal() + 'T00:00:00').toISOString();
-    const r = await supabase.selectStrict('prescriptions', {}, { created_at: awal });
-    if (r.error) { console.warn('Gagal memuat resep hari ini:', r.error); return r.error; }
+    const r = await supabase.selectStrict(tabel, {}, { created_at: awal });
+    if (r.error) { console.warn(`Gagal memuat ${tabel} hari ini:`, r.error); return r.error; }
     const ada = new Set(r.rows.map(x => x.id));
-    this.data.prescriptions = [...r.rows, ...(this.data.prescriptions || []).filter(x => !ada.has(x.id))];
+    this.data[tabel] = [...r.rows.map(ubah), ...(this.data[tabel] || []).filter(x => !ada.has(x.id))];
     this._save();
     return null;
   }
+
+  _muatPasienBaru() { return this._muatDibuatHariIni('patients', p => ({ ...p, user_id: p.profile_id })); }
 
   // Segarkan semua sumber "Kunjungan Hari Ini". Mengembalikan true kalau
   // semuanya berhasil dimuat.
@@ -2282,7 +2284,8 @@ class Store {
       this._muatHariIni('medical_records', 'visit_date'),
       this._muatHariIni('appointments', 'date'),
       this._muatHariIni('visit_charges', 'visit_date'),
-      this._muatResepHariIni(),
+      this._muatDibuatHariIni('prescriptions'),
+      this._muatPasienBaru(),
     ]);
     // Aplikasi yang baru dibuka belum tentu selesai memuat data pasien; tanpa
     // menunggunya, barisnya tampil tanpa nama.
@@ -2293,11 +2296,11 @@ class Store {
   // Kasir tidak membaca rekam medis, resep, dan jadwal. Server memberikan
   // baris hari ini tanpa isinya, cukup untuk menyusun status.
   async _muatKunjunganDepan() {
-    const [galat, r] = await Promise.all([this._muatHariIni('patient_checkins', 'visit_date'), supabase.rpc('kunjungan_depan', {})]);
+    const [galat, r, galatPasien] = await Promise.all([this._muatHariIni('patient_checkins', 'visit_date'), supabase.rpc('kunjungan_depan', {}), this._muatPasienBaru()]);
     if (!r || !Array.isArray(r.medical_records)) { console.warn('Gagal memuat kunjungan hari ini:', r); return false; }
     ['medical_records', 'prescriptions', 'appointments', 'visit_charges'].forEach(k => { this.data[k] = r[k] || []; });
     if (this.muatAwal && this.kunjunganHariIni().some(k => !this.getPatient(k.patient_id))) await this.muatAwal;
-    return !galat;
+    return !galat && !galatPasien;
   }
 
   // Semua pasien yang berkunjung hari ini, dari cache lokal. Dengan doctorId:
@@ -2313,6 +2316,17 @@ class Store {
       (this.data.prescriptions || []).filter(rx => milik(rx) && this._resepTanpaRm(rx) && tanggalLokal(rx.created_at) === hariIni),
       (this.data.visit_charges || []).filter(t => t.visit_date === hariIni && milik(t)),
     );
+  }
+  // Pasien yang didaftarkan hari ini, terbaru dulu. `berkunjung` dilihat dari
+  // SEMUA dokter, dan rekam medis bertanggal lain ikut dihitung: pasien baru
+  // yang kunjungannya dicatat mundur tidak terlupa.
+  pasienBaruHariIni() {
+    const hariIni = todayLocal();
+    const baru = (this.data.patients || []).filter(p => p.created_at && tanggalLokal(p.created_at) === hariIni);
+    if (!baru.length) return [];
+    const ada = new Set([...this.kunjunganHariIni(), ...(this.data.medical_records || [])].map(x => x.patient_id));
+    return baru.map(p => ({ id: p.id, full_name: p.full_name || '', rm_number: p.rm_number || '', created_at: p.created_at, berkunjung: ada.has(p.id) }))
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
   }
   statusKunjungan(k) { return statusKunjungan(k); }
   ttvPerluCepat(k) { return ttvPerluCepat(k); }
