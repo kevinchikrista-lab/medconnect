@@ -308,7 +308,9 @@ window.posApp = function () {
 
     // ---- menunggu pembayaran ----
     async loadAntre() {
-      const r = await rpc('kunjungan_kasir', {});
+      let r = await rpc('kunjungan_kasir_umroh', {});
+      // supabase-kasir-admin-depan.sql belum dijalankan: daftar tanpa tanda umroh.
+      if (r.error) r = await rpc('kunjungan_kasir', {});
       this.antreErr = r.error ? 'Daftar pasien gagal dimuat: ' + r.error : '';
       if (!r.error) this.antre = Array.isArray(r.data) ? r.data : [];
     },
@@ -328,7 +330,10 @@ window.posApp = function () {
         const b = i.active && this.items.find(x => x.id === i.item_id);
         if (!b) { hilang.push(i.name || 'item'); return; }
         this.add(b, i.with_service);
-        this.cart[this.cart.length - 1].qty = Number(i.qty);
+        const l = this.cart[this.cart.length - 1]; l.qty = Number(i.qty);
+        // Harga khusus travel: diskon yang namanya sama dengan travelnya.
+        const d = k.travel && this.discountsFor(i.item_id).find(x => String(x.name).trim().toLowerCase() === k.travel.trim().toLowerCase());
+        if (d) l.discount_id = d.id;
       });
       if (k.payment_type === 'bpjs') this.payments = [newPayment('bpjs')];
       if (hilang.length) this.payErr = 'Tidak dijual lagi, jadi tidak ikut: ' + hilang.join(', ');
@@ -811,8 +816,8 @@ function kasirHtml() {
       <template x-for="k in antre" :key="kunciAntre(k)">
         <div class="rounded-xl border p-3" :class="kunjungan && kunciAntre(kunjungan) === kunciAntre(k) ? 'border-brand bg-tint' : 'border-slate-200'">
           <button type="button" data-ambil @click="ambilKunjungan(k)" class="w-full text-left">
-            <span class="flex items-start justify-between gap-2"><span class="text-sm font-bold text-ink break-words" x-text="k.full_name"></span><span class="shrink-0 text-[11px] font-bold px-2 py-0.5 rounded-full" :class="k.payment_type === 'bpjs' ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-700'" x-text="k.payment_type === 'bpjs' ? 'BPJS' : 'UMUM'"></span></span>
-            <span class="block text-xs text-muted" x-text="[k.rm_number ? 'RM ' + k.rm_number : '', k.doctor_name].filter(Boolean).join(' · ')"></span>
+            <span class="flex items-start justify-between gap-2"><span class="text-sm font-bold text-ink break-words" x-text="k.full_name"></span><span class="shrink-0 text-[11px] font-bold px-2 py-0.5 rounded-full" :class="k.payment_type === 'bpjs' ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-700'" x-text="k.umroh ? 'UMROH' : k.payment_type === 'bpjs' ? 'BPJS' : 'UMUM'"></span></span>
+            <span class="block text-xs text-muted" x-text="[k.travel || '', k.rm_number ? 'RM ' + k.rm_number : '', k.doctor_name].filter(Boolean).join(' · ')"></span>
             <span x-show="umurAntre(k) > 0" class="block text-xs font-semibold text-orange-800" x-text="'Sejak ' + (umurAntre(k) === 1 ? 'kemarin' : umurAntre(k) + ' hari lalu') + ' (' + k.visit_date.split('-').reverse().join('/') + ')'"></span>
             <span class="block mt-1 text-xs text-slate-700 break-words" x-text="k.items.map(i => i.name + (Number(i.qty) > 1 ? ' x' + Number(i.qty) : '')).join(', ') || 'Dokter tidak mengisi tagihan. Tanyakan dokter bila ada biaya.'"></span>
             <span x-show="k.items.length" class="block mt-1 text-sm font-bold text-brand-dark" x-text="rp(antreTotal(k))"></span>
@@ -989,7 +994,7 @@ function transaksiHtml() {
     </div>
     <div class="${card} overflow-x-auto">
       <table class="w-full text-sm">
-        <thead><tr class="bg-wash text-left text-[11.5px] text-muted uppercase"><th class="px-3 py-2">No. Nota</th><th class="px-3 py-2">Waktu</th><th class="px-3 py-2">Pasien</th><th class="px-3 py-2">Bayar</th><th class="px-3 py-2">Kasir</th><th class="px-3 py-2 text-right">Total</th></tr></thead>
+        <thead><tr class="bg-wash text-left text-[11.5px] text-muted uppercase"><th class="px-3 py-2">No. Nota</th><th class="px-3 py-2">Waktu</th><th class="px-3 py-2">Pasien</th><th class="px-3 py-2">Bayar</th><th class="px-3 py-2">Admin</th><th class="px-3 py-2 text-right">Total</th></tr></thead>
         <tbody class="divide-y divide-slate-50">
           <template x-for="s in txFiltered()" :key="s.id">
             <tr @click="txDetail=s; voidReason=''" class="cursor-pointer hover:bg-wash" :class="s.status==='void' ? 'opacity-50 line-through' : ''">
@@ -1067,7 +1072,7 @@ function harianHtml() {
         <div class="grid lg:grid-cols-3 gap-3 mt-3">
           <div class="${card} p-4"><p class="font-bold text-ink mb-2">Per metode bayar</p><template x-for="m in day.byMethod" :key="m.method"><div class="flex justify-between text-sm py-1"><span x-text="methodLabel[m.method]"></span><span class="font-semibold" x-text="rp(m.amount)"></span></div></template><p x-show="!day.byMethod.length" class="text-sm text-faint">-</p><p x-show="day.depositTotal" class="mt-1 text-[11px] text-muted" x-text="'Termasuk uang muka tagihan ' + rp(day.depositTotal)"></p></div>
           <div class="${card} p-4"><p class="font-bold text-ink mb-2">Per kategori</p><template x-for="k in day.byKind" :key="k.kind"><div class="flex justify-between text-sm py-1"><span x-text="k.label"></span><span class="font-semibold" x-text="rp(k.amount)"></span></div></template><p x-show="!day.byKind.length" class="text-sm text-faint">-</p></div>
-          <div class="${card} p-4"><p class="font-bold text-ink mb-2">Per kasir</p><template x-for="c in day.byCashier" :key="c.name"><div class="flex justify-between text-sm py-1"><span x-text="c.name + ' (' + c.count + ')'"></span><span class="font-semibold" x-text="rp(c.amount)"></span></div></template><p x-show="!day.byCashier.length" class="text-sm text-faint">-</p></div>
+          <div class="${card} p-4"><p class="font-bold text-ink mb-2">Per admin</p><template x-for="c in day.byCashier" :key="c.name"><div class="flex justify-between text-sm py-1"><span x-text="c.name + ' (' + c.count + ')'"></span><span class="font-semibold" x-text="rp(c.amount)"></span></div></template><p x-show="!day.byCashier.length" class="text-sm text-faint">-</p></div>
         </div>
         <div class="grid lg:grid-cols-2 gap-3 mt-3">
           <div class="${card} p-4"><p class="font-bold text-ink mb-2">Terlaris</p><template x-for="i in day.topItems.slice(0,15)" :key="i.name"><div class="flex justify-between text-sm py-1"><span x-text="i.name + ' × ' + i.qty"></span><span class="font-semibold" x-text="rp(i.amount)"></span></div></template><p x-show="!day.topItems.length" class="text-sm text-faint">-</p></div>
@@ -1114,15 +1119,15 @@ function katalogHtml() {
     </div>
 
     <div x-show="isOwner" class="${card} p-4 mt-4">
-      <p class="text-sm font-bold text-ink">Diskon yang boleh dipakai kasir</p>
-      <p class="text-[11.5px] text-muted mb-3">Hanya Owner yang melihat pengaturan ini. Kasir memilih dari daftar ini dan tidak bisa mengetik angka sendiri.</p>
+      <p class="text-sm font-bold text-ink">Diskon yang boleh dipakai admin</p>
+      <p class="text-[11.5px] text-muted mb-3">Hanya Owner yang melihat pengaturan ini. Admin memilih dari daftar ini dan tidak bisa mengetik angka sendiri.</p>
       <div class="flex flex-wrap items-end gap-2">
         <div><label class="${lbl}">Nama diskon</label><input type="text" x-model="discForm.name" placeholder="mis. nama travel" class="${inp}"></div>
         <div><label class="${lbl}">Untuk</label><select x-model="discForm.item_id" class="${inp} max-w-[260px]"><option value="">Seluruh nota</option><template x-for="i in items.filter(x=>x.active!==false)" :key="i.id"><option :value="i.id" x-text="i.name"></option></template></select></div>
         <div><label class="${lbl}" x-text="discForm.item_id ? 'Potongan per satuan (Rp)' : 'Potongan per nota (Rp)'"></label><input type="number" min="0" x-model.number="discForm.amount" class="${inp}"></div>
         <button type="button" @click="addDiscount()" :disabled="discBusy" class="${btnP}">Tambah diskon</button>
       </div>
-      <p x-show="!discounts.length" class="mt-3 text-sm text-faint">Belum ada diskon. Kasir belum bisa memberi potongan apa pun.</p>
+      <p x-show="!discounts.length" class="mt-3 text-sm text-faint">Belum ada diskon. Admin belum bisa memberi potongan apa pun.</p>
       <div class="mt-3 divide-y divide-slate-50">
         <template x-for="d in discounts" :key="d.id"><div class="flex flex-wrap items-center gap-3 py-2 text-sm" :class="d.active ? '' : 'opacity-50'"><b class="text-ink" x-text="d.name"></b><span class="text-muted" x-text="d.item_id ? itemName(d.item_id) : 'Seluruh nota'"></span><span class="ml-auto font-semibold" x-text="rp(d.amount)"></span><button type="button" @click="toggleDiscount(d)" class="text-xs font-semibold text-brand-dark" x-text="d.active ? 'Nonaktifkan' : 'Aktifkan'"></button></div></template>
       </div>
@@ -1331,7 +1336,7 @@ function keuanganHtml() {
 export function posPage() {
   const user = me();
   if (!canOpenPos(user)) {
-    return `<div class="min-h-screen flex items-center justify-center bg-wash p-6"><div class="${card} p-8 max-w-sm text-center"><span class="ms text-[44px] text-faint">lock</span><p class="font-bold text-ink mt-2">Menu kasir tidak tersedia untuk akun ini</p><p class="text-sm text-muted mt-1">Minta Owner atau Super Admin memberi peran Kasir.</p><a href="#/login" class="${btnP} inline-block mt-4">Kembali</a></div></div>`;
+    return `<div class="min-h-screen flex items-center justify-center bg-wash p-6"><div class="${card} p-8 max-w-sm text-center"><span class="ms text-[44px] text-faint">lock</span><p class="font-bold text-ink mt-2">Menu POS tidak tersedia untuk akun ini</p><p class="text-sm text-muted mt-1">Minta Owner atau Admin memberi peran Kasir.</p><a href="#/login" class="${btnP} inline-block mt-4">Kembali</a></div></div>`;
   }
   return `
   <div x-data="posApp()" class="min-h-screen bg-wash">
@@ -1340,7 +1345,7 @@ export function posPage() {
         <a :href="home || null" class="flex items-center gap-2 shrink-0"><img src="assets/logos/medconnect-logo.svg" alt="" class="h-7 w-auto"><span class="hidden sm:block leading-tight"><span class="block font-extrabold text-[13.5px] text-ink">MedConnect POS</span><span class="block text-[10.5px] text-faint font-semibold">${CONFIG.APP_NAME}</span></span></a>
         <nav class="flex-1 flex gap-1 overflow-x-auto mx-2">${tabsHtml()}</nav>
         <div class="flex items-center gap-2 shrink-0">
-          <span class="hidden md:block text-right leading-tight"><span class="block text-sm font-semibold text-ink" x-text="myName"></span><span class="block text-[10.5px] text-faint" x-text="isOwner ? 'Owner' : (isManager ? 'Manajemen' : 'Kasir')"></span></span>
+          <span class="hidden md:block text-right leading-tight"><span class="block text-sm font-semibold text-ink" x-text="myName"></span><span class="block text-[10.5px] text-faint" x-text="isOwner ? 'Owner' : '${user.role === 'manager' ? 'Manager' : 'Admin'}'"></span></span>
           <a x-show="home" :href="home" class="p-2 rounded-lg hover:bg-wash" title="Kembali ke dashboard"><span class="ms text-[21px] text-muted">dashboard</span></a>
           <button type="button" @click="logout()" class="p-2 rounded-lg hover:bg-wash" title="Keluar"><span class="ms text-[21px] text-muted">logout</span></button>
         </div>

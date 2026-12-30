@@ -8,7 +8,7 @@ import { CONFIG } from './config.js';
 
 const KUNCI = 'medconnect_lihat';
 const PESAN = 'Mode lihat: tidak ada yang diubah atau dikirim.';
-const LABEL = { superadmin: 'Super Admin', manager: 'Manager', kasir: 'Kasir', apoteker: 'Apoteker', pharmacy: 'Apotek', doctor: 'Dokter', patient: 'Pasien' };
+const LABEL = { superadmin: 'Admin', manager: 'Manager', kasir: 'Admin (terbatas)', apoteker: 'Apoteker', pharmacy: 'Apotek', doctor: 'Dokter', patient: 'Pasien' };
 
 function baca(k) { try { return JSON.parse(sessionStorage.getItem(k) || 'null'); } catch (e) { return null; } }
 

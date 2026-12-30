@@ -4,7 +4,7 @@
 // aksi 'lokasi' : mendaftarkan tempat praktik klinik sekali, lalu menyimpan
 //                 kode lokasinya di practice_locations.ihs_id.
 //
-// Hanya Owner dan Super Admin. Secrets: SATUSEHAT_PRODUKSI_CLIENT_ID,
+// Hanya Owner. Secrets: SATUSEHAT_PRODUKSI_CLIENT_ID,
 // _CLIENT_SECRET, _ORG_ID, dan SATUSEHAT_PERANTARA_URL, _KUNCI.
 // Deploy dengan verify_jwt mati: sesi dan perannya diperiksa sendiri di sini.
 
@@ -125,7 +125,7 @@ Deno.serve(async (req) => {
     if (!meRes.ok) return json({ error: TANPA_SESI }, 401);
     const me = await meRes.json();
     const [saya] = await db(`profiles?auth_id=eq.${me.id}&select=role,is_active`);
-    if (!saya || saya.is_active === false || !['owner', 'superadmin'].includes(saya.role)) return json({ error: 'Hanya Owner dan Super Admin.' }, 403);
+    if (!saya || saya.is_active === false || !['owner'].includes(saya.role)) return json({ error: 'Hanya Owner.' }, 403);
 
     const minta: Isi = (await req.json().catch(() => null)) || {};
     if (minta.akun === 2) akun = bacaAkun(2);

@@ -45,7 +45,7 @@
 //
 //   - setiap layar yang memakainya WAJIB menampilkan spanduk peringatan;
 //   - hasil hitungannya disebut "perkiraan", bukan anjuran;
-//   - dr. Kevin membuka Super Admin → Jadwal Vaksin IDAI, mencocokkan tiap
+//   - dr. Kevin membuka Admin → Jadwal Vaksin IDAI, mencocokkan tiap
 //     baris dengan lembar IDAI 2024 di sebelahnya, membetulkan bila ada yang
 //     salah salin, lalu menekan "Saya sudah verifikasi". Baru sesudah itu ia
 //     berbicara sebagai anjuran.
@@ -77,7 +77,7 @@ export const IDAI_META = {
   // sering adalah peringatan yang berhenti dibaca.
   //
   // Isi 0 untuk menegakkan jarak minimum secara ketat. Bisa diubah dr. Kevin
-  // dari Super Admin → Jadwal Vaksin IDAI.
+  // dari Admin → Jadwal Vaksin IDAI.
   grace_hari: 4,
 };
 
@@ -427,7 +427,7 @@ export function kolomUntukBulan(bulan) {
 }
 
 // Kebalikan dari usiaSpecLabel: '1 tahun 6 bulan' -> {tahun:1, bulan:6}.
-// Dipakai layar Super Admin, supaya dokter mengetik persis seperti yang
+// Dipakai layar Admin, supaya dokter mengetik persis seperti yang
 // dibacanya di tabel IDAI, bukan mengisi tiga kotak angka bersatuan.
 // Mengembalikan null untuk kosong / '-', yang berarti "tidak ada batas ini".
 export function parseUsia(teks) {

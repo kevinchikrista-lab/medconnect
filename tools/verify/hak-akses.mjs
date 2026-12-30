@@ -34,7 +34,7 @@ for (const p of ['/admin/dashboard', '/admin/stock', '/admin/calendar/2026/12', 
   ok('boleh ' + p, () => store.canOpenAdminPath(manager, p));
 for (const p of ['/admin/users', '/admin/hak-akses', '/admin/patients/p1', '/admin/services', '/admin/satusehat', '/admin/locations', '/admin/stocks'])
   ok('ditolak ' + p, () => !store.canOpenAdminPath(manager, p));
-ok('superadmin tidak dibatasi', () => store.canOpenAdminPath(sa, '/admin/services'));
+ok('admin membuka semua menu kecuali SATUSEHAT', () => store.canOpenAdminPath(sa, '/admin/services') && store.canOpenAdminPath(sa, '/admin/patients/x') && !store.canOpenAdminPath(sa, '/admin/satusehat'));
 
 console.log('\n=== (2) SIAPA YANG BOLEH MENGATUR AKUN ===');
 ok('owner terdaftar boleh', () => store.canManageAccess(owner));

@@ -83,7 +83,7 @@ export function thermalHtml(sale, opts = {}) {
     <div class="hr"></div>
     <div class="row"><span>No</span><span>${esc(sale.sale_no)}</span></div>
     <div class="row"><span>Tgl</span><span>${esc(dt(sale.created_at))}</span></div>
-    <div class="row"><span>Kasir</span><span>${esc(sale.cashier_name || '-')}</span></div>
+    <div class="row"><span>Admin</span><span>${esc(sale.cashier_name || '-')}</span></div>
     <div class="row"><span>Pasien</span><span>${esc(saleCustomer(sale))}</span></div>
     ${sale.doctor_name ? `<div class="row"><span>Dokter</span><span>${esc(sale.doctor_name)}</span></div>` : ''}
     ${sale.status === 'void' ? '<div class="void">DIBATALKAN</div>' : ''}
@@ -160,7 +160,7 @@ export function invoiceA5Html(sale) {
         ${sale.customer_phone ? `<div>${esc(sale.customer_phone)}</div>` : ''}
         ${sale.doctor_name ? `<div class="muted">Dokter: ${esc(sale.doctor_name)}</div>` : ''}</div>
       <div style="text-align:right"><div class="muted">Tanggal</div><b>${esc(dt(sale.created_at))}</b>
-        <div class="muted">Kasir: ${esc(sale.cashier_name || '-')}</div></div>
+        <div class="muted">Admin: ${esc(sale.cashier_name || '-')}</div></div>
     </div>
     <table><thead><tr><th></th><th>Deskripsi</th><th class="r">Qty</th><th class="r">Harga</th><th class="r">Diskon</th><th class="r">Jumlah</th></tr></thead>
       <tbody>${rows}</tbody></table>
@@ -175,7 +175,7 @@ export function invoiceA5Html(sale) {
     ${sale.notes ? `<p class="muted">Catatan: ${esc(sale.notes)}</p>` : ''}
     <div class="foot">
       <div>${sale.status === 'void' ? '<span class="stamp void">DIBATALKAN</span>' : '<span class="stamp">LUNAS</span>'}</div>
-      <div class="sign"><div class="muted">Hormat kami,</div><div class="line">${esc(sale.cashier_name || 'Kasir')}</div></div>
+      <div class="sign"><div class="muted">Hormat kami,</div><div class="line">${esc(sale.cashier_name || 'Admin')}</div></div>
     </div>
   </body></html>`;
 }
@@ -217,13 +217,13 @@ export function dailyHtml(date, s, opts = {}) {
     ${line('Pengeluaran tunai', '-' + rp(s.cashOut))}
     ${line('Setor ke bank', '-' + rp(s.deposit))}
     ${line('SEHARUSNYA DI LACI', rp(s.cashIn - s.cashOut - s.deposit), 'big')}
-    <h2>Per kasir</h2>
+    <h2>Per admin</h2>
     ${s.byCashier.map(c => line(esc(c.name) + ' (' + c.count + ')', rp(c.amount))).join('') || line('-', '')}
     <h2>Barang/jasa terlaris</h2>
     ${s.topItems.slice(0, thermal ? 10 : 20).map(i => line(esc(i.name) + ' x' + qtyStr(i.qty), rp(i.amount))).join('') || line('-', '')}
     ${s.expenses.length ? `<h2>Pengeluaran</h2>${s.expenses.map(e => line(esc(e.description || e.account_name || e.kind), rp(e.amount))).join('')}` : ''}
     <div class="c" style="margin-top:12px">Dicetak ${esc(dt())}</div>
-    ${thermal ? '' : '<div style="display:flex;justify-content:space-between;margin-top:40px"><div class="c" style="width:45%">Kasir<br><br><br><br>(..................)</div><div class="c" style="width:45%">Diperiksa<br><br><br><br>(..................)</div></div>'}
+    ${thermal ? '' : '<div style="display:flex;justify-content:space-between;margin-top:40px"><div class="c" style="width:45%">Admin<br><br><br><br>(..................)</div><div class="c" style="width:45%">Diperiksa<br><br><br><br>(..................)</div></div>'}
   </div></body></html>`;
 }
 export function printDaily(w, date, summary, width) { writeAndPrint(w, dailyHtml(date, summary, { width })); }

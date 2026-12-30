@@ -8,9 +8,9 @@ import { adminSidebar, adminHeader } from './admin.js';
 
 const PERAN = [
   ['owner', 'Owner', 'Akses penuh dan semua persetujuan'],
-  ['superadmin', 'Super Admin', 'Teknis: semua menu admin, tanpa mengubah akun'],
+  ['superadmin', 'Admin', 'Pasien, kunjungan, POS, dan semua menu admin, kecuali SATUSEHAT dan mengubah akun'],
   ['manager', 'Manager', 'Operasional: stok, jadwal, pendaftaran, rekap, umroh, POS'],
-  ['kasir', 'Kasir', 'Hanya menu POS'],
+  ['kasir', 'Admin (terbatas)', 'Hanya menerima pasien, TTV, surat sehat, dan POS'],
   ['apoteker', 'Apoteker', 'Apoteker klinik: stok, mencatat dan menyetujui pembelian'],
   ['pharmacy', 'Apotek', 'Apotek rekanan: menerima resep'],
   ['doctor', 'Dokter', 'Rekam medis dan resep'],

@@ -1,4 +1,4 @@
-// To-Do / Daftar Tugas — mirip Todoist, khusus untuk Super Admin & Owner,
+// To-Do / Daftar Tugas — mirip Todoist, khusus untuk Admin & Owner,
 // dengan delegasi ke staf mana pun (dokter, apotek, admin lain).
 //
 // Halaman ini dirender sekali lalu sepenuhnya reaktif di sisi Alpine (pola yang
@@ -142,7 +142,7 @@ const GROUPS = [
   { key: 'someday', label: 'Tanpa Tanggal', icon: 'inbox', tone: 'text-slate-400' },
 ];
 
-// mode: 'all' (Super Admin / Owner) atau 'mine' (staf penerima tugas).
+// mode: 'all' (Admin / Owner) atau 'mine' (staf penerima tugas).
 export function tasksXData(mode) {
   const m = mode === 'mine' ? 'mine' : 'all';
   return `mode: '${m}',
@@ -746,7 +746,7 @@ function taskCard(mode, source) {
 }
 
 // ---------------------------------------------------------------------------
-// Bagian "To-Do & Tugas" untuk halaman Kalender (dokter maupun Super Admin).
+// Bagian "To-Do & Tugas" untuk halaman Kalender (dokter maupun Admin).
 //
 // Dipakai bersama supaya tampilan & aturannya persis sama di kedua kalender:
 // hanya tugas MILIK pengguna yang login, dan seluruh bagiannya disembunyikan
@@ -1344,7 +1344,7 @@ export function tasksBody(mode) {
     <p class="text-xs text-blue-800 leading-relaxed mt-2">Tugas <b>berulang</b> otomatis dijadwalkan lagi begitu ditandai selesai (yang lama tetap tersimpan sebagai riwayat). Tombol <b>Ingatkan via WA</b> membuka WhatsApp dengan pesan siap kirim ke staf penerima &mdash; pesannya tidak terkirim sendiri, Anda tetap menekan tombol kirim di WhatsApp.</p>
   </div>` : `
   <div class="mt-6 bg-blue-50 border border-blue-100 rounded-2xl p-4">
-    <p class="text-xs text-blue-800 leading-relaxed">Ini tugas yang didelegasikan kepada Anda. Tekan <b>Kerjakan sekarang</b> saat mulai mengerjakannya &mdash; tugasnya pindah ke kolom <b>Fokus Sekarang</b>, dan pemberi tugas ikut melihat bahwa Anda sudah memulainya. Bila sudah beres, tekan <b>Mohon Peninjauan Hasil Kerja</b>: tugasnya pindah ke <b>Menunggu Tinjauan</b> dan pemberi tugas yang menutupnya setelah memeriksa. Centang sub-tugas satu per satu untuk pekerjaan bertahap. Yang membuat tugas hanya Super Admin / Owner.</p>
+    <p class="text-xs text-blue-800 leading-relaxed">Ini tugas yang didelegasikan kepada Anda. Tekan <b>Kerjakan sekarang</b> saat mulai mengerjakannya &mdash; tugasnya pindah ke kolom <b>Fokus Sekarang</b>, dan pemberi tugas ikut melihat bahwa Anda sudah memulainya. Bila sudah beres, tekan <b>Mohon Peninjauan Hasil Kerja</b>: tugasnya pindah ke <b>Menunggu Tinjauan</b> dan pemberi tugas yang menutupnya setelah memeriksa. Centang sub-tugas satu per satu untuk pekerjaan bertahap. Yang membuat tugas hanya Admin / Owner.</p>
   </div>`}`;
 }
 
@@ -1355,7 +1355,7 @@ export function tasksBody(mode) {
 // Admin & pemilik klinik — lihat store.canManageTasks) mendapat panel penuh
 // "To-Do & Tugas" lengkap dengan tombol buat/delegasi, sehingga dr. Kevin bisa
 // menugaskan orang lain langsung dari akun Dokter tanpa harus pindah dulu ke
-// tampilan SuperAdmin. Staf lain mendapat daftar "Tugas Saya" yang hanya bisa
+// tampilan Admin. Staf lain mendapat daftar "Tugas Saya" yang hanya bisa
 // dicentang.
 export function tasksPage() {
   tasksSetup();

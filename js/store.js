@@ -397,7 +397,7 @@ const DEMO_DATA = {
     { id: 'v_7', patient_id: 'p_1', vaccine_name: 'Typhoid', vaccine_brand: 'Typhim Vi', vax_mode: 'booster', dose_number: 1, total_doses: 1, booster_interval_months: 36, date_given: '2024-06-15', next_dose_date: '2027-06-15', batch_number: 'TYP-2024-005', administered_by: 'd_1', location: 'Klinik Utama Prima', notes: 'Booster setiap 3 tahun' },
   ],
 
-  // Master lokasi / tempat praktik. Dikelola dari halaman Super Admin
+  // Master lokasi / tempat praktik. Dikelola dari halaman Admin
   // (Lokasi Praktik) dan disinkronkan ke tabel practice_locations.
   practice_locations: [
     { id: 'loc_1', name: 'Klinik Utama Prima', address: 'Jl. Dr. Wahidin, Gg. Sepakat 8 No. 88BC, Pontianak', phone: '0895-1882-4216', notes: '', is_active: true, sort_order: 10, kind: 'facility' },
@@ -418,7 +418,7 @@ const DEMO_DATA = {
   rm_access_claims: [],
   icd10_custom: [],
 
-  // To-do / daftar tugas klinik. Dikelola Super Admin & Owner dari halaman
+  // To-do / daftar tugas klinik. Dikelola Admin & Owner dari halaman
   // "To-Do & Tugas", bisa didelegasikan ke staf mana pun (assignee_id =
   // users.id / profiles.id). Disinkronkan ke tabel tasks.
   tasks: [],
@@ -1452,20 +1452,20 @@ class Store {
   getProfile(user) {
     switch (user.role) {
       case 'doctor': return this.data.doctors.find(d => d.user_id === user.id);
-      // Owner = combined SuperAdmin + Dokter account — same doctor lookup as
+      // Owner = combined Admin + Dokter account — same doctor lookup as
       // 'doctor' (its linked doctors row is what makes /doctor/* pages work),
       // falling back to a generic label if that row hasn't been created yet.
       case 'owner': return this.data.doctors.find(d => d.user_id === user.id) || { full_name: user.full_name || 'Owner', phone: user.phone || '', role: 'owner' };
       case 'patient': return this.data.patients.find(p => p.user_id === user.id);
       case 'pharmacy': return this.data.pharmacies.find(ph => ph.user_id === user.id);
-      // Super Admin tidak punya tabel profil tersendiri — namanya disimpan
+      // Admin tidak punya tabel profil tersendiri — namanya disimpan
       // langsung di profiles.full_name (lihat supabase-superadmin-staff.sql),
-      // supaya beberapa Super Admin bisa dibedakan satu sama lain.
-      // Kasir POS: sama seperti Super Admin, namanya ada di profiles.full_name.
+      // supaya beberapa Admin bisa dibedakan satu sama lain.
+      // Admin terbatas (peran 'kasir'): sama seperti Admin, namanya ada di profiles.full_name.
       case 'apoteker':
       case 'kasir': {
         const barisK = (this.data.users || []).find(x => x.id === user.id) || {};
-        return { full_name: user.full_name || barisK.full_name || (user.role === 'apoteker' ? 'Apoteker' : 'Kasir'), phone: user.phone || barisK.phone || '', role: user.role };
+        return { full_name: user.full_name || barisK.full_name || (user.role === 'apoteker' ? 'Apoteker' : 'Admin'), phone: user.phone || barisK.phone || '', role: user.role };
       }
       case 'manager':
       case 'superadmin': {
@@ -1473,7 +1473,7 @@ class Store {
         // dibekukan saat login dan tidak ikut berubah ketika izinnya diberikan
         // sesudah itu.
         const barisSA = (this.data.users || []).find(x => x.id === user.id) || {};
-        return { full_name: user.full_name || barisSA.full_name || (user.role === 'manager' ? 'Manager' : 'Super Admin'),
+        return { full_name: user.full_name || barisSA.full_name || (user.role === 'manager' ? 'Manager' : 'Admin'),
           phone: user.phone || barisSA.phone || '', role: user.role,
           can_notes: barisSA.can_notes === true };
       }
@@ -1482,9 +1482,9 @@ class Store {
   }
 
   // Users (Admin)
-  // Super Admin dulu disembunyikan dari daftar ini karena hanya ada satu akun
+  // Admin dulu disembunyikan dari daftar ini karena hanya ada satu akun
   // bawaan. Sekarang boleh ada beberapa (Anis, Fitri, dst.), jadi mereka ikut
-  // tampil supaya bisa dikelola — penghapusan Super Admin terakhir dicegah di
+  // tampil supaya bisa dikelola — penghapusan Admin terakhir dicegah di
   // toggleUserActive/isLastSuperadmin.
   getUsers(roleFilter) {
     let users = this.data.users;
@@ -1492,8 +1492,8 @@ class Store {
     return users.map(u => ({ ...u, profile: this.getProfile(u) }));
   }
 
-  // Super Admin terakhir hanya dijaga selama belum ada Owner aktif: Owner bisa
-  // membuka semua menu admin, jadi akun Super Admin boleh ditutup seluruhnya.
+  // Admin terakhir hanya dijaga selama belum ada Owner aktif: Owner bisa
+  // membuka semua menu admin, jadi akun Admin boleh ditutup seluruhnya.
   isLastSuperadmin(userId) {
     const u = this.data.users.find(x => x.id === userId);
     if (!u || u.role !== 'superadmin') return false;
@@ -1518,13 +1518,17 @@ class Store {
 
   // Manager hanya membuka halaman di CONFIG.MANAGER_MENU; peran admin lain bebas.
   canOpenAdminPath(user, path) {
-    if (!user || user.role !== 'manager') return true;
     const [menu, ...sisa] = String(path).split('?')[0].replace(/^\/admin\/?/, '').split('/').filter(Boolean);
+    // SATUSEHAT hanya untuk pemilik klinik; server menolak yang lain juga
+    // (supabase-admin-tanpa-satusehat.sql).
+    if (user && user.role === 'superadmin') return !CONFIG.ADMIN_TERTUTUP.includes(menu);
+    if (!user || !['manager', 'kasir'].includes(user.role)) return true;
+    if (user.role === 'kasir') return CONFIG.KASIR_MENU.includes(menu) && !sisa.length;
     if (!menu) return true;
     return CONFIG.MANAGER_MENU.includes(menu) && (!sisa.length || menu === 'calendar');
   }
 
-  // Siapa yang boleh membuka panel "To-Do & Tugas": Super Admin dan Manager, plus
+  // Siapa yang boleh membuka panel "To-Do & Tugas": Admin dan Manager, plus
   // akun pemilik klinik yang terdaftar di CONFIG.TASK_MANAGER_EMAILS.
   // Cadangan: kalau tidak satu pun e-mail itu terdaftar di sistem (mis. akun
   // pemiliknya memakai alamat lain), Owner tetap diizinkan supaya panelnya
@@ -1554,7 +1558,7 @@ class Store {
       if (currentUser?.role !== 'owner' && ownerAlreadyExists) return { error: 'Hanya akun Owner yang bisa membuat akun Owner baru' };
     }
     const userId = generateId();
-    // full_name/phone ikut disimpan di baris user: untuk Super Admin inilah
+    // full_name/phone ikut disimpan di baris user: untuk Admin inilah
     // satu-satunya tempat namanya tersimpan (tidak punya tabel profil sendiri);
     // untuk peran lain hanya jadi cadangan bila baris profilnya belum ada.
     const user = { id: userId, email, password: userData.password || 'default123', role: userData.role, is_active: true, no_email: !hasEmail, created_at: new Date().toISOString().split('T')[0], full_name: userData.full_name || '', phone: userData.phone || '' };
@@ -1626,7 +1630,7 @@ class Store {
       if (activeOwners.length <= 1) return { error: 'Tidak bisa menonaktifkan — minimal harus ada 1 akun Owner yang aktif' };
     }
     if (user.is_active && this.isLastSuperadmin(userId)) {
-      return { error: 'Tidak bisa menonaktifkan — minimal harus ada 1 akun Super Admin yang aktif' };
+      return { error: 'Tidak bisa menonaktifkan — minimal harus ada 1 akun Admin yang aktif' };
     }
     user.is_active = !user.is_active;
     this._save();
@@ -1710,6 +1714,15 @@ class Store {
       const sama = String(updates.birth_date || '').slice(0, 10) === String(p.birth_date || '').slice(0, 10);
       const baru = !!updates.birth_date && (updates.birth_date_estimated !== undefined ? !!updates.birth_date_estimated : (sama && lama));
       if (baru !== lama) { p.birth_date_estimated = baru; patch.birth_date_estimated = baru; }
+    }
+    // Kasir hanya membetulkan data diri, lewat fungsi server.
+    if (!CONFIG.DEMO_MODE && this._peranSesi() === 'kasir') {
+      ['full_name', 'nik', 'birth_date', 'gender', 'phone', 'address', 'bpjs_number'].forEach(k => { if (updates[k] !== undefined && allowed.includes(k)) patch[k] = updates[k]; });
+      return supabase.rpc('depan_ubah_pasien', { p_id: patientId, p: patch }).then(r => {
+        if (!r || !r.id) return { error: (r && (r.message || r.error)) || 'Gagal menyimpan data pasien.' };
+        Object.assign(p, patch); this._save();
+        return p;
+      });
     }
     allowed.forEach(k => { if (updates[k] !== undefined) { p[k] = updates[k]; patch[k] = updates[k]; } });
     // Empty date binds as '' which Postgres rejects for the DATE column, so
@@ -1865,7 +1878,7 @@ class Store {
     return tutup;
   }
 
-  // Satu pintu untuk semua layar. Pemilik klinik dan Super Admin tetap melihat
+  // Satu pintu untuk semua layar. Pemilik klinik dan Admin tetap melihat
   // semuanya: merekalah yang mengurus kelengkapan rekam medis, menagih RM yang
   // belum ditulis, dan menyusun rekap — pekerjaan yang tidak bisa dikerjakan
   // dari potongan.
@@ -2164,7 +2177,7 @@ class Store {
   // ---- Kedatangan pasien (BPJS / Umum) ------------------------------------
   // Didaftarkan ADMIN saat pasien datang, SEBELUM dokter memeriksa. Dokter
   // membaca ini (lihat createRecord di atas), tidak memilihnya sendiri.
-  async createCheckin({ patient_id, payment_type, doctor_id, notes, td, nadi, suhu, bb, tb }) {
+  async createCheckin({ patient_id, payment_type, doctor_id, notes, td, nadi, suhu, bb, tb, umroh, travel }) {
     if (!patient_id) return { error: 'Pilih pasien terlebih dahulu.' };
     if (payment_type !== 'bpjs' && payment_type !== 'umum') return { error: 'Pilih jenis kunjungan: BPJS atau Umum.' };
     const user = JSON.parse(sessionStorage.getItem('medconnect_user') || 'null');
@@ -2172,12 +2185,13 @@ class Store {
       id: generateId(), patient_id, visit_date: todayLocal(), payment_type,
       doctor_id: doctor_id || null, medical_record_id: null, notes: notes || '',
       td: td || '', nadi: angkaTtv(nadi), suhu: angkaTtv(suhu), bb: angkaTtv(bb), tb: angkaTtv(tb),
+      umroh: !!umroh, travel: umroh ? String(travel || '').trim() : '',
       created_by: (user || {}).id || null, created_at: new Date().toISOString(),
     };
     if (!this.data.patient_checkins) this.data.patient_checkins = [];
     this.data.patient_checkins.unshift(rec);
     this._save();
-    await this._syncInsert('patient_checkins', rec, rec, ['bb', 'tb']);
+    await this._syncInsert('patient_checkins', rec, rec, ['bb', 'tb', 'umroh', 'travel']);
     if (!CONFIG.DEMO_MODE && String(rec.id).startsWith('id_')) {
       this.data.patient_checkins = this.data.patient_checkins.filter(x => x !== rec);
       this._save();
@@ -2191,7 +2205,7 @@ class Store {
       const pasien = this.getPatient(patient_id);
       if (dok && dok.user_id) {
         this.addNotification(dok.user_id, 'Pasien Menunggu',
-          `${(pasien || {}).full_name || 'Pasien'} sudah datang (${payment_type === 'bpjs' ? 'BPJS' : 'Umum'}) dan menunggu diperiksa.`, 'system');
+          `${(pasien || {}).full_name || 'Pasien'} sudah datang (${umroh ? 'Umroh/Haji' : payment_type === 'bpjs' ? 'BPJS' : 'Umum'}) dan menunggu diperiksa.`, 'system');
       }
     }
     return rec;
@@ -2211,7 +2225,10 @@ class Store {
     const dokterBerubah = 'doctor_id' in patch && patch.doctor_id !== c.doctor_id;
     Object.assign(c, patch);
     this._save();
-    if (!CONFIG.DEMO_MODE) { try { await supabase.update('patient_checkins', id, patch); } catch (e) { return { error: e.message || 'Gagal menyimpan.' }; } }
+    if (!CONFIG.DEMO_MODE) {
+      const r = await supabase.update('patient_checkins', id, patch);
+      if (r && r.error) return { error: 'Belum tersimpan: ' + r.error };
+    }
     if (dokterBerubah && c.doctor_id) {
       const dok = this.getDoctor(c.doctor_id);
       const pasien = this.getPatient(c.patient_id);
@@ -2259,6 +2276,7 @@ class Store {
   // Segarkan semua sumber "Kunjungan Hari Ini". Mengembalikan true kalau
   // semuanya berhasil dimuat.
   async muatKunjunganHariIni() {
+    if (!CONFIG.DEMO_MODE && this._peranSesi() === 'kasir') return this._muatKunjunganDepan();
     const galat = await Promise.all([
       this._muatHariIni('patient_checkins', 'visit_date'),
       this._muatHariIni('medical_records', 'visit_date'),
@@ -2270,6 +2288,16 @@ class Store {
     // menunggunya, barisnya tampil tanpa nama.
     if (this.muatAwal && this.kunjunganHariIni().some(k => !this.getPatient(k.patient_id))) await this.muatAwal;
     return galat.every(g => !g);
+  }
+
+  // Kasir tidak membaca rekam medis, resep, dan jadwal. Server memberikan
+  // baris hari ini tanpa isinya, cukup untuk menyusun status.
+  async _muatKunjunganDepan() {
+    const [galat, r] = await Promise.all([this._muatHariIni('patient_checkins', 'visit_date'), supabase.rpc('kunjungan_depan', {})]);
+    if (!r || !Array.isArray(r.medical_records)) { console.warn('Gagal memuat kunjungan hari ini:', r); return false; }
+    ['medical_records', 'prescriptions', 'appointments', 'visit_charges'].forEach(k => { this.data[k] = r[k] || []; });
+    if (this.muatAwal && this.kunjunganHariIni().some(k => !this.getPatient(k.patient_id))) await this.muatAwal;
+    return !galat;
   }
 
   // Semua pasien yang berkunjung hari ini, dari cache lokal. Dengan doctorId:
@@ -2446,7 +2474,7 @@ class Store {
   //
   // AKUNNYA DIBUAT TANPA LOGIN. Pasien yang didaftarkan di meja apotek tidak
   // sedang membuat akun aplikasi, dan menambalnya dengan alamat e-mail karangan
-  // justru akan menghalangi dia mendaftar sendiri nanti. Super Admin bisa
+  // justru akan menghalangi dia mendaftar sendiri nanti. Admin bisa
   // mengisikan e-mail aslinya belakangan lewat Manajemen User untuk
   // mengaktifkan login — jalur yang memang sudah ada.
   //
@@ -2665,7 +2693,7 @@ class Store {
     const kelompok = (r) => (r === 'owner' ? 'doctor' : r);
     const kembar = (this.data.users || []).find(u => kelompok(u.role) === kelompok(d.role) && this.normalizeName(this._namaAkun(u)) === nama);
     if (kembar) {
-      const label = { superadmin: 'Super Admin', doctor: 'Dokter', owner: 'Owner', pharmacy: 'Apotek', manager: 'Manager', kasir: 'Kasir', apoteker: 'Apoteker' }[kembar.role] || kembar.role;
+      const label = { superadmin: 'Admin', doctor: 'Dokter', owner: 'Owner', pharmacy: 'Apotek', manager: 'Manager', kasir: 'Admin (terbatas)', apoteker: 'Apoteker' }[kembar.role] || kembar.role;
       return { error: 'Sudah ada akun ' + label + ' bernama ' + this._namaAkun(kembar) + (kembar.email && !isPlaceholderEmail(kembar.email) ? ' (' + kembar.email + ')' : '') + '. Akun tidak dibuat dua kali — ubah data akun yang sudah ada saja.' };
     }
     return null;
@@ -2841,14 +2869,14 @@ class Store {
   // Gerbangnya. Dipanggil UI sebelum menyusun surat, DAN dipanggil ulang di
   // js/skd.js saat surat benar-benar dibuat — supaya pilihan dokter yang
   // sudah telanjur tersimpan di layar (mis. tempat praktiknya baru saja
-  // diubah Super Admin) tidak bisa lolos hanya karena halamannya belum dimuat
+  // diubah Admin) tidak bisa lolos hanya karena halamannya belum dimuat
   // ulang.
   canPharmacyIssueSKDFor(pharmacyId, doctorId) {
     const ph = (this.data.pharmacies || []).find(p => p.id === pharmacyId);
     if (!ph) return { ok: false, error: 'Apotek tidak dikenali.' };
     const locId = this.pharmacyLocationId(pharmacyId);
     if (!locId) {
-      return { ok: false, error: 'Apotek ini belum ditautkan ke tempat praktik mana pun. Minta Super Admin menautkannya lewat Manajemen User.' };
+      return { ok: false, error: 'Apotek ini belum ditautkan ke tempat praktik mana pun. Minta Admin menautkannya lewat Manajemen User.' };
     }
     if (!doctorId) return { ok: false, error: 'Pilih dokter penanggung jawab surat terlebih dahulu.' };
     const dokter = this.getDoctor(doctorId);
@@ -2925,7 +2953,7 @@ class Store {
     const o = opts || {};
     const pharmacyId = o.pharmacyId || rx.pharmacy_id;
     if (!this.pharmacyCanPrescribe(pharmacyId)) {
-      return { success: false, error: 'Apotek ini tidak diberi izin menyusun resep. Hubungi Super Admin klinik.' };
+      return { success: false, error: 'Apotek ini tidak diberi izin menyusun resep. Hubungi Admin klinik.' };
     }
     const doctorId = o.doctorId || rx.approval_doctor_id;
     if (!doctorId) return { success: false, error: 'Pilih dokter yang akan meng-ACC resep ini terlebih dahulu.' };
@@ -4585,7 +4613,7 @@ class Store {
     return this.data.appointments.filter(a => a.patient_id === patientId).sort((a, b) => b.date.localeCompare(a.date));
   }
 
-  // Unfiltered, across every doctor — for SuperAdmin's clinic-wide calendar.
+  // Unfiltered, across every doctor — for Admin's clinic-wide calendar.
   getAllAppointments() { return this.data.appointments; }
   getAllRecords() { return this.data.medical_records; }
 
@@ -4811,7 +4839,7 @@ class Store {
 
   // Yang bisa membuka halaman Kesiapan SATUSEHAT.
   bolehSimpanKfa() {
-    return ['owner', 'superadmin'].includes(this._peranSesi());
+    return this._peranSesi() === 'owner';
   }
 
   async cariKfa(kata) {
@@ -6026,7 +6054,7 @@ class Store {
 
   // ---- Lokasi / Tempat Praktik (master data) ------------------------------
   // Dulu di-hardcode sebagai CONFIG.LOCATIONS. Sekarang dikelola dari halaman
-  // Super Admin dan disimpan di tabel practice_locations. CONFIG.LOCATIONS
+  // Admin dan disimpan di tabel practice_locations. CONFIG.LOCATIONS
   // tetap dipakai sebagai cadangan bila tabelnya belum dibuat / gagal dimuat,
   // supaya dropdown lokasi tidak pernah kosong.
   getAllLocations() {
@@ -6396,7 +6424,7 @@ class Store {
   // ==========================================================================
   // TO-DO / DAFTAR TUGAS  (tabel `tasks`, lihat supabase-tasks.sql)
   //
-  // Dikelola Super Admin & Owner dari #/admin/tasks, dan bisa didelegasikan ke
+  // Dikelola Admin & Owner dari #/admin/tasks, dan bisa didelegasikan ke
   // staf mana pun — penerimanya melihatnya di #/tugas.
   // ==========================================================================
 
@@ -6405,7 +6433,7 @@ class Store {
   // kalau profilnya belum ada, e-mail dipakai sebagai label supaya tetap bisa
   // dipilih dan tidak muncul sebagai baris kosong.
   getStaffList() {
-    const ROLE_LABEL = { superadmin: 'Super Admin', owner: 'Owner', manager: 'Manager', doctor: 'Dokter', pharmacy: 'Apotek' };
+    const ROLE_LABEL = { superadmin: 'Admin', owner: 'Owner', manager: 'Manager', doctor: 'Dokter', pharmacy: 'Apotek' };
     return (this.data.users || [])
       .filter(u => u.is_active !== false && ROLE_LABEL[u.role])
       .map(u => {
@@ -6509,7 +6537,7 @@ class Store {
     return !!a && !!c && a !== c;
   }
 
-  // Yang berhak menutup tugas adalah PEMBERI tugasnya, bukan Super Admin mana
+  // Yang berhak menutup tugas adalah PEMBERI tugasnya, bukan Admin mana
   // pun — supaya tugas dari Anis ditinjau Anis, bukan tidak sengaja ditutup
   // orang lain yang tidak tahu isinya.
   taskReviewerId(t) { return (t && t.created_by) || null; }
@@ -6835,7 +6863,7 @@ class Store {
   // ==========================================================================
 
   // Siapa yang boleh membuka Catatan Bisnis. Berbeda dari canManageTasks:
-  // Super Admin TIDAK termasuk, karena isinya omzet & strategi.
+  // Admin TIDAK termasuk, karena isinya omzet & strategi.
   canManageNotes(user) {
     if (!user) return false;
     // Saklar per akun (profiles.can_notes), dinyalakan dari Manajemen User.
@@ -6859,7 +6887,7 @@ class Store {
   }
 
   // Menyalakan / mematikan izin punya Catatan Bisnis untuk sebuah akun.
-  // Hanya pemilik klinik yang boleh — kalau setiap Super Admin bisa
+  // Hanya pemilik klinik yang boleh — kalau setiap Admin bisa
   // memberikannya, batas "Catatan Bisnis lebih tertutup daripada panel tugas"
   // hilang tanpa ada yang memutuskannya.
   async setNotesAccess(userId, allowed) {
@@ -6993,7 +7021,7 @@ class Store {
   //
   // Sebelumnya galatnya ditelan diam-diam dengan alasan "tabelnya mungkin
   // belum dibuat". Akibatnya, ketika server MENOLAK karena aturan aksesnya —
-  // dan itulah yang terjadi pada akun Super Admin, karena kebijakan
+  // dan itulah yang terjadi pada akun Admin, karena kebijakan
   // business_units dulu hanya mengizinkan peran owner — halamannya terbuka
   // dengan daftar unit kosong dan tidak ada satu kata pun yang menjelaskan
   // kenapa. Yang mengalaminya menyimpulkan fiturnya rusak, bukan bahwa ada
@@ -7835,7 +7863,7 @@ class Store {
 
   getBookings() { return (this.data.bookings || []).sort((a,b) => b.created_at.localeCompare(a.created_at)); }
 
-  // Re-fetches all bookings from Supabase — called by the SuperAdmin bookings
+  // Re-fetches all bookings from Supabase — called by the Admin bookings
   // list's polling interval, since a booking created from another tab/device
   // (patient app or the public guest-booking page) otherwise never shows up
   // until a full page reload (this.data is a one-time snapshot from login).
@@ -7852,7 +7880,7 @@ class Store {
 
   // Re-fetches one patient's own bookings — same staleness fix as
   // fetchBookings, for the patient-facing "status pendaftaran" view so they
-  // can see when SuperAdmin confirms/rejects/marks paid without reloading.
+  // can see when Admin confirms/rejects/marks paid without reloading.
   async fetchBookingsForPatient(patientId) {
     if (!CONFIG.DEMO_MODE) {
       try {
@@ -7911,7 +7939,7 @@ class Store {
   }
 
   // Only a cancelled (rejected) booking can be removed — pending/confirmed/completed
-  // ones stay as a record. Callable from both the patient's own history and SuperAdmin.
+  // ones stay as a record. Callable from both the patient's own history and Admin.
   async deleteBooking(bookingId) {
     const b = (this.data.bookings || []).find(x => x.id === bookingId);
     if (!b) return { error: 'Booking tidak ditemukan' };
@@ -8639,7 +8667,7 @@ class Store {
   getDoctor(doctorId) { return this.data.doctors.find(d => d.id === doctorId); }
   getDoctorByUserId(userId) { return this.data.doctors.find(d => d.user_id === userId); }
 
-  // Doctors shown on the public landing page — opt-in via SuperAdmin, since having
+  // Doctors shown on the public landing page — opt-in via Admin, since having
   // an account doesn't mean a doctor actually practices at this clinic (could be
   // a visiting/temporary doctor), so this is never just "all doctor accounts".
   getPublicDoctors() { return this.data.doctors.filter(d => d.is_public_listed); }
@@ -8652,12 +8680,12 @@ class Store {
   }
 
   // Promo — not a separate content type: any Layanan can be flagged as promo
-  // from SuperAdmin (checkbox + strikethrough "harga asli"), shown highlighted
+  // from Admin (checkbox + strikethrough "harga asli"), shown highlighted
   // on the public landing page while is_promo is on. Uses the same
   // createService/updateService/toggleServiceActive/deleteService methods above.
   getPromoServices() { return this.data.health_services.filter(s => s.is_active && s.is_promo); }
 
-  // Health articles — managed from SuperAdmin, shown on the public landing page when published.
+  // Health articles — managed from Admin, shown on the public landing page when published.
   getAllArticles() { return this.data.articles || []; }
   getPublishedArticles() { return (this.data.articles || []).filter(a => a.is_published).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0)); }
   getArticle(id) { return (this.data.articles || []).find(a => a.id === id); }
@@ -8738,7 +8766,7 @@ class Store {
       .sort((a, b) => (b.last_message_at || '').localeCompare(a.last_message_at || ''));
   }
 
-  // All consultations across every patient/doctor — for SuperAdmin's Riwayat
+  // All consultations across every patient/doctor — for Admin's Riwayat
   // Konsultasi oversight page (read-only, not a chat participant).
   getAllConsultations() {
     return (this.data.consultations || []).map(c => {
@@ -8756,7 +8784,7 @@ class Store {
   }
 
   // Re-fetches every consultation + message from Supabase — same staleness
-  // fix as fetchBookings, for the SuperAdmin Riwayat Konsultasi list.
+  // fix as fetchBookings, for the Admin Riwayat Konsultasi list.
   async fetchAllConsultations() {
     if (!CONFIG.DEMO_MODE) {
       try {
@@ -8906,9 +8934,9 @@ class Store {
   }
 
   // Re-fetches claims (+ items) from Supabase — same staleness fix as
-  // fetchBookings, so a claim submitted by a doctor shows up for SuperAdmin
+  // fetchBookings, so a claim submitted by a doctor shows up for Admin
   // (and vice versa) without a full page reload. Pass a doctorId to scope to
-  // one doctor's own history page, or omit for SuperAdmin's cross-doctor view.
+  // one doctor's own history page, or omit for Admin's cross-doctor view.
   async fetchHomeCareClaims(doctorId) {
     if (!CONFIG.DEMO_MODE) {
       try {

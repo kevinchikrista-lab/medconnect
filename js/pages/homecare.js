@@ -1,5 +1,5 @@
 // Shared BMHP & Jasa home care claim pages, rendered for both the Dokter and
-// SuperAdmin roles. Each role's page module (doctor.js / admin.js) supplies
+// Admin roles. Each role's page module (doctor.js / admin.js) supplies
 // its own sidebar/header markup and role-scoped data, then delegates the
 // actual page body to the functions below.
 

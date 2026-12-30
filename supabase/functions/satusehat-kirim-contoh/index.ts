@@ -176,7 +176,7 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
   if (req.method !== 'POST') return json({ error: 'Gunakan POST.' }, 405);
 
-  // Hanya pemilik klinik / Super Admin.
+  // Hanya pemilik klinik.
   const userToken = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
   const SUPABASE_URL = Deno.env.get('SUPABASE_URL');
   const SERVICE_ROLE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
@@ -189,8 +189,8 @@ Deno.serve(async (req) => {
     const profRes = await fetch(`${SUPABASE_URL}/rest/v1/profiles?auth_id=eq.${me.id}&select=role,is_active`,
       { headers: { apikey: SERVICE_ROLE, Authorization: `Bearer ${SERVICE_ROLE}` } });
     const prof = (await profRes.json().catch(() => []))?.[0];
-    if (!prof || prof.is_active === false || !['owner', 'superadmin'].includes(prof.role)) {
-      return json({ error: 'Hanya pemilik klinik / Super Admin yang boleh mengirim kunjungan contoh.' }, 403);
+    if (!prof || prof.is_active === false || !['owner'].includes(prof.role)) {
+      return json({ error: 'Hanya pemilik klinik yang boleh mengirim kunjungan contoh.' }, 403);
     }
   } catch {
     return json({ error: 'Tidak bisa memeriksa sesi login. Coba lagi.' }, 500);
