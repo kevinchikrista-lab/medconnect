@@ -56,6 +56,7 @@ BEGIN
 END;
 $fn$;
 
+-- Versi terbarunya ada di supabase-kasir-admin-depan.sql.
 CREATE OR REPLACE FUNCTION public.surat_daftar_pasien(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $fn$
 DECLARE v_nama text := trim(coalesce(p->>'full_name', '')); v_nik text := regexp_replace(coalesce(p->>'nik', ''), '\D', '', 'g');

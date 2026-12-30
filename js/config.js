@@ -19,13 +19,13 @@ export const CONFIG = {
   CLINIC_HOURS: 'Setiap hari · 08.00 – 21.00 WIB',
 
   // Panel "To-Do & Tugas" (#/admin/tasks) sengaja dibatasi: semua akun
-  // Super Admin, ditambah akun pemilik klinik yang disebut di sini. Akun lain
+  // Admin, ditambah akun pemilik klinik yang disebut di sini. Akun lain
   // — termasuk Owner lain bila suatu saat ada — tidak melihat menunya sama
   // sekali. Staf yang menerima delegasi tetap punya halaman "Tugas Saya".
   TASK_MANAGER_EMAILS: ['kevinchikrista@gmail.com'],
 
   // Catatan Bisnis (#/catatan) lebih tertutup daripada panel tugas: isinya
-  // omzet & strategi, jadi Super Admin pun tidak diikutkan. Aturannya juga
+  // omzet & strategi, jadi Admin pun tidak diikutkan. Aturannya juga
   // ditegakkan di server — lihat supabase-business-notes.sql.
   NOTES_MANAGER_EMAILS: ['kevinchikrista@gmail.com'],
 
@@ -40,8 +40,16 @@ export const CONFIG = {
   MANAGER_MENU: ['dashboard', 'tasks', 'patients', 'kunjungan', 'rm-debt', 'jadwal', 'reminders', 'vaksin',
     'vaksin-jadwal', 'recap', 'bookings', 'calendar', 'umroh', 'stock', 'notifications'],
 
+  // Menu yang tertutup untuk Admin (peran 'superadmin'). Tempat membatasi
+  // fitur Admin nanti: tambahkan nama menunya, seperti 'recap' atau 'users'.
+  ADMIN_TERTUTUP: ['satusehat'],
+
+  // Admin terbatas (peran 'kasir'): menerima pasien dan mengisi TTV.
+  // Selain ini, POS, dan Buat Surat Sehat, semua menu tertutup.
+  KASIR_MENU: ['patients', 'kunjungan', 'notifications'],
+
   // Yang boleh menandai cashback travel SUDAH / BELUM dibayar (#/admin/umroh).
-  // Sengaja lebih sempit daripada yang boleh membuka halamannya: Super Admin
+  // Sengaja lebih sempit daripada yang boleh membuka halamannya: Admin
   // boleh melihat dan mengisi data jemaah, tapi keputusan "uangnya sudah
   // keluar" hanya di tangan pemilik klinik.
   CASHBACK_MANAGER_EMAILS: ['kevinchikrista@gmail.com'],

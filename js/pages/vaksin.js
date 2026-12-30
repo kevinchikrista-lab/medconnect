@@ -198,7 +198,7 @@ export function vaxAnakBody() {
       <span class="ms text-[20px] text-amber-600 mt-0.5">warning</span>
       <div class="min-w-0">
         <p class="text-sm font-bold text-amber-900">Jadwal ini belum diverifikasi dokter</p>
-        <p class="text-[12.5px] text-amber-900/90 leading-relaxed mt-1">Angkanya masih bibit awal dari sumber sekunder, belum dicocokkan dengan tabel IDAI asli. Perlakukan seluruh tanggal di bawah sebagai <b>perkiraan</b>, bukan anjuran. Super Admin &rarr; <a href="#/admin/vaksin-jadwal" class="underline font-semibold">Jadwal Vaksin IDAI</a> untuk mencocokkan dan memverifikasi.</p>
+        <p class="text-[12.5px] text-amber-900/90 leading-relaxed mt-1">Angkanya masih bibit awal dari sumber sekunder, belum dicocokkan dengan tabel IDAI asli. Perlakukan seluruh tanggal di bawah sebagai <b>perkiraan</b>, bukan anjuran. Admin &rarr; <a href="#/admin/vaksin-jadwal" class="underline font-semibold">Jadwal Vaksin IDAI</a> untuk mencocokkan dan memverifikasi.</p>
       </div>
     </div>
   </div>
@@ -682,7 +682,7 @@ export function vaxPasienBody() {
 }
 
 // ---------------------------------------------------------------------------
-// Super Admin: mencocokkan & memverifikasi tabel jadwal.
+// Admin: mencocokkan & memverifikasi tabel jadwal.
 //
 // Angkanya disunting sebagai teks biasa ('2 bulan', '4 minggu', '5 tahun')
 // alih-alih tiga kotak angka bersatuan. Yang mengisi adalah dokter yang

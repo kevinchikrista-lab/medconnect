@@ -498,7 +498,7 @@ Deno.serve(async (req) => {
     if (!meRes.ok) return json({ error: TANPA_SESI }, 401);
     const me = await meRes.json();
     const [saya] = await db(`profiles?auth_id=eq.${me.id}&select=id,role,is_active`);
-    if (!saya || saya.is_active === false || !['owner', 'superadmin', 'doctor'].includes(saya.role)) {
+    if (!saya || saya.is_active === false || !['owner', 'doctor'].includes(saya.role)) {
       return json({ error: 'Akun ini tidak disambungkan ke SATUSEHAT.' }, 403);
     }
 

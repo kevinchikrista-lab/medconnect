@@ -1,4 +1,4 @@
-// Stok Opening — Super Admin uploads a daily opening-stock Excel (from vmedis).
+// Stok Opening — Admin uploads a daily opening-stock Excel (from vmedis).
 // Parsed in-browser via SheetJS (loaded on demand), archived per date, and
 // low-stock items are flagged. Rendered inside the admin shell via a wrapper.
 // x-data below uses SINGLE QUOTES ONLY (a double-quote would truncate the attr).

@@ -7,7 +7,7 @@
 // disalin, dan diselamatkan kalau suatu saat aplikasinya berganti.
 //
 // Halaman ini PRIBADI (lihat store.canManageNotes + RLS di
-// supabase-business-notes.sql): Super Admin pun tidak bisa membacanya.
+// supabase-business-notes.sql): Admin pun tidak bisa membacanya.
 
 import { store } from '../store.js';
 import { mdToHtml, mdSnippet } from '../markdown.js';

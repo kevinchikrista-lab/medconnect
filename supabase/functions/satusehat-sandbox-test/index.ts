@@ -51,7 +51,7 @@ Deno.serve(async (req) => {
 
   // Siapa yang memanggil ini. Supabase sudah menolak token yang tidak valid
   // sebelum kode ini jalan (verify_jwt bawaan) -- di sini diperiksa lagi
-  // perannya: cuma pemilik klinik / Super Admin yang boleh memicu tes ini,
+  // perannya: cuma pemilik klinik yang boleh memicu tes ini,
   // supaya kredensialnya tidak bisa dipakai iseng dari akun lain.
   const authHeader = req.headers.get('Authorization') || '';
   const userToken = authHeader.replace(/^Bearer\s+/i, '');
@@ -74,8 +74,8 @@ Deno.serve(async (req) => {
     );
     const prof = await profRes.json().catch(() => []);
     const role = Array.isArray(prof) && prof[0] ? prof[0].role : null;
-    if (role !== 'owner' && role !== 'superadmin') {
-      return json({ error: 'Hanya pemilik klinik / Super Admin yang boleh menjalankan tes ini.' }, 403);
+    if (role !== 'owner') {
+      return json({ error: 'Hanya pemilik klinik yang boleh menjalankan tes ini.' }, 403);
     }
   } catch (e) {
     return json({ error: 'Tidak bisa memeriksa sesi login: ' + (e instanceof Error ? e.message : String(e)) }, 500);

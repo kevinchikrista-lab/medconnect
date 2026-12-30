@@ -172,8 +172,10 @@ export function berandaStaf() {
       <button type="button" onclick="sessionStorage.clear();window.location.hash='/login';window.dispatchEvent(new CustomEvent('auth-changed'))" class="px-3 py-2 rounded-lg text-sm font-semibold text-muted border border-slate-200">Keluar</button>
     </div></header>
     <main class="p-4 max-w-3xl mx-auto grid sm:grid-cols-2 gap-4">
+      ${kartu('#/admin/kunjungan', 'Terima Pasien', 'Pasien biasa atau umroh: daftarkan kedatangan, isi tanda vital, dan pantau statusnya.')}
       ${kartu('#/surat', 'Buat Surat Sehat', 'Isi tanda vital pasien, lalu kirim ke dokter untuk ACC.')}
       ${kartu('#/poscashier', 'Kasir (POS)', 'Penjualan, pembayaran, dan struk.')}
+      ${kartu('#/admin/patients', 'Data Pasien', 'Cari pasien dan betulkan data dirinya.')}
     </main>
   </div>`;
 }

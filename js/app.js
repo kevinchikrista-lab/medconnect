@@ -73,7 +73,7 @@ window.__crmWaMsg = waProspekMsg;
 window.__waPesanObatSiap = waPesanObatSiap;
 window.__waPesanPengingat = waPesanPengingat;
 window.__waPesanRujukVaksin = waPesanRujukVaksin;
-// Dipakai layar Super Admin saat menyunting tabel jadwal IDAI: dokter
+// Dipakai layar Admin saat menyunting tabel jadwal IDAI: dokter
 // mengetik '2 bulan' / '6 minggu' persis seperti yang dibacanya di tabel.
 window.__idaiParseUsia = idaiParseUsia;
 window.__idaiUsiaLabel = idaiUsiaLabel;
@@ -245,7 +245,7 @@ router.beforeEach = (path, meta) => {
     return false;
   }
 
-  // POS Kasir (myprima.id/poscashier): kasir, manager, Super Admin (manajemen)
+  // POS Kasir (myprima.id/poscashier): kasir, manager, Admin (manajemen)
   // dan Owner. Pembatasan per menu di dalamnya ditegakkan lagi di server
   // (lihat supabase-pos.sql).
   if (path.startsWith('/poscashier')) {
@@ -253,8 +253,9 @@ router.beforeEach = (path, meta) => {
     window.location.hash = user.role === 'pharmacy' ? '#/pharmacy/dashboard' : '#/login';
     return false;
   }
-  // Akun kasir hanya punya beranda, Buat Surat Sehat, dan POS.
+  // Akun kasir: beranda, Buat Surat Sehat, POS, dan menu admin depan (CONFIG.KASIR_MENU).
   if (path === '/staf' && user.role === 'kasir') return true;
+  if (user.role === 'kasir' && path.startsWith('/admin/') && store.canOpenAdminPath(user, path)) return true;
   if (user.role === 'kasir') { window.location.hash = '#/staf'; return false; }
   // Apoteker klinik hanya punya halaman Stok & Pembelian.
   if (path.startsWith('/apoteker')) { if (user.role === 'apoteker') return true; window.location.hash = '#/login'; return false; }
@@ -270,7 +271,7 @@ router.beforeEach = (path, meta) => {
   }
 
   // Catatan Bisnis lebih tertutup lagi: hanya akun pemilik klinik
-  // (CONFIG.NOTES_MANAGER_EMAILS). Super Admin pun tidak. Pembatasan yang
+  // (CONFIG.NOTES_MANAGER_EMAILS). Admin pun tidak. Pembatasan yang
   // sesungguhnya ada di RLS server; ini supaya halamannya tidak ikut terbuka.
   if (path.startsWith('/catatan')) {
     // Pemilik boleh menulis; staf yang unitnya dibagikan boleh membaca saja.
@@ -287,7 +288,7 @@ router.beforeEach = (path, meta) => {
     return false;
   }
 
-  // 'owner' is a combined SuperAdmin+Dokter account (see store.getProfile) — it
+  // 'owner' is a combined Admin+Dokter account (see store.getProfile) — it
   // passes both guards below so it can switch between the two views without
   // ever logging out.
   if (path.startsWith('/admin') && !['superadmin', 'owner', 'manager'].includes(user.role)) { window.location.hash = '#/login'; return false; }

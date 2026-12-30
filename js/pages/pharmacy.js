@@ -97,7 +97,7 @@ function pasienBaruModal() {
               <h3 class="text-lg font-bold text-gray-800">Daftarkan Pasien Baru</h3>
               <button @click="npOpen=false" class="text-gray-400 hover:text-gray-600 text-xl leading-none">&times;</button>
             </div>
-            <p class="text-[11.5px] text-gray-500 mb-4 leading-relaxed">Nomor rekam medis diberikan otomatis. Akun ini dibuat <b>tanpa login</b> &mdash; Super Admin bisa menambahkan e-mail pasien belakangan lewat Manajemen User bila pasiennya ingin memakai aplikasi.</p>
+            <p class="text-[11.5px] text-gray-500 mb-4 leading-relaxed">Nomor rekam medis diberikan otomatis. Akun ini dibuat <b>tanpa login</b> &mdash; Admin bisa menambahkan e-mail pasien belakangan lewat Manajemen User bila pasiennya ingin memakai aplikasi.</p>
 
             <!-- Peringatan duplikat muncul SEBELUM disimpan, bukan sesudah.
                  Satu orang yang terdaftar dua kali membuat riwayat obatnya
@@ -1116,7 +1116,7 @@ export function pharmacyCertificates() {
               : 'Apotek ini belum ditautkan ke tempat praktik mana pun, jadi belum diketahui dokter mana yang berpraktik di sini.'}
           </p>
           <p class="text-[11.5px] text-amber-700 mt-1.5">
-            Minta Super Admin klinik mengaturnya lewat <b>Manajemen User</b> (tempat praktik apotek) dan <b>Tempat Praktik &amp; Kop</b> (tempat praktik dokter).
+            Minta Admin klinik mengaturnya lewat <b>Manajemen User</b> (tempat praktik apotek) dan <b>Tempat Praktik &amp; Kop</b> (tempat praktik dokter).
           </p>
         </div>`}
 
@@ -1267,7 +1267,7 @@ export function pharmacyInventory() {
 
 function pharmacySidebar(active) {
   const user = JSON.parse(sessionStorage.getItem('medconnect_user') || 'null');
-  // Tugas yang didelegasikan Super Admin/Owner lewat halaman To-Do.
+  // Tugas yang didelegasikan Admin/Owner lewat halaman To-Do.
   let openTasks = 0;
   try { openTasks = user ? store.getTasksForUser(user.id).filter(t => t.status !== 'done').length : 0; } catch (e) { openTasks = 0; }
   const items = [
