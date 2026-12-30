@@ -55,6 +55,19 @@ r = baca('1. Amoxicillin 500 mg No. XV 3x1 pc selama 5 hari\n2. Paracetamol 500m
 ok('signa sebaris dengan obat, daftar bernomor', () => ringkas(r.obat[0]) === 'Amoxicillin|500 mg|15||3 x 1|Sesudah makan (PC)|' && r.obat[0].duration === '5 hari' && ringkas(r.obat[1]) === 'Paracetamol|500mg|10|Tablet|3 x 1||bila perlu');
 ok('setengah tablet dan 5 kali sehari tetap tertulis utuh di instruksi', () => r.obat[2].frequency === '' && r.obat[2].instructions === '1 dd 1/2' && r.obat[3].frequency === '' && r.obat[3].instructions === '5 dd 1');
 
+console.log('\n=== JASA DAN SALIN KE WA ===');
+r = baca('Nama: Budi Contoh\nPamol tab 500 mg No. X\nS 3 dd tab I\nJasa dokter 50rb\nKonsultasi Rp 1.500,-\nOngkir: Rp10.000\nSuntik vitamin Rp 1,5jt\njasa 50');
+ok('jasa dan biaya tidak menjadi obat, nominalnya benar', () => r.obat.length === 1 && r.obat[0].dipilih && r.biaya.map(b => b.nama + b.nominal + b.dokter).join() === 'Jasa dokter50000true,Konsultasi1500true,Ongkir10000false,Suntik vitamin1500000false');
+ok('nominal yang tidak jelas tidak ditebak, tetap terlihat di catatan', () => r.catatan === 'jasa 50');
+ok('obat dengan harga tetap obat', () => baca('Pamol tab 500 mg No. X Rp 5.000\nS 3 dd tab I').obat.length === 1);
+const { teksResepWa } = await import('../../js/resep.js');
+const item = baca(contoh).obat.map(jadiItemResep);
+const wa = teksResepWa({ nomor: 'RX-1', umur: '30 tahun', pasien: 'Budi Contoh', items: item, catatan: 'segera', jasa: '50000', dokter: 'dr. Contoh' });
+const balik = baca(wa);
+ok('teks WA bisa ditempel balik tanpa berubah', () => balik.nama === 'Budi Contoh' && balik.biaya[0].nominal === 50000 && balik.obat.length === 4
+  && balik.obat.map(jadiItemResep).every((o, i) => ['drug_name', 'dosage', 'quantity', 'unit', 'frequency', 'instructions'].every(k => o[k] === item[i][k])));
+ok('aturan pakai bebas tidak tertulis dua kali', () => teksResepWa({ items: [{ drug_name: 'A', frequency: 'Sesuai petunjuk dokter', instructions: '1 dd 1/2' }] }).includes('\nS 1 dd 1/2'));
+
 console.log('\n=== YANG MERAGUKAN ===');
 r = baca('A tab 5 mg No. X\nB tab 5 mg No. X\nS 3 dd tab I');
 ok('dua obat di atas satu signa tidak tercentang', () => r.obat.length === 2 && r.obat.every(o => !o.dipilih && o.ragu));

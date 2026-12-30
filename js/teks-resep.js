@@ -41,7 +41,28 @@ const LANJUTAN = /^(?:no\b|jml\b|jumlah\b|#|\d|tab\b|tablet\b|caps?\b|kapsul\b|t
 const CATATAN_PAKAI = /^(?:\(|habiskan|dihabiskan|bila|jika|kalau|sebelum|sesudah|setelah|saat|selama|iter|tiap|setiap|oles|dioles|kocok|minum|diminum|[ap]\.?c\b|h\.?s\b|prn\b)/i;
 const JUDUL = /^(?:r\/?|racikan|puyer|resep|obat|terapi|therapy)\s*:?$/i;
 const BUKAN_NAMA = /\b(?:tolong|mohon|minta|resep|obat|berikut|racikan|puyer|terapi|dokter|dr|alergi|diagnos\w*|dx)\b/i;
-const KETERANGAN = /^(?:umur|usia|bb|tb|alamat|tgl|tanggal|alergi|dx|diagnos\w*|no\.?\s*rm|dokter)\b/i;
+const KETERANGAN = /^(?:umur|usia|bb|tb|alamat|tgl|tanggal|alergi|dx|diagnos\w*|no\.?\s*rm|dokter|dr|catatan|dikirim ke)\b/i;
+
+// Jasa dan biaya yang ikut ditulis di resep: "Jasa dokter 50rb", "Ongkir Rp 10.000".
+const AWAL_BIAYA = /^(?:jasa|jasdok|konsul\w*|biaya|tindakan|admin\w*|ongkir|ongkos)\b/i;
+const NOMINAL = /(?:\brp\s*\.?\s*)?(?<![\d.,])(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d{1,2})?)\s*(ribu|rb|k|juta|jt)?(?:\s*,-|,00)?\s*$/i;
+// Hanya yang jelas milik dokter yang boleh menjadi Jasa Dokter; yang lain
+// ditulis di keterangan supaya tidak tercatat sebagai pendapatan dokter.
+const JASA_DOKTER = /^(?:jasa(?:\s+(?:dokter|dr|medis|konsul\w*|peresepan|periksa|pemeriksaan))?|jasdok|konsul\w*(?:\s+dokter)?|biaya\s+(?:dokter|konsul\w*))$/i;
+
+// null = bukan baris biaya. nominal 0 = angkanya tidak jelas (mis. "jasa 50").
+function bacaBiaya(baris) {
+  const berRp = /\brp\s*\.?\s*\d/i.test(baris);
+  if (!AWAL_BIAYA.test(baris) && !(berRp && !JUMLAH.test(baris) && !baris.match(KEKUATAN) && !satuanDari(baris))) return null;
+  const m = baris.match(NOMINAL);
+  if (!m) return { nama: rapi(baris), nominal: 0, dokter: false };
+  const kali = /^(?:ribu|rb|k)$/i.test(m[2] || '') ? 1000 : (m[2] ? 1000000 : 1);
+  const ribuan = /^\d{1,3}(?:[.,]\d{3})+$/.test(m[1]) && kali === 1;
+  const angka = Math.round(Number(ribuan ? m[1].replace(/[.,]/g, '') : m[1].replace(',', '.')) * kali);
+  const nama = rapi(baris.slice(0, m.index).replace(/=\s*$/, ''));
+  if (!nama || !(angka >= 1000)) return { nama: rapi(baris), nominal: 0, dokter: false };
+  return { nama, nominal: angka, dokter: JASA_DOKTER.test(nama.replace(/\./g, '')) };
+}
 
 function dariRomawi(s) {
   if (/^\d+$/.test(s)) return String(parseInt(s, 10));
@@ -126,7 +147,7 @@ function bacaSigna(teks, obat) {
 }
 
 export function pisahTeksResep(teks) {
-  const obat = [], nama = [], catatan = [];
+  const obat = [], nama = [], catatan = [], biaya = [];
   let blok = [];         // baris obat yang belum bertemu signanya
   let menunggu = null;   // racikan yang baris m.f.-nya sudah ada
   let lepas = 0;         // baris obat tanpa aturan pakai sejak signa terakhir
@@ -178,7 +199,7 @@ export function pisahTeksResep(teks) {
     const berR = /^r\s*\//i.test(b);
     b = b.replace(/^r\s*\/\s*/i, '').replace(/^\d{1,2}\s*[.)]\s+/, '').trim();
     if (berR) { lepasBlok(); tertutup = null; jeda = false; }
-    if (!b || JUDUL.test(b)) continue;
+    if (!b || JUDUL.test(b) || /^e-resep\b/i.test(b)) continue;
 
     const berlabel = b.match(/^(?:pro|nama(?:\s+pasien)?|pasien|px)\s*[:.]\s*(.+)$/i) || b.match(/^((?:tn|ny|nn|an|by|sdr)\b\.?\s+[^\d:]+):?$/i);
     if (berlabel) { nama.push(rapi(berlabel[1])); continue; }
@@ -186,6 +207,8 @@ export function pisahTeksResep(teks) {
       if (!/\d/.test(b) && !BUKAN_NAMA.test(b) && b.split(/\s+/).length <= 5) nama.push(rapi(b)); else catatan.push(rapi(b));
       continue;
     }
+    const b2 = bacaBiaya(b);
+    if (b2) { if (b2.nominal) biaya.push(b2); else catatan.push(b2.nama); tertutup = null; continue; }
     if (KETERANGAN.test(b)) { catatan.push(b); continue; }
 
     if (AWAL_SIGNA.test(b) || (SIGNA_TANPA_S.test(b) && (blok.length || menunggu))) { pasangSigna(b); jeda = false; continue; }
@@ -221,7 +244,7 @@ export function pisahTeksResep(teks) {
 
   const beda = [...new Set(nama.map(n => n.toLowerCase()))].length > 1;
   return {
-    nama: nama.join(' / '), catatan: catatan.join(' | '), obat,
+    nama: nama.join(' / '), catatan: catatan.join(' | '), obat, biaya,
     peringatan: beda ? 'Ada lebih dari satu nama pasien di teks ini. Centang hanya obat milik pasien ini.' : '',
   };
 }
