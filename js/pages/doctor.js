@@ -6,7 +6,7 @@ import { fotoResepXData, fotoResepTombol, fotoResepModal } from '../foto-resep.j
 import '../resep.js';
 import '../antrean-foto.js';
 import { ICD10 } from '../icd10.js';
-import { waButton, waHref, waKontrolMsg, waVaksinMsg, waSentBadge, apptResponseBadge, waSapaMsg, waHariIniMsg, waMsgB64 } from '../wa.js';
+import { waButton, waHref, waKontrolMsg, waVaksinMsg, waSentBadge, apptResponseBadge, waSapaMsg, waHariIniMsg, waMsgB64, denganSapaWa } from '../wa.js';
 import { calendarTasksSetup, calendarTasksXData, calendarTasksBlock } from './tasks.js';
 import { jadwalXData, jadwalBody } from './jadwal.js';
 import { vaxAnakXData, vaxAnakBody } from './vaksin.js';
@@ -867,7 +867,7 @@ export function doctorPatients() {
               ${store.kolomBpjsAktif() ? `<div><label class="block text-xs text-gray-600 mb-1">Nomor BPJS</label><input type="text" inputmode="numeric" x-model="newPatient.bpjs_number" maxlength="16" placeholder="13 angka" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>` : ''}
               ${kolomTanggalLahir('newPatient', { ubah: 'cariSaran(false)', opsional: true })}
               <div><label class="block text-xs text-gray-600 mb-1">Jenis Kelamin</label><select x-model="newPatient.gender" @change="cariSaran(false)" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"><option value="">Pilih</option><option>Laki-laki</option><option>Perempuan</option></select></div>
-              <div><label class="block text-xs text-gray-600 mb-1">Telepon</label><input type="tel" x-model="newPatient.phone" @change="cariSaran(false)" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
+              <div><label class="block text-xs text-gray-600 mb-1">Telepon</label>${denganSapaWa('newPatient', `<input type="tel" x-model="newPatient.phone" @change="cariSaran(false)" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50">`)}</div>
               <div><label class="block text-xs text-gray-600 mb-1">Email <span class="text-gray-400">(opsional)</span></label><input type="email" x-model="newPatient.email" placeholder="Kosongkan jika tanpa login" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
               <div class="col-span-2"><label class="block text-xs text-gray-600 mb-1">Alamat</label><input type="text" x-model="newPatient.address" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
               <div><label class="block text-xs text-gray-600 mb-1">Gol. Darah</label><select x-model="newPatient.blood_type" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"><option value="">-</option><option>A</option><option>B</option><option>AB</option><option>O</option></select></div>
@@ -916,7 +916,7 @@ export function doctorPatients() {
                   ${store.kolomBpjsAktif() ? `<div><label class="block text-xs text-gray-600 mb-1">Nomor BPJS</label><input type="text" inputmode="numeric" x-model="editPatient.bpjs_number" maxlength="16" placeholder="13 angka" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>` : ''}
                   ${kolomTanggalLahir('editPatient')}
                   <div><label class="block text-xs text-gray-600 mb-1">Jenis Kelamin</label><select x-model="editPatient.gender" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"><option value="">Pilih</option><option>Laki-laki</option><option>Perempuan</option></select></div>
-                  <div><label class="block text-xs text-gray-600 mb-1">Telepon</label><input type="tel" x-model="editPatient.phone" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
+                  <div><label class="block text-xs text-gray-600 mb-1">Telepon</label>${denganSapaWa('editPatient', `<input type="tel" x-model="editPatient.phone" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50">`)}</div>
                   <div class="col-span-2"><label class="block text-xs text-gray-600 mb-1">Alamat</label><input type="text" x-model="editPatient.address" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
                   <div><label class="block text-xs text-gray-600 mb-1">Gol. Darah</label><select x-model="editPatient.blood_type" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"><option value="">-</option><option>A</option><option>B</option><option>AB</option><option>O</option></select></div>
                   <div><label class="block text-xs text-gray-600 mb-1">Alergi</label><input type="text" x-model="editPatient.allergies" placeholder="- bila tidak ada" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
@@ -2719,10 +2719,10 @@ function rxXData({ doc, patient, items, notes, alergi }) {
     teksWa(nomor) {
       return window.__resepWa.teks({ ...window.__rxWa, nomor, pasien: window.__rxPasienNama, items: this.items, catatan: this.notes, jasa: this.serviceFeeEnabled ? this.serviceFee : 0, alamat: this.rxTarget === 'apotek' && this.delivery_method === 'delivery' ? this.delivery_address : '' });
     },
-    get waResep() { return 'https://wa.me/?text=' + encodeURIComponent(this.teksWa((this.terkirim || {}).rx_number)); },
+    get waResep() { return window.__resepWa.href(this.teksWa((this.terkirim || {}).rx_number)); },
     async salinWa() {
       const ok = await window.__resepWa.salin(this.teksWa((this.terkirim || {}).rx_number));
-      window.__showToast && window.__showToast(ok ? 'Teks resep disalin' : 'Belum tersalin', ok ? 'Buka WhatsApp lalu tempel di chatnya.' : 'Browser ini menolak menyalin. Pakai Buka WhatsApp.');
+      window.__showToast && window.__showToast(ok ? 'Teks resep disalin' : 'Belum tersalin', ok ? 'Buka WhatsApp Business lalu tempel di chatnya.' : 'Browser ini menolak menyalin. Pakai Buka WA Business.');
     },
     async kirimRx(recordId, obat) {
       const isLuar = this.rxTarget === 'luar';
@@ -2868,11 +2868,11 @@ function rxKirimModal(kirim, sibuk) {
                 <textarea x-model="notes" rows="2" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50 resize-none" placeholder="Instruksi khusus untuk apoteker..."></textarea>
               </div>
               <div data-wa-resep>
-                <h4 class="text-sm font-semibold text-gray-800">Lewat WhatsApp</h4>
+                <h4 class="text-sm font-semibold text-gray-800">Lewat WhatsApp Business</h4>
                 <p class="text-xs text-gray-600 mt-0.5 mb-2">Berisi nama pasien, obat, jasa dokter, dan keterangan. Menyalin belum mencatat resepnya, jadi tetap pilih tujuannya lalu kirim.</p>
                 <div class="flex gap-2">
                 <button type="button" data-salin-wa @click="salinWa()" class="flex-1 px-3 py-2.5 rounded-lg text-sm font-medium text-green-800 bg-green-50 border border-green-200">Salin Teks</button>
-                <a data-buka-wa :href="waResep" target="_blank" rel="noopener" class="flex-1 px-3 py-2.5 rounded-lg text-sm font-medium text-center text-white bg-[#158a54]">Buka WhatsApp</a>
+                <a data-buka-wa :href="waResep" target="_blank" rel="noopener" class="flex-1 px-3 py-2.5 rounded-lg text-sm font-medium text-center text-white bg-[#158a54]">Buka WA Business</a>
               </div>
               </div>
             </div>
@@ -3183,7 +3183,7 @@ export function doctorResepCepat(params = {}) {
               <button type="button" @click="window.__printResep(terkirim.id)" class="w-full py-2.5 rounded-xl text-sm font-medium text-purple-700 bg-purple-50 hover:bg-purple-100">Cetak Resep</button>
               <div class="flex gap-2">
                 <button type="button" data-salin-wa @click="salinWa()" class="flex-1 py-2.5 rounded-xl text-sm font-medium text-green-800 bg-green-50 border border-green-200">Salin Teks</button>
-                <a data-buka-wa :href="waResep" target="_blank" rel="noopener" class="flex-1 py-2.5 rounded-xl text-sm font-medium text-center text-white bg-[#158a54]">Buka WhatsApp</a>
+                <a data-buka-wa :href="waResep" target="_blank" rel="noopener" class="flex-1 py-2.5 rounded-xl text-sm font-medium text-center text-white bg-[#158a54]">Buka WA Business</a>
               </div>
               <a href="#/doctor/resep-cepat" class="block w-full py-2.5 rounded-xl text-sm font-medium text-gray-600 border border-gray-200">Pasien Berikutnya</a>
             </div>
@@ -3415,7 +3415,7 @@ function resepCepatPilihPasien(doc) {
             <div class="relative sm:col-span-2"><label class="block text-xs text-gray-600 mb-1">Nama Lengkap *</label><input type="text" x-model="newPatient.full_name" @input.debounce.250ms="cariSaran(true)" @keydown.escape="saranOpen=false" autocomplete="off" required class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50">${saranPasienDropdown('#/doctor/resep-cepat/').replace('untuk membuka profilnya', 'untuk memakainya').replace("'#/doctor/resep-cepat/' + m.id", 'href(m.id, cocok)').replace('saranOpen=false" class="block', 'saranOpen=false; ketik && simpanKetik(m.id)" class="block')}</div>
             ${kolomTanggalLahir('newPatient', { ubah: 'cariSaran(false)', opsional: true })}
             <div><label class="block text-xs text-gray-600 mb-1">Jenis Kelamin</label><select x-model="newPatient.gender" @change="cariSaran(false)" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-teal-400/50"><option value="">Pilih</option><option>Laki-laki</option><option>Perempuan</option></select></div>
-            <div><label class="block text-xs text-gray-600 mb-1">No. HP</label><input type="tel" x-model="newPatient.phone" @change="cariSaran(false)" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
+            <div><label class="block text-xs text-gray-600 mb-1">No. HP</label>${denganSapaWa('newPatient', `<input type="tel" x-model="newPatient.phone" @change="cariSaran(false)" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50">`)}</div>
             <div><label class="block text-xs text-gray-600 mb-1">Alergi obat</label><input type="text" x-model="newPatient.allergies" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="cth: Amoxicillin"></div>
           </div>
           <div class="flex flex-wrap gap-2">
