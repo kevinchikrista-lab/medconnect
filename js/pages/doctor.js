@@ -3,7 +3,7 @@ import { tandaPasien } from '../tanda-pasien.js';
 import { store } from '../store.js';
 import { CONFIG } from '../config.js';
 import { fotoResepXData, fotoResepTombol, fotoResepModal } from '../foto-resep.js';
-import '../resep.js';
+import { resepTulis } from '../resep.js';
 import '../antrean-foto.js';
 import { ICD10 } from '../icd10.js';
 import { waButton, waHref, waKontrolMsg, waVaksinMsg, waSentBadge, apptResponseBadge, waSapaMsg, waHariIniMsg, waMsgB64, denganSapaWa } from '../wa.js';
@@ -592,9 +592,7 @@ function oldRecordsPanelInner() {
           <template x-for="rx in (selectedOld.prescriptions || [])" :key="rx.rx_number">
             <div class="bg-gray-50 border border-gray-200 rounded-lg p-2 mb-1.5">
               <p class="text-xs font-medium text-gray-700" x-text="(rx.rx_number || '(tanpa nomor)') + (rx.pharmacy_name ? ' — ' + rx.pharmacy_name : '') + ' · ' + rx.status_label"></p>
-              <template x-for="(i, idx) in rx.items" :key="idx">
-                <p class="text-xs text-gray-600 mt-0.5 whitespace-pre-line" x-text="'• ' + (i.is_compound ? (i.display_name + ' (Racikan): ' + i.compound_details) : (i.drug_name + ' ' + i.dosage)) + ' — ' + i.frequency + ' ' + i.time + ' (' + i.quantity + ' ' + i.unit + ')'"></p>
-              </template>
+              <div x-html="window.__resepTulis(rx.items)"></div>
             </div>
           </template>
         </div>
@@ -1252,12 +1250,7 @@ export function doctorEMR(params) {
                         <span class="px-2 py-0.5 rounded-full text-xs font-medium ${rx.rx_target === 'luar' && rx.status !== 'cancelled' ? 'bg-amber-100 text-amber-700' : (statusColors[rx.status] || 'bg-gray-100')}">${rx.rx_target === 'luar' && rx.status !== 'cancelled' ? 'Resep Luar' : (CONFIG.PRESCRIPTION_STATUS_LABELS[rx.status] || rx.status)}</span>
                       </div>
                       ${rx.status === 'rejected' && rx.reject_reason ? `<p class="text-xs text-red-600 mb-1">Ditolak: ${escHtml(rx.reject_reason)}</p>` : ''}
-                      <div class="space-y-1.5">${rxItems.map(i => i.is_compound ? `
-                        <div class="rounded-lg border border-purple-200 bg-purple-50/60 p-2">
-                          <p class="text-xs font-semibold text-purple-700 mb-1">${i.display_name || i.drug_name} (Racikan)</p>
-                          <p class="text-xs text-gray-700 whitespace-pre-line leading-relaxed">${(i.compound_details || '-').trim()}</p>
-                          <p class="text-xs text-gray-500 mt-1">${i.frequency||''} ${i.time||''} (${i.quantity||'-'} ${i.unit||''})</p>
-                        </div>` : `<p class="text-xs text-gray-600">• ${escHtml(i.drug_name)} ${escHtml(i.dosage||'')} — ${escHtml(i.frequency||'')} ${escHtml(i.time||'')} (${escHtml(String(i.quantity||'-'))} ${escHtml(i.unit||'')})</p>`).join('')}</div>
+                      ${resepTulis(rxItems)}
                     </div>`;
                   }).join('')}
                 </div>
@@ -2040,7 +2033,7 @@ export function doctorEMRNew(params) {
         drug_name: i.drug_name || '', display_name: i.display_name || i.drug_name || '',
         dosage: i.dosage || '', frequency: i.frequency || '', time: i.time || '',
         quantity: i.quantity || '', unit: i.unit || '', is_compound: !!i.is_compound,
-        compound_details: i.compound_details || '',
+        compound_details: i.compound_details || '', duration: i.duration || '', instructions: i.instructions || '',
       })),
     })),
   }));
@@ -2766,6 +2759,18 @@ function rxRiwayatModal() {
 }
 
 // bolehKosong: di Kunjungan Baru obat terakhir pun boleh dihapus.
+// Tiap obat tampil sebagai tulisan resep; kotak isiannya baru terbuka saat
+// ditekan Ubah, atau selama masih ada yang wajib diisi. Kuncinya melekat pada
+// obatnya (bukan urutannya) supaya yang terbuka tidak tertukar saat ada yang dihapus.
+const kunciObat = new WeakMap();
+let nomorObat = 0;
+window.__kunciObat = (item) => {
+  const o = window.Alpine ? window.Alpine.raw(item) : item;
+  if (!kunciObat.has(o)) kunciObat.set(o, ++nomorObat);
+  return kunciObat.get(o);
+};
+window.__obatLengkap = (i) => !!(String(i.drug_name || '').trim() && i.frequency && (!i.is_compound || String(i.compound_details || '').trim()));
+
 function rxDaftarObat({ bolehKosong = false } = {}) {
   return `
           <p x-show="items.some(i=>i.drug_name && !i.frequency)" x-cloak class="mb-3 px-3 py-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-sm">Pilih dulu Signa yang masih kosong. Aturan pakainya tidak terbaca di resep.</p>
@@ -2773,8 +2778,9 @@ function rxDaftarObat({ bolehKosong = false } = {}) {
             <span class="text-base leading-none">⚠️</span>
             <span>Peringatan alergi: <span class="font-bold" x-text="allergyConflicts.map(c=>'R/'+(c.i+1)+' ('+c.term+')').join(', ')"></span> cocok dengan riwayat alergi pasien. Periksa kembali sebelum mengirim.</span>
           </div>
-          <template x-for="(item, index) in items" :key="index">
-            <div class="border border-gray-100 rounded-lg p-3 mb-3 bg-gray-50/50">
+          <template x-for="(item, index) in items" :key="window.__kunciObat(item)">
+            <div data-obat x-data="{ buka: !window.__obatLengkap(item), get isian() { return this.buka || !window.__obatLengkap(item); } }" class="border rounded-lg p-3 mb-3" :class="isian ? 'border-gray-100 bg-gray-50/50' : 'border-gray-200 bg-white'">
+              <div x-show="isian" data-isian>
               <div class="flex items-center justify-between mb-2"><span class="text-sm font-semibold text-gray-600" x-text="'R/ '+(index+1)"></span><button @click="items.splice(index,1)" ${bolehKosong ? '' : 'x-show="items.length > 1"'} class="text-red-400 hover:text-red-600 text-xs transition">Hapus</button></div>
               <div class="flex items-center gap-2 mb-2"><input type="checkbox" x-model="item.is_compound" class="w-4 h-4 rounded border-gray-300 text-purple-600 focus:ring-purple-400/50"><label class="text-xs text-purple-700 font-medium">Obat Racikan / Compound</label></div>
               <div class="grid grid-cols-2 lg:grid-cols-4 gap-2">
@@ -2790,6 +2796,21 @@ function rxDaftarObat({ bolehKosong = false } = {}) {
               <div x-show="item.is_compound" x-cloak class="mt-2 p-2 rounded-lg bg-purple-50 border border-purple-200">
                 <label class="block text-xs text-purple-700 font-medium mb-1">Komposisi Racikan (hanya dilihat dokter & apotek)</label>
                 <textarea x-model="item.compound_details" :rows="Math.max(2, (item.compound_details || '').split(String.fromCharCode(10)).length)" class="w-full px-2 py-1.5 border border-purple-200 rounded text-sm bg-white focus:outline-none focus:ring-2 focus:ring-purple-400/50 resize-none" placeholder="Satu bahan per baris, cth:&#10;Codein tab 10 mg No. V"></textarea>
+              </div>
+              </div>
+              <p x-show="isian && item.drug_name.trim()" x-cloak class="mt-3 text-xs text-gray-500">Tertulis di resep:</p>
+              <div x-show="item.drug_name.trim()" x-html="window.__resepTulis([item])"></div>
+              <template x-if="!isian">
+                <div class="ml-8">
+                  <p x-show="drugAllergyHit(item)" class="text-xs text-red-600 font-medium" x-text="'⚠️ Cocok alergi pasien: '+drugAllergyHit(item)"></p>
+                  <p x-show="!item.quantity" class="text-xs text-amber-800">Jumlah belum diisi.</p>
+                  ${kfaBlok('item')}
+                </div>
+              </template>
+              <div class="flex justify-end gap-2 mt-1">
+                <button type="button" x-show="!isian" @click="buka = true" class="px-3 py-1.5 rounded-lg text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 transition">Ubah</button>
+                <button type="button" x-show="!isian" @click="items.splice(index,1)" ${bolehKosong ? '' : ':class="items.length > 1 || \'hidden\'"'} class="px-3 py-1.5 rounded-lg text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 transition">Hapus</button>
+                <button type="button" x-show="buka && window.__obatLengkap(item)" @click="buka = false" class="px-3 py-1.5 rounded-lg text-xs font-medium text-teal-700 bg-teal-50 hover:bg-teal-100 transition">Selesai</button>
               </div>
             </div>
           </template>
@@ -2936,7 +2957,7 @@ function drafResepKartu(draf, judul) {
                         <p class="text-sm font-medium text-gray-800">${escHtml(judul)} <span class="ml-1 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800">Belum selesai</span></p>
                         <a href="${draf.patient_id ? '#/doctor/resep-cepat/' + draf.patient_id : '#/doctor/prescriptions/new/' + draf.record_id}" class="px-3 py-2 rounded-lg text-xs font-medium text-white bg-purple-600 hover:bg-purple-700 transition">Selesaikan Resep</a>
                       </div>
-                      ${draf.items.map(i => `<p class="text-xs text-gray-600 mt-1 whitespace-pre-line break-words">&bull; ${escHtml([i.drug_name, i.dosage].filter(Boolean).join(' '))}${i.is_compound && i.compound_details ? '\n' + escHtml(i.compound_details) + '\n' : ' '}${escHtml([i.frequency, i.time, [i.quantity, i.unit].filter(Boolean).join(' ')].filter(Boolean).join(', '))}</p>`).join('')}
+                      ${resepTulis(draf.items)}
                     </div>`;
 }
 
@@ -3634,7 +3655,7 @@ function resepKunjunganBaris(rx, doc) {
                   ${bisaDiubah ? `<button type="button" @click="saveEdit('/doctor/prescriptions/edit/${rx.id}')" :disabled="saving || saved || rxBuka || kurang.length > 0" class="px-3 py-2 rounded-lg text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 transition disabled:opacity-50">Ubah atau Foto Resep</button>` : ''}
                 </div>
                 ${alasan ? `<p class="text-xs text-gray-600 mt-1">${alasan}</p>` : ''}
-                ${store.getPrescriptionItems(rx.id).map(i => `<p class="text-xs text-gray-600 mt-1 whitespace-pre-line break-words">&bull; ${escHtml([i.drug_name, i.dosage].filter(Boolean).join(' '))}${i.is_compound && i.compound_details ? '\n' + escHtml(i.compound_details) + '\n' : ' '}${escHtml([i.frequency, i.time, [i.quantity, i.unit].filter(Boolean).join(' ')].filter(Boolean).join(', '))}</p>`).join('')}
+                ${resepTulis(store.getPrescriptionItems(rx.id))}
               </div>`;
 }
 

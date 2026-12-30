@@ -73,19 +73,23 @@ function signatura(item) {
   return ('S ' + core + (tail ? ' ' + tail : '')).replace(/\s+/g, ' ').trim();
 }
 
+// Aturan pakai yang ditulis bebas menggantikan "Sesuai petunjuk dokter".
+function bagianSigna(i) {
+  const bebas = i.frequency === 'Sesuai petunjuk dokter' && i.instructions;
+  return (bebas ? ['S ' + i.instructions, i.time, i.duration] : [signatura(i), i.duration, i.instructions]).filter(Boolean);
+}
+
 // Resep sebagai teks untuk ditempel di WhatsApp. Bentuknya sama dengan yang
 // dibaca Tempel Teks (js/teks-resep.js), jadi bisa ditempel balik.
 export function teksResepWa({ nomor, pasien, umur, items, catatan, jasa, alamat, dokter }) {
   const obat = (items || []).filter(i => i.drug_name || i.compound_details).map(i => {
     const qty = i.quantity ? 'No. ' + toRoman(i.quantity) : '';
-    const bebas = i.frequency === 'Sesuai petunjuk dokter' && i.instructions;
-    const signa = bebas ? ['S ' + i.instructions, i.time, i.duration] : [signatura(i), i.duration, i.instructions];
     let isi = [i.drug_name, i.dosage, i.unit, qty].filter(Boolean).join(' ');
     if (i.is_compound) {
       const k = komposisiCetak(i, qty);
       isi = (k.teks || i.drug_name) + (k.lengkap || !qty ? '' : '\n' + qty);
     }
-    return 'R/ ' + isi + '\n' + signa.filter(Boolean).join(', ')
+    return 'R/ ' + isi + '\n' + bagianSigna(i).join(', ')
       + (i.is_compound && i.drug_name && i.drug_name !== 'Obat Racikan' && i.compound_details ? '\n(' + i.drug_name + ')' : '');
   });
   const kepala = [nomor ? '*E-Resep ' + nomor + '*' : '*Resep*', 'Nama: ' + (pasien || '-'), umur && 'Umur: ' + umur];
@@ -240,31 +244,43 @@ function komposisiCetak(i, qty) {
   return { teks: baris.join('\n'), lengkap: !!qty };
 }
 
-function itemHtml(i, idx) {
+// Bagian-bagian satu obat seperti ditulis di resep. Dipakai kertas cetak dan
+// tampilan di layar, supaya keduanya tidak pernah berbeda. Teksnya belum di-escape.
+function bagianResep(i, idx) {
   const qty = i.quantity ? 'No. ' + toRoman(i.quantity) : '';
-  const sig = signatura(i);
-  const extra = [i.duration ? esc(i.duration) : '', i.instructions ? esc(i.instructions) : ''].filter(Boolean).join(' &middot; ');
-
+  const signa = bagianSigna(i).join(' · ');
   if (i.is_compound) {
     // Pada racikan, yang ditulis sebagai isi resep adalah KOMPOSISInya.
     // Nama tampil ("Obat Batuk") hanya keterangan untuk pasien/apoteker.
     const { teks, lengkap } = komposisiCetak(i, qty);
-    const komposisi = escMultiline(teks) || esc(i.drug_name) || ('Racikan ' + (idx + 1));
-    return `
-      <div class="rx-item">
-        <div class="rx-line"><span class="rx-mark">R/</span><span class="rx-name">${komposisi}</span><span class="rx-qty">${lengkap ? '' : qty}</span></div>
-        <div class="rx-sig">${esc(sig)}${extra ? ' &middot; ' + extra : ''}</div>
-        ${i.drug_name ? `<div class="rx-sub">Ket: ${esc(i.drug_name)}</div>` : ''}
-      </div>`;
+    return { isi: teks || i.drug_name || ('Racikan ' + (idx + 1)), qty: lengkap ? '' : qty, signa, ket: i.drug_name || '' };
   }
   // Sediaan (TABLET/KAPSUL/...) ditulis setelah nama+dosis, sebelum "No. VI".
-  const sediaan = i.unit ? ' ' + esc(String(i.unit).toUpperCase()) : '';
+  return { isi: [i.drug_name, i.dosage, String(i.unit || '').toUpperCase()].filter(Boolean).join(' '), qty, signa, ket: '' };
+}
+
+function itemHtml(i, idx) {
+  const r = bagianResep(i, idx);
   return `
       <div class="rx-item">
-        <div class="rx-line"><span class="rx-mark">R/</span><span class="rx-name">${esc(i.drug_name)}${i.dosage ? ' ' + esc(i.dosage) : ''}${sediaan}</span><span class="rx-qty">${qty}</span></div>
-        <div class="rx-sig">${esc(sig)}${extra ? ' &middot; ' + extra : ''}</div>
+        <div class="rx-line"><span class="rx-mark">R/</span><span class="rx-name">${escMultiline(r.isi)}</span><span class="rx-qty">${r.qty}</span></div>
+        <div class="rx-sig">${esc(r.signa)}</div>
+        ${r.ket ? `<div class="rx-sub">Ket: ${esc(r.ket)}</div>` : ''}
       </div>`;
 }
+
+// Bentuk resep yang sama untuk Terapi Farmakologis di layar.
+export function resepTulis(items) {
+  return `<div data-resep-tulis class="divide-y divide-dashed divide-gray-200">${(items || []).map((i, idx) => {
+    const r = bagianResep(i, idx);
+    return `<div class="py-2 text-sm">
+        <div class="flex items-baseline gap-2"><span class="w-6 shrink-0 font-extrabold text-teal-700">R/</span><span class="flex-1 min-w-0 break-words font-semibold text-gray-800 leading-relaxed">${escMultiline(r.isi)}</span><span class="shrink-0 whitespace-nowrap font-semibold text-gray-800">${esc(r.qty)}</span></div>
+        <p class="ml-8 mt-0.5 italic text-gray-700 break-words">${esc(r.signa)}</p>
+        ${r.ket && r.ket !== 'Obat Racikan' ? `<p class="ml-8 mt-0.5 text-xs text-gray-500 break-words">Ket: ${esc(r.ket)}</p>` : ''}
+      </div>`;
+  }).join('')}</div>`;
+}
+if (typeof window !== 'undefined') window.__resepTulis = resepTulis;
 
 function writeResep(w, cert) {
   if (!w) return;

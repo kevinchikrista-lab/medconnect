@@ -62,7 +62,7 @@ ok('tiap resep membawa item lewat getPrescriptionItems (bukan cuma header resepn
 ok('panel oldRecordsPanelInner benar-benar me-render selectedOld.prescriptions',
    () => /x-for="rx in \(selectedOld\.prescriptions \|\| \[\]\)"/.test(doctorSrc));
 ok('racikan dibedakan dari obat biasa saat dirender (compound_details ikut ditampilkan)',
-   () => /i\.is_compound \? \(i\.display_name \+ ' \(Racikan\): ' \+ i\.compound_details\)/.test(doctorSrc));
+   () => { const t = window.__resepTulis(store.getPrescriptionItems('rx_1').filter(i => i.is_compound)); return t.includes('Codein') && t.includes('Mfla da in caps No. X'); });
 ok('label "Terapi" lama diganti jadi "Terapi Non-Farmakologis" supaya tidak dikira mencakup obat',
    () => doctorSrc.includes('Terapi Non-Farmakologis</p><p class="text-gray-700 whitespace-pre-line" x-text="selectedOld.therapy"'));
 
@@ -71,8 +71,8 @@ console.log('\n=== (3) RIWAYAT REKAM MEDIS DI HALAMAN ADMIN (dinamis, admin.js s
 const A = await import('../../js/pages/admin.js');
 const adminHtml = A.adminPatientDetail({ patientId: 'p_1' });
 ok('e-resep mr_1 (nomor & apotek) tercetak di halaman admin', () => adminHtml.includes('R-2026-0142') && adminHtml.includes('Apotek Sehat Farma'));
-ok('obat biasa (Amoxicillin, dosis, aturan pakai) tercetak di halaman admin', () => adminHtml.includes('Amoxicillin') && adminHtml.includes('500mg') && adminHtml.includes('3 x 1'));
-ok('obat racikan (dengan compound_details) tercetak di halaman admin', () => adminHtml.includes('Obat Batuk Pilek 3x1 kapsul') && adminHtml.includes('Codein'));
+ok('obat biasa (Amoxicillin, dosis, aturan pakai) tercetak di halaman admin', () => adminHtml.includes('Amoxicillin') && adminHtml.includes('500mg') && adminHtml.includes('S 3 dd'));
+ok('obat racikan (dengan compound_details) tercetak di halaman admin', () => adminHtml.includes('Obat Batuk Racikan') && adminHtml.includes('Codein'));
 ok('label lama "Terapi:" diganti "Terapi Non-Farmakologis:" di halaman admin', () => adminHtml.includes('Terapi Non-Farmakologis:'));
 
 console.log('\n=== (4) RIWAYAT REKAM MEDIS DI HALAMAN PASIEN (dinamis, patient.js sungguhan) ===');
