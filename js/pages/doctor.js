@@ -2656,7 +2656,9 @@ function rxSetup(doc, patient, tempat) {
   window.__kopDefault = window.__kopUntuk(tempat);
   window.__rxPasienNama = patient.full_name || '';
   const umur = calculateAge(patient.birth_date);
-  window.__rxWa = { umur: umur !== null ? umur + ' tahun' + (patient.birth_date_estimated ? ' (perkiraan)' : '') : '', dokter: (doc && doc.full_name) || '' };
+  // Tanpa nomor sendiri (mis. anak), yang dipakai nomor keluarganya.
+  const hp = patient.phone || (patient.family_phone ? patient.family_phone + ' (' + (patient.family_relation || 'keluarga') + ')' : '');
+  window.__rxWa = { hp, umur: umur !== null ? umur + ' tahun' + (patient.birth_date_estimated ? ' (perkiraan)' : '') : '', dokter: (doc && doc.full_name) || '' };
 }
 
 // items & notes = ekspresi isi awal; alergi = ekspresi teks alergi pasien.
@@ -2717,7 +2719,7 @@ function rxXData({ doc, patient, items, notes, alergi }) {
     },
     // Teks resep untuk WhatsApp. Menyalin saja belum mencatat resepnya.
     teksWa(nomor) {
-      return window.__resepWa.teks({ ...window.__rxWa, nomor, pasien: window.__rxPasienNama, items: this.items, catatan: this.notes, jasa: this.serviceFeeEnabled ? this.serviceFee : 0, alamat: this.rxTarget === 'apotek' && this.delivery_method === 'delivery' ? this.delivery_address : '' });
+      return window.__resepWa.teks({ ...window.__rxWa, nomor, pasien: window.__rxPasienNama, items: this.items, catatan: this.notes, jasa: this.serviceFeeEnabled ? this.serviceFee : 0, alamat: this.delivery_address, ambilSendiri: this.rxTarget === 'apotek' && this.delivery_method !== 'delivery' });
     },
     get waResep() { return window.__resepWa.href(this.teksWa((this.terkirim || {}).rx_number)); },
     async salinWa() {
@@ -2869,7 +2871,12 @@ function rxKirimModal(kirim, sibuk) {
               </div>
               <div data-wa-resep>
                 <h4 class="text-sm font-semibold text-gray-800">Lewat WhatsApp Business</h4>
-                <p class="text-xs text-gray-600 mt-0.5 mb-2">Berisi nama pasien, obat, jasa dokter, dan keterangan. Menyalin belum mencatat resepnya, jadi tetap pilih tujuannya lalu kirim.</p>
+                <p class="text-xs text-gray-600 mt-0.5 mb-2">Berisi nama dan nomor HP pasien, obat, jasa dokter (0 bila tidak dicentang), alamat pengantaran, dan keterangan. Menyalin belum mencatat resepnya, jadi tetap pilih tujuannya lalu kirim.</p>
+                <div x-show="rxTarget !== 'apotek'" class="mb-2">
+                  <label for="wa-alamat" class="block text-xs text-gray-600 mb-1">Alamat pengantaran</label>
+                  <textarea id="wa-alamat" x-model="delivery_address" rows="2" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50 resize-none" placeholder="Alamat lengkap tujuan pengantaran"></textarea>
+                </div>
+                <p x-show="rxTarget === 'apotek' && delivery_method !== 'delivery'" class="text-xs text-amber-900 mb-2">Teksnya bertuliskan diambil sendiri. Pilih Dikirim ke Alamat Pasien di atas kalau obatnya diantar.</p>
                 <div class="flex gap-2">
                 <button type="button" data-salin-wa @click="salinWa()" class="flex-1 px-3 py-2.5 rounded-lg text-sm font-medium text-green-800 bg-green-50 border border-green-200">Salin Teks</button>
                 <a data-buka-wa :href="waResep" target="_blank" rel="noopener" class="flex-1 px-3 py-2.5 rounded-lg text-sm font-medium text-center text-white bg-[#158a54]">Buka WA Business</a>

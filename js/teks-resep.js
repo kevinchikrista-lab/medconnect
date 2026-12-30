@@ -41,7 +41,7 @@ const LANJUTAN = /^(?:no\b|jml\b|jumlah\b|#|\d|tab\b|tablet\b|caps?\b|kapsul\b|t
 const CATATAN_PAKAI = /^(?:\(|habiskan|dihabiskan|bila|jika|kalau|sebelum|sesudah|setelah|saat|selama|iter|tiap|setiap|oles|dioles|kocok|minum|diminum|[ap]\.?c\b|h\.?s\b|prn\b)/i;
 const JUDUL = /^(?:r\/?|racikan|puyer|resep|obat|terapi|therapy)\s*:?$/i;
 const BUKAN_NAMA = /\b(?:tolong|mohon|minta|resep|obat|berikut|racikan|puyer|terapi|dokter|dr|alergi|diagnos\w*|dx)\b/i;
-const KETERANGAN = /^(?:umur|usia|bb|tb|alamat|tgl|tanggal|alergi|dx|diagnos\w*|no\.?\s*rm|dokter|dr|catatan|dikirim ke)\b/i;
+const KETERANGAN = /^(?:umur|usia|bb|tb|alamat|tgl|tanggal|alergi|dx|diagnos\w*|no\.?\s*rm|(?:no\.?\s*)?hp|dokter|dr|catatan|dikirim ke|pengambilan)\b/i;
 
 // Jasa dan biaya yang ikut ditulis di resep: "Jasa dokter 50rb", "Ongkir Rp 10.000".
 const AWAL_BIAYA = /^(?:jasa|jasdok|konsul\w*|biaya|tindakan|admin\w*|ongkir|ongkos)\b/i;
@@ -207,6 +207,7 @@ export function pisahTeksResep(teks) {
       if (!/\d/.test(b) && !BUKAN_NAMA.test(b) && b.split(/\s+/).length <= 5) nama.push(rapi(b)); else catatan.push(rapi(b));
       continue;
     }
+    if (/^jasa\b[^\d]*0\s*$/i.test(b)) { tertutup = null; continue; }   // "Jasa dokter: Rp0"
     const b2 = bacaBiaya(b);
     if (b2) { if (b2.nominal) biaya.push(b2); else catatan.push(b2.nama); tertutup = null; continue; }
     if (KETERANGAN.test(b)) { catatan.push(b); continue; }
