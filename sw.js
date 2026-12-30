@@ -15,6 +15,7 @@ const STATIC_ASSETS = [
   'js/app.js',
   'js/foto-resep.js',
   'js/antrean-foto.js',
+  'js/lab-foto.js',
   'js/teks-resep.js',
   'js/kfa.js',
   'js/nama-obat.js',

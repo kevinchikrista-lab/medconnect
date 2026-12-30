@@ -1230,6 +1230,21 @@ class Store {
     return { success: true, lab: inserted };
   }
 
+  // Menggabungkan hasil penunjang ke rekam medis pasien yang sama.
+  async tautkanLab(id, recordId) {
+    const galat = { error: 'Hasil lab belum tersambung ke rekam medis. Periksa internet, lalu coba lagi.' };
+    if (!id || !recordId) return galat;
+    if (!CONFIG.DEMO_MODE) {
+      if (String(recordId).startsWith('id_')) return galat;
+      const r = await supabase.update('lab_results', id, { record_id: recordId });
+      // Yang ditolak aturan akses dijawab kosong, tanpa galat.
+      if (!r || r.error || r.record_id !== recordId) return galat;
+    }
+    const l = (this.data.lab_results || []).find(x => x.id === id);
+    if (l) { l.record_id = recordId; this._save(); }
+    return { success: true };
+  }
+
   async deleteLabResult(id, filePath) {
     if (!CONFIG.DEMO_MODE) {
       if (filePath) supabase.removeFile('lab-files', filePath).catch(() => {});
