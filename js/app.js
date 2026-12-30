@@ -371,6 +371,7 @@ router.add('/doctor/emr/:patientId/new', (p) => render(doctorEMRNew, p));
 router.add('/doctor/emr/:patientId/new/:debtKind/:debtId', (p) => render(doctorEMRNew, p));
 router.add('/doctor/resep-cepat', () => render(doctorResepCepat));
 router.add('/doctor/resep-cepat/:patientId', (p) => render(doctorResepCepat, p));
+router.add('/doctor/resep-cepat/:patientId/ketik', (p) => render(doctorResepCepat, { ...p, ketik: true }));
 router.add('/doctor/resep-cepat/:patientId/foto/:fotoId', (p) => render(doctorResepCepat, p));
 router.add('/doctor/prescriptions', () => render(doctorPrescriptions));
 router.add('/doctor/prescriptions/new/:recordId', (p) => render(doctorPrescriptionNew, p));

@@ -114,6 +114,22 @@ const kosong = await store.linkRecordTo('rx', f.terkirim.id, 'mr_kini').catch(e 
 CONFIG.DEMO_MODE = true; supabase.update = up;
 ok('server menjawab tanpa mengubah apa pun: dilaporkan gagal', !!kosong.error && !f.terkirim.record_id);
 
+// Ketik Resep: diketik dulu, pasien dipilih, diperiksa, lalu dikirim
+{
+  let d = xdata(doctorResepCepat()); d.bukaKetik();
+  d.ketikTeks = 'Nama: ' + store.getPatient(P).full_name + '\nPamol tab 500 mg No. X\nS 3 dd tab I\nJasa dokter 50.000'; d.teksKetikBerubah();
+  ok('nama dari teks mengisi kolom nama dan pasiennya ditemukan', d.ketikNama === store.getPatient(P).full_name && d.ketikPasien.some(p => p.id === P) && d.href(P).endsWith(P + '/ketik'));
+  d = xdata(doctorResepCepat()); d.bukaKetik();
+  ok('ketikan masih ada setelah halamannya ditinggalkan', d.ketikBaca.obat.length === 1);
+  d.simpanKetik(P);
+  f = xdata(doctorResepCepat({ patientId: P, ketik: true })); await f.mulai();
+  ok('isinya diperiksa dulu, belum masuk daftar', f.fotoOpen && f.fotoObat.length === 1 && !f.items[0].drug_name);
+  f.pakaiFoto();
+  ok('jasa dokter ikut terisi dan ada di teks WA', f.items[0].drug_name === 'Pamol' && f.serviceFeeEnabled && f.serviceFee === '50000' && f.teksWa().includes('Jasa dokter: Rp50.000') && f.waResep.startsWith('https://wa.me/?text='));
+  f.rxTarget = 'luar'; await f.kirim();
+  ok('terkirim: ketikannya dibuang', !!f.terkirim && !window.__ketikResep.ambil().teks);
+}
+
 const pagi = '2026-09-08T01:00:00Z', siang = '2026-09-08T05:00:00Z';
 const st = (c, a, r, x) => mergeKunjunganHariIni(c, a, r, x)[0].status;
 ok('menunggu lalu diberi resep = RM belum diisi; datang lagi sesudah resep = menunggu; sudah ada RM = selesai',

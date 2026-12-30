@@ -72,6 +72,39 @@ function signatura(item) {
   return ('S ' + core + (tail ? ' ' + tail : '')).replace(/\s+/g, ' ').trim();
 }
 
+// Resep sebagai teks untuk ditempel di WhatsApp. Bentuknya sama dengan yang
+// dibaca Tempel Teks (js/teks-resep.js), jadi bisa ditempel balik.
+export function teksResepWa({ nomor, pasien, umur, items, catatan, jasa, alamat, dokter }) {
+  const obat = (items || []).filter(i => i.drug_name || i.compound_details).map(i => {
+    const qty = i.quantity ? 'No. ' + toRoman(i.quantity) : '';
+    const bebas = i.frequency === 'Sesuai petunjuk dokter' && i.instructions;
+    const signa = bebas ? ['S ' + i.instructions, i.time, i.duration] : [signatura(i), i.duration, i.instructions];
+    let isi = [i.drug_name, i.dosage, i.unit, qty].filter(Boolean).join(' ');
+    if (i.is_compound) {
+      const k = komposisiCetak(i, qty);
+      isi = (k.teks || i.drug_name) + (k.lengkap || !qty ? '' : '\n' + qty);
+    }
+    return 'R/ ' + isi + '\n' + signa.filter(Boolean).join(', ')
+      + (i.is_compound && i.drug_name && i.drug_name !== 'Obat Racikan' && i.compound_details ? '\n(' + i.drug_name + ')' : '');
+  });
+  const kepala = [nomor ? '*E-Resep ' + nomor + '*' : '*Resep*', 'Nama: ' + (pasien || '-'), umur && 'Umur: ' + umur];
+  const kaki = [Number(jasa) > 0 && 'Jasa dokter: Rp' + Number(jasa).toLocaleString('id-ID'), catatan && 'Catatan: ' + catatan, alamat && 'Dikirim ke: ' + alamat];
+  return [kepala, obat.join('\n\n'), kaki, [dokter]]
+    .map(b => (Array.isArray(b) ? b.filter(Boolean).join('\n') : b)).filter(Boolean).join('\n\n');
+}
+
+export async function salinTeks(teks) {
+  try { await navigator.clipboard.writeText(teks); return true; } catch (e) { /* browser lama */ }
+  const t = document.createElement('textarea');
+  t.value = teks; t.style.cssText = 'position:fixed;opacity:0';
+  document.body.appendChild(t); t.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (e) { /* tidak didukung */ }
+  t.remove();
+  return ok;
+}
+if (typeof window !== 'undefined') window.__resepWa = { teks: teksResepWa, salin: salinTeks };
+
 function doctorInitials(name) {
   if (!name) return 'DR';
   const cleaned = String(name).replace(/\b(dr|drg|dr\.|drg\.)\b/gi, '').replace(/\./g, '').trim();

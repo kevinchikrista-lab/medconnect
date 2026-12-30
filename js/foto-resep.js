@@ -47,9 +47,9 @@ export async function bacaFotoResep(dataUrl) {
 }
 
 export function bacaTeksResep(teks) {
-  const { nama, catatan, obat, peringatan } = pisahTeksResep(teks);
+  const { nama, catatan, obat, biaya, peringatan } = pisahTeksResep(teks);
   // Teks berisi dua pasien: tidak ada yang boleh ikut tanpa dipilih sendiri.
-  return { nama, catatan, peringatan, obat: obat.map(tandai).map(o => (peringatan ? { ...o, dipilih: false } : o)) };
+  return { nama, catatan, peringatan, biaya: peringatan ? biaya.map(b => ({ ...b, dokter: false })) : biaya, obat: obat.map(tandai).map(o => (peringatan ? { ...o, dipilih: false } : o)) };
 }
 
 // Komposisi racikan: satu bahan per baris, jumlahnya ditulis "No. V".
@@ -130,13 +130,15 @@ window.__fotoResep = { siapkan: siapkanFotoResep, baca: bacaFotoResep, bacaTeks:
 
 // Potongan x-data. daftar = jalur ke array obat di formulirnya, pasien =
 // ekspresi nama pasien yang dipilih, catatan = jalur ke catatan formulirnya.
+// jasa = formulirnya punya serviceFeeEnabled/serviceFee (Jasa Dokter).
 // Tidak boleh memuat tanda kutip ganda (lihat tools/check-xdata.mjs).
-export function fotoResepXData({ daftar, pasien, catatan }) {
+export function fotoResepXData({ daftar, pasien, catatan, jasa = false }) {
   return `
     fotoOpen: false, fotoSibuk: false, fotoErr: '', fotoUrl: '', fotoObat: [], fotoNama: '', fotoCatatan: '', fotoKe: 0,
     // Terisi bila fotonya dari antrean Resep Cepat (js/antrean-foto.js).
     fotoAntre: '',
-    teksMode: false, teksResep: '', teksPeringatan: '',
+    teksMode: false, teksResep: '', teksPeringatan: '', teksNama: '', fotoBiaya: [],
+    fotoRp(n) { return 'Rp' + Number(n).toLocaleString('id-ID'); },
     get fotoNamaBeda() { return window.__fotoResep.namaBeda(this.fotoNama, ${pasien}); },
     async pilihFoto(input) {
       const file = input.files && input.files[0];
@@ -146,7 +148,7 @@ export function fotoResepXData({ daftar, pasien, catatan }) {
       // terlambat tidak boleh menimpa yang baru.
       const ke = ++this.fotoKe;
       this.teksMode = false; this.teksPeringatan = '';
-      this.fotoOpen = true; this.fotoSibuk = true; this.fotoErr = ''; this.fotoUrl = ''; this.fotoObat = []; this.fotoNama = ''; this.fotoCatatan = '';
+      this.fotoOpen = true; this.fotoSibuk = true; this.fotoErr = ''; this.fotoUrl = ''; this.fotoObat = []; this.fotoBiaya = []; this.fotoNama = ''; this.fotoCatatan = '';
       const siap = await window.__fotoResep.siapkan(file);
       if (ke !== this.fotoKe) return;
       if (siap.error) { this.fotoErr = siap.error; this.fotoSibuk = false; return; }
@@ -160,7 +162,7 @@ export function fotoResepXData({ daftar, pasien, catatan }) {
     async bukaFotoAntre(f) {
       const ke = ++this.fotoKe;
       this.teksMode = false; this.teksPeringatan = '';
-      this.fotoAntre = f.id; this.fotoUrl = f.dataUrl; this.fotoErr = ''; this.fotoObat = []; this.fotoNama = ''; this.fotoCatatan = '';
+      this.fotoAntre = f.id; this.fotoUrl = f.dataUrl; this.fotoErr = ''; this.fotoObat = []; this.fotoBiaya = []; this.fotoNama = ''; this.fotoCatatan = '';
       this.fotoSibuk = !f.hasil; this.fotoOpen = true;
       const res = f.hasil || await window.__fotoResep.baca(f.dataUrl);
       if (ke !== this.fotoKe) return;
@@ -168,17 +170,18 @@ export function fotoResepXData({ daftar, pasien, catatan }) {
       if (res.error) { this.fotoErr = res.error; return; }
       this.fotoObat = JSON.parse(JSON.stringify(res.obat)); this.fotoNama = res.nama; this.fotoCatatan = res.catatan;
     },
-    bukaTeks() {
+    // teks & nama terisi bila sudah diketik di halaman depan Resep Cepat.
+    bukaTeks(teks, nama) {
       this.fotoKe++;
-      this.teksMode = true; this.teksResep = '';
+      this.teksMode = true; this.teksResep = teks || ''; this.teksNama = nama || '';
       this.fotoSibuk = false; this.fotoErr = ''; this.fotoUrl = '';
       this.pisahTeks();
       this.fotoOpen = true;
-      this.$nextTick(() => this.$refs.teksResep && this.$refs.teksResep.focus());
+      if (!teks) this.$nextTick(() => this.$refs.teksResep && this.$refs.teksResep.focus());
     },
     pisahTeks() {
       const res = window.__fotoResep.bacaTeks(this.teksResep);
-      this.fotoObat = res.obat; this.fotoNama = res.nama; this.fotoCatatan = res.catatan; this.teksPeringatan = res.peringatan;
+      this.fotoObat = res.obat; this.fotoBiaya = res.biaya; this.fotoNama = res.nama || this.teksNama; this.fotoCatatan = res.catatan; this.teksPeringatan = res.peringatan;
     },
     tutupFoto() { this.fotoKe++; this.fotoOpen = false; this.fotoSibuk = false; this.fotoUrl = ''; },
     pakaiFoto() {
@@ -186,7 +189,10 @@ export function fotoResepXData({ daftar, pasien, catatan }) {
       if (!terpilih.length) return;
       const lama = ${daftar}.filter(i => i.drug_name || i.compound_details);
       ${daftar} = lama.concat(terpilih);
-      if (this.fotoCatatan) ${catatan} = [${catatan}, this.fotoCatatan].filter(Boolean).join(' | ');
+      const jasa = this.fotoBiaya.filter(b => ${jasa ? 'b.dokter' : 'false'});
+      ${jasa ? `if (jasa.length) { this.serviceFeeEnabled = true; this.serviceFee = String(jasa.reduce((t, b) => t + b.nominal, 0)); }` : ''}
+      const lain = this.fotoBiaya.filter(b => !jasa.includes(b)).map(b => b.nama + ' ' + this.fotoRp(b.nominal)).join(', ');
+      ${catatan} = [${catatan}, this.fotoCatatan, lain && 'Biaya lain: ' + lain].filter(Boolean).join(' | ');
       this.tutupFoto();
       window.__showToast && window.__showToast('Obat dimasukkan', terpilih.length + ' obat dari ' + (this.teksMode ? 'teks' : 'foto') + '. Periksa lagi sebelum mengirim.');
     },`;
@@ -206,12 +212,12 @@ export function fotoResepModal(pasien) {
         <div x-show="fotoOpen" x-cloak class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/50" data-foto-resep>
           <div class="bg-white rounded-2xl w-full max-w-4xl p-5 max-h-[92vh] flex flex-col">
             <div class="flex items-center justify-between mb-3">
-              <h3 class="font-semibold text-gray-800" x-text="teksMode ? 'Tempel Teks Resep' : 'Periksa Hasil Baca Resep'"></h3>
+              <h3 class="font-semibold text-gray-800" x-text="teksMode ? 'Periksa Teks Resep' : 'Periksa Hasil Baca Resep'"></h3>
               <button type="button" @click="tutupFoto()" aria-label="Tutup" class="text-gray-400 hover:text-gray-700 text-xl leading-none">&times;</button>
             </div>
             <div class="overflow-y-auto flex-1 grid md:grid-cols-2 gap-4">
               <div x-show="teksMode">
-                <textarea x-ref="teksResep" x-model="teksResep" @input="pisahTeks()" rows="12" aria-label="Teks resep" class="w-full h-[34vh] md:h-[62vh] px-3 py-2 border border-gray-200 rounded-xl text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-teal-400/50 resize-none" placeholder="Tempel seluruh resep di sini, cth:&#10;&#10;Loratadine tab 10 mg No. V&#10;Ambroxol tab 30 mg No. X&#10;mfla da in caps No. XV&#10;S 3 dd caps I (batuk)&#10;&#10;Paracetamol tab 500 mg No. X&#10;S 3 dd tab I (bila demam)"></textarea>
+                <textarea x-ref="teksResep" x-model="teksResep" @input="pisahTeks()" rows="12" aria-label="Teks resep" class="w-full h-[34vh] md:h-[62vh] px-3 py-2 border border-gray-200 rounded-xl text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-teal-400/50 resize-none" placeholder="Tempel seluruh resep di sini, cth:&#10;&#10;Loratadine tab 10 mg No. V&#10;Ambroxol tab 30 mg No. X&#10;mfla da in caps No. XV&#10;S 3 dd caps I (batuk)&#10;&#10;Paracetamol tab 500 mg No. X&#10;S 3 dd tab I (bila demam)&#10;&#10;Jasa dokter 50.000"></textarea>
                 <p class="text-[11px] text-gray-400 mt-1">Teks dipisahkan di perangkat ini, tidak dikirim ke AI.</p>
               </div>
               <div x-show="!teksMode">
@@ -239,6 +245,9 @@ export function fotoResepModal(pasien) {
                       </span>
                     </label>
                   </template>
+                  <div x-show="fotoBiaya.length" data-biaya class="text-xs text-gray-700 bg-gray-50 border border-gray-100 rounded-xl px-3 py-2 space-y-0.5">
+                    <template x-for="(b, i) in fotoBiaya" :key="i"><p class="flex justify-between gap-2"><span x-text="b.nama"></span><b x-text="fotoRp(b.nominal)"></b></p></template>
+                  </div>
                   <p x-show="fotoCatatan" class="text-xs text-gray-600">Catatan: <span x-text="fotoCatatan"></span></p>
                 </div>
               </div>
