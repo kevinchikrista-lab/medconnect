@@ -9,6 +9,8 @@ const STATIC_ASSETS = [
   'js/router.js',
   'js/jaga-draf.js',
   'js/simpanan-rekaman.js',
+  'js/rekam-suara.js',
+  'js/saran-konsultasi.js',
   'js/lihat-akun.js',
   'js/app.js',
   'js/foto-resep.js',

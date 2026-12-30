@@ -208,14 +208,14 @@ export const supabase = {
   },
 
   // Seperti invoke(), tetapi yang dikirim berkas mentah (mis. rekaman suara) dan
-  // batas waktunya panjang. 404 berarti fungsinya belum dipasang di Supabase.
+  // batas waktunya panjang. Boleh juga FormData. 404 berarti fungsinya belum dipasang di Supabase.
   async invokeBerkas(fn, blob, { timeoutMs = 60000 } = {}) {
     const kirim = token => {
       const c = new AbortController();
       const timer = setTimeout(() => c.abort(), timeoutMs);
       return fetch(`${SUPA_URL}/functions/v1/${fn}`, {
         method: 'POST', body: blob, signal: c.signal,
-        headers: { 'apikey': SUPA_KEY, 'Authorization': `Bearer ${token || SUPA_KEY}`, 'Content-Type': blob.type },
+        headers: { 'apikey': SUPA_KEY, 'Authorization': `Bearer ${token || SUPA_KEY}`, ...(blob instanceof FormData ? {} : { 'Content-Type': blob.type }) },
       }).finally(() => clearTimeout(timer));
     };
     try {
