@@ -2273,6 +2273,25 @@ class Store {
     return null;
   }
 
+  // Resep pasien ini hari ini, langsung dari server: bisa ditulis di perangkat
+  // lain sesudah halaman ini terbuka. Mengembalikan true kalau termuat.
+  async muatResepPasienHariIni(patientId) {
+    if (CONFIG.DEMO_MODE) return true;
+    // Paling lama 8 detik: internet lambat tidak boleh menahan simpan.
+    const ambil = (tabel, eq, gte) => Promise.race([supabase.selectStrict(tabel, eq, gte), new Promise(r => setTimeout(() => r({ error: 'terlalu lama' }), 8000))]);
+    const r = await ambil('prescriptions', { patient_id: patientId }, { created_at: new Date(todayLocal() + 'T00:00:00').toISOString() });
+    if (r.error) { console.warn('Gagal memuat resep pasien hari ini:', r.error); return false; }
+    const segar = new Set(r.rows.map(x => x.id));
+    this.data.prescriptions = [...r.rows, ...(this.data.prescriptions || []).filter(x => !segar.has(x.id))];
+    await Promise.all(r.rows.filter(x => !x.record_id && !this.getPrescriptionItems(x.id).length).map(async x => {
+      const o = await ambil('prescription_items', { prescription_id: x.id });
+      if (o.error) return;
+      this.data.prescription_items = [...(this.data.prescription_items || []).filter(i => i.prescription_id !== x.id), ...o.rows];
+    }));
+    this._save();
+    return true;
+  }
+
   // Segarkan semua sumber "Kunjungan Hari Ini". Mengembalikan true kalau
   // semuanya berhasil dimuat.
   async muatKunjunganHariIni() {
