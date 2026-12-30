@@ -2,6 +2,7 @@ import { teksUsia } from './usia.js';
 import { store } from './store.js';
 import { CONFIG } from './config.js';
 import { barisRacik, tanpaJumlah } from './teks-resep.js';
+import { hrefWaBisnis } from './wa.js';
 
 // Kertas resep yang bisa dicetak (kop klinik + format R/ + SIP + QR verifikasi).
 // Sama seperti SKD/sertifikat vaksin: nomor unik dicatat sebagai certificate
@@ -103,7 +104,8 @@ export async function salinTeks(teks) {
   t.remove();
   return ok;
 }
-if (typeof window !== 'undefined') window.__resepWa = { teks: teksResepWa, salin: salinTeks };
+export { hrefWaBisnis };
+if (typeof window !== 'undefined') window.__resepWa = { teks: teksResepWa, salin: salinTeks, href: (teks) => hrefWaBisnis(teks) };
 
 function doctorInitials(name) {
   if (!name) return 'DR';

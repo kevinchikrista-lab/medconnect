@@ -3,6 +3,7 @@ import { fotoResepXData, fotoResepTombol, fotoResepModal } from '../foto-resep.j
 import { store } from '../store.js';
 import { CONFIG } from '../config.js';
 import { kolomTanggalLahir } from '../usia.js';
+import { denganSapaWa } from '../wa.js';
 
 // Teks apa pun yang berasal dari isian orang harus lewat sini sebelum
 // dicetak ke HTML. Nama obat kini bisa diketik apotek, jadi ini bukan lagi
@@ -129,7 +130,7 @@ function pasienBaruModal() {
               </div>
               <div>
                 <label class="block text-xs text-gray-600 mb-1">No. HP</label>
-                <input type="text" x-model="npForm.phone" @input.debounce.300ms="cekMirip()" placeholder="08xxxxxxxxxx" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-400/50">
+                ${denganSapaWa('npForm', `<input type="text" x-model="npForm.phone" @input.debounce.300ms="cekMirip()" placeholder="08xxxxxxxxxx" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-400/50">`)}
               </div>
               <div>
                 <label class="block text-xs text-gray-600 mb-1">NIK</label>

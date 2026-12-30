@@ -4,6 +4,8 @@
 // (supabase-surat-staf.sql).
 import { store } from '../store.js';
 import { CONFIG } from '../config.js';
+import { labelUsia } from '../usia.js';
+import { denganSapaWa } from '../wa.js';
 import { createSKD } from '../skd.js';
 import { kolomDiagnosisSehat, namaPemeriksa } from '../diagnosis-sehat.js';
 
@@ -121,8 +123,8 @@ export function suratPage() {
         </div>
         <div x-show="baru" x-cloak class="grid sm:grid-cols-2 gap-3">
           ${isi('Nama lengkap', 'np.full_name')}${isi('NIK (boleh kosong)', 'np.nik', 'type="text" inputmode="numeric"')}
-          ${isi('Tanggal lahir', 'np.birth_date', 'type="date"')}${pilih('Jenis kelamin', 'np.gender', ['Laki-laki', 'Perempuan'])}
-          ${isi('No. HP', 'np.phone', 'type="tel"')}${isi('Alamat', 'np.address')}
+          <label class="block"><span class="${lbl}">Tanggal lahir</span><span class="flex flex-wrap items-center gap-x-2 gap-y-1"><input x-model="np.birth_date" type="date" class="${inp.replace('w-full', 'flex-1 min-w-[8.5rem]')}">${labelUsia('np.birth_date')}</span></label>${pilih('Jenis kelamin', 'np.gender', ['Laki-laki', 'Perempuan'])}
+          <label class="block"><span class="${lbl}">No. HP</span>${denganSapaWa('np', `<input x-model="np.phone" type="tel" class="${inp}">`)}</label>${isi('Alamat', 'np.address')}
           <div class="sm:col-span-2 flex gap-2"><button type="button" @click="simpanBaru()" :disabled="sibuk" class="px-4 py-2 rounded-lg text-sm font-semibold text-white bg-teal-600 disabled:opacity-50">Daftarkan</button>
             <button type="button" @click="baru = false" class="px-4 py-2 rounded-lg text-sm text-gray-600 border border-slate-200">Batal</button></div>
         </div>

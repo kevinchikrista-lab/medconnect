@@ -60,12 +60,16 @@ r = baca('Nama: Budi Contoh\nPamol tab 500 mg No. X\nS 3 dd tab I\nJasa dokter 5
 ok('jasa dan biaya tidak menjadi obat, nominalnya benar', () => r.obat.length === 1 && r.obat[0].dipilih && r.biaya.map(b => b.nama + b.nominal + b.dokter).join() === 'Jasa dokter50000true,Konsultasi1500true,Ongkir10000false,Suntik vitamin1500000false');
 ok('nominal yang tidak jelas tidak ditebak, tetap terlihat di catatan', () => r.catatan === 'jasa 50');
 ok('obat dengan harga tetap obat', () => baca('Pamol tab 500 mg No. X Rp 5.000\nS 3 dd tab I').obat.length === 1);
-const { teksResepWa } = await import('../../js/resep.js');
+const { teksResepWa, hrefWaBisnis } = await import('../../js/resep.js');
 const item = baca(contoh).obat.map(jadiItemResep);
 const wa = teksResepWa({ nomor: 'RX-1', umur: '30 tahun', pasien: 'Budi Contoh', items: item, catatan: 'segera', jasa: '50000', dokter: 'dr. Contoh' });
 const balik = baca(wa);
 ok('teks WA bisa ditempel balik tanpa berubah', () => balik.nama === 'Budi Contoh' && balik.biaya[0].nominal === 50000 && balik.obat.length === 4
   && balik.obat.map(jadiItemResep).every((o, i) => ['drug_name', 'dosage', 'quantity', 'unit', 'frequency', 'instructions'].every(k => o[k] === item[i][k])));
+ok('Android membuka WhatsApp Business, selain itu wa.me', () => {
+  const a = hrefWaBisnis('A; #1\nB', 'Mozilla/5.0 (Linux; Android 14)'), w = hrefWaBisnis('A', 'Windows NT 10.0');
+  return a.startsWith('intent://send?text=A%3B%20%231%0AB#Intent;scheme=whatsapp;package=com.whatsapp.w4b;') && a.endsWith(';end') && w === 'https://wa.me/?text=A';
+});
 ok('aturan pakai bebas tidak tertulis dua kali', () => teksResepWa({ items: [{ drug_name: 'A', frequency: 'Sesuai petunjuk dokter', instructions: '1 dd 1/2' }] }).includes('\nS 1 dd 1/2'));
 
 console.log('\n=== YANG MERAGUKAN ===');

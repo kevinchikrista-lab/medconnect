@@ -16,7 +16,7 @@ global.document={getElementById:()=>null,querySelector:()=>null,querySelectorAll
 const { CONFIG } = await import('../../js/config.js');
 CONFIG.DEMO_MODE = true;
 const { store } = await import('../../js/store.js');
-const { tanggalDariUsia, usiaDariTanggal, teksUsia, usiaForm } = await import('../../js/usia.js');
+const { tanggalDariUsia, usiaDariTanggal, teksUsia, usiaForm, usiaKini } = await import('../../js/usia.js');
 window.__store = store;
 let fails=0;
 const ok=(n,r)=>{if(!r)fails++;console.log(`  ${r?'✅':'❌'} ${n}`);};
@@ -35,6 +35,16 @@ for (const hari of [new Date(2026,0,1),new Date(2026,1,28),new Date(2026,6,31),n
   }
 ok('umur yang tampil selalu sama dengan yang diketik', salah===0);
 ok('teks usia', teksUsia('1996-01-01',kini)==='30 tahun' && teksUsia('2026-04-01',kini)==='8 bulan');
+
+ok('usia di samping tanggal: tahun dan bulan, bayi dalam hari', usiaKini('1990-05-17',kini)==='36 tahun 7 bulan'&&usiaKini('1990-12-22',kini)==='36 tahun'&&usiaKini('1990-12-23',kini)==='35 tahun 11 bulan'&&usiaKini('2026-12-12',kini)==='10 hari'&&usiaKini('2026-11-22',kini)==='1 bulan');
+ok('tahun setengah diketik kosong, tanggal depan ditandai', usiaKini('0199-05-17',kini)===''&&usiaKini('',kini)===''&&usiaKini('2027-01-01',kini)==='Belum lahir?');
+
+console.log('\n=== (1b) SAPAAN WA ===');
+const { sapaWa, hrefWaBisnis } = await import('../../js/wa.js');
+ok('tombol menunggu nomor lengkap', ['0812','081234','','abc',null].every(phone=>!sapaWa.siap({phone}))&&['081234567890','+62 812-3456-7890','81234567890','6591234567'].every(phone=>sapaWa.siap({phone})));
+ok('Android: WhatsApp Business ke nomor pasien', hrefWaBisnis('Halo','Linux; Android 14','081234567890').startsWith('intent://send?phone=6281234567890&text=Halo#Intent;scheme=whatsapp;package=com.whatsapp.w4b;'));
+const pesan=f=>decodeURIComponent(sapaWa.href(f).split('text=')[1]);
+ok('dewasa disapa namanya, anak lewat orang tuanya', pesan({full_name:'Budi',phone:'081234567890',birth_date:'1990-01-01'}).startsWith('Halo Bapak/Ibu Budi.')&&pesan({full_name:'Ani',phone:'081234567890',birth_date:(new Date().getFullYear()-5)+'-01-01'}).startsWith('Halo Bapak/Ibu, orang tua/wali dari Ani.'));
 
 console.log('\n=== (2) FORMULIR ===');
 const f={full_name:'X',birth_date:''};
