@@ -15,6 +15,7 @@ import { suaraXData, suaraCard } from '../rekam-suara.js';
 import { kfaBlok } from '../kfa.js';
 import { kartuDraf, drafFormXData, drafFormInfo, drafFormJam } from '../jaga-draf.js';
 import '../paspor.js';
+import { pasienBaruXData, pasienBaruBlok, pasienBaruTanda } from '../pasien-baru.js';
 import { tagihanIsian } from '../tagihan-kunjungan.js';
 import { rmHapusXData, rmHapusTombol, rmHapusStatus, rmUsulanKotak, rmHapusDialog, rmJenisPilihan, RM_JENIS } from '../rm-hapus.js';
 import { produkVaksin, kunciKfaVaksin, kunciBatch } from '../vaksin-satusehat.js';
@@ -4501,7 +4502,7 @@ export function doctorVaksinSatusehat() {
 export function doctorKunjunganHariIni() {
   const doc = getDoctor();
   return `
-  <div x-data="{ sideOpen: window.innerWidth > 1024, loading: true, gagal: false, daftar: [],
+  <div x-data="{ sideOpen: window.innerWidth > 1024, loading: true, gagal: false, daftar: [], ${pasienBaruXData},
     ...window.tagihanKunjungan(), tgPasien: null,
     bisaTagih(c) { return this.tgBoleh && !['lunas', 'sebagian'].includes(c.bayar) && (c.status === 'resep' || (c.status === 'selesai' && !!c.record_id && window.__diKlinik(c.lokasi))); },
     async bukaTagihan(c) { await this.tgMulai(c.tagihan); this.tgPasien = c; },
@@ -4510,6 +4511,7 @@ export function doctorKunjunganHariIni() {
       if (!diam) this.loading = true;
       try { this.gagal = !(await window.__store.muatKunjunganHariIni()); } catch (e) { this.gagal = true; }
       this.daftar = window.__store.kunjunganHariIni({ doctorId: '${doc?.id || ''}' });
+      this.pbSegarkan();
       this.loading = false;
     },
     jumlah(s) { return this.daftar.filter(k => k.status === s).length; },
@@ -4525,6 +4527,7 @@ export function doctorKunjunganHariIni() {
         <p x-show="!loading && daftar.length" x-cloak class="mt-2 text-[12.5px] font-semibold text-ink" x-text="daftar.length + ' pasien · ' + jumlah('menunggu') + ' menunggu · ' + jumlah('terjadwal') + ' terjadwal · ' + (jumlah('resep') ? jumlah('resep') + ' belum diisi rekam medisnya · ' : '') + jumlah('selesai') + ' selesai'"></p>
         <div x-show="gagal && !loading" x-cloak class="mt-3 p-3 rounded-xl bg-red-50 text-red-700 text-[12.5px] flex items-center justify-between gap-3"><span>Sebagian data gagal dimuat, jadi daftar ini mungkin belum lengkap.</span><button type="button" @click="load()" class="font-semibold underline shrink-0">Coba lagi</button></div>
         ${kartuDraf({ kelas: 'mt-4' })}
+        ${pasienBaruBlok("buka({ patient_id: b.id, status: '' })")}
         <div class="mt-4 bg-white rounded-2xl border border-slate-100 divide-y divide-slate-100 overflow-hidden">
           <template x-if="loading"><p class="p-6 text-center text-slate-400 text-sm">Memuat&hellip;</p></template>
           <template x-if="!loading && !gagal && daftar.length === 0"><p class="p-6 text-center text-slate-400 text-sm">Belum ada kunjungan hari ini.</p></template>
@@ -4532,6 +4535,7 @@ export function doctorKunjunganHariIni() {
             <div class="flex flex-col sm:flex-row sm:items-center">
             <button type="button" @click="buka(c)" class="w-full sm:w-auto sm:flex-1 min-w-0 text-left p-4 flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-3 hover:bg-slate-50 transition">
               <span x-show="c.time_slot" x-cloak class="w-9 h-9 rounded-full flex items-center justify-center text-[11px] font-bold text-white shrink-0" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)" x-text="c.queue_number || c.time_slot"></span>
+              ${pasienBaruTanda}
               <span x-show="c.checkin && c.checkin.umroh" x-cloak data-umroh class="px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 bg-emerald-50 text-emerald-800">UMROH</span>
               <span x-show="c.payment_type && !(c.checkin && c.checkin.umroh)" x-cloak class="px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0" :class="c.payment_type === 'bpjs' ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-700'" x-text="c.payment_type === 'bpjs' ? 'BPJS' : 'UMUM'"></span>
               <span class="order-last sm:order-none basis-full sm:basis-0 sm:flex-1 min-w-0">

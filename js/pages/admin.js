@@ -13,6 +13,7 @@ import { crmSetup, crmXData, crmBody } from './crm.js';
 import { stockXData, stockBody } from './stock.js';
 import { tasksSetup, tasksXData, tasksBody, calendarTasksSetup, calendarTasksXData, calendarTasksBlock } from './tasks.js';
 import '../paspor.js';
+import { pasienBaruXData, pasienBaruBlok, pasienBaruTanda } from '../pasien-baru.js';
 import { umrohSetup, umrohXData, umrohBody } from './umroh.js';
 import { saranPasienDropdown } from '../saran-pasien.js';
 import { kolomTanggalLahir } from '../usia.js';
@@ -2536,7 +2537,7 @@ export function adminKunjunganHariIni() {
   const bukaRm = store.canOpenAdminPath(JSON.parse(sessionStorage.getItem('medconnect_user') || 'null'), '/admin/patients/x');
 
   return `
-  <div x-data="{ sideOpen: window.innerWidth > 1024, loading: true, gagal: false, daftar: [], modalOpen: false, editingId: null, ...window.isianPaspor(), berikutnya: '', pickSearch: '', muatKe: 0, np: null, saving: false, msg: '',
+  <div x-data="{ sideOpen: window.innerWidth > 1024, loading: true, gagal: false, daftar: [], ${pasienBaruXData}, modalOpen: false, editingId: null, ...window.isianPaspor(), berikutnya: '', pickSearch: '', muatKe: 0, np: null, saving: false, msg: '',
     form: { patient_id: '', patient_name: '', payment_type: 'umum', doctor_id: '', notes: '', td: '', nadi: '', suhu: '', bb: '', tb: '', umroh: false, travel: '' },
     get pickList() { this.muatKe; const s = (this.pickSearch || '').toLowerCase(); const all = window.__ckPatients || []; return (s ? all.filter(p => p.cari.includes(s)) : all).slice(0, 40); },
     // Penyegaran berkala tidak mengosongkan layar, supaya barisnya tidak berkedip.
@@ -2544,6 +2545,7 @@ export function adminKunjunganHariIni() {
       if (!diam) this.loading = true;
       try { this.gagal = !(await window.__store.muatKunjunganHariIni()); } catch (e) { this.gagal = true; }
       this.daftar = window.__store.kunjunganHariIni().flatMap(k => [k, ...k.lainnya.map(c => ({ ...k, ...c, checkin: c, jam: '', time_slot: '', status: c.medical_record_id ? 'selesai' : k.status }))]);
+      this.pbSegarkan();
       this.loading = false;
     },
     ringkas() { const n = {}; this.daftar.forEach(k => { const l = window.__store.statusKunjungan(k).label; n[l] = (n[l] || 0) + 1; }); return Object.entries(n).map(([l, v]) => v + ' ' + l.toLowerCase()).join(' · '); },
@@ -2619,6 +2621,7 @@ export function adminKunjunganHariIni() {
         <p class="text-[12.5px] text-muted leading-relaxed">Tekan Pasien Datang untuk pasien lama maupun baru, isi TTV, lalu persilakan masuk. Statusnya berjalan sendiri sampai lunas di kasir.</p>
         <p x-show="!loading && daftar.length" x-cloak class="mt-2 text-[12.5px] font-semibold text-ink" x-text="daftar.length + ' kunjungan · ' + ringkas()"></p>
         <div x-show="gagal && !loading" x-cloak class="mt-3 p-3 rounded-xl bg-red-50 text-red-700 text-[12.5px] flex items-center justify-between gap-3"><span>Sebagian data gagal dimuat, jadi daftar ini mungkin belum lengkap.</span><button type="button" @click="load()" class="font-semibold underline shrink-0">Coba lagi</button></div>
+        ${pasienBaruBlok('datang({ patient_id: b.id })')}
 
         <div class="mt-4 bg-white rounded-2xl border border-slate-100 divide-y divide-slate-100 overflow-hidden">
           <template x-if="loading"><p class="p-6 text-center text-slate-400 text-sm">Memuat&hellip;</p></template>
@@ -2626,6 +2629,7 @@ export function adminKunjunganHariIni() {
           <template x-for="c in (loading ? [] : daftar)" :key="c.patient_id + '-' + (c.checkin ? c.checkin.id : '')">
             <div class="p-4 flex items-center gap-2 sm:gap-3 flex-wrap sm:flex-nowrap">
               <span x-show="c.payment_type && !(c.checkin && c.checkin.umroh)" x-cloak class="px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0" :class="c.payment_type === 'bpjs' ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-700'" x-text="c.payment_type === 'bpjs' ? 'BPJS' : 'UMUM'"></span>
+              ${pasienBaruTanda}
               <span x-show="c.checkin && c.checkin.umroh" x-cloak data-umroh class="px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 bg-emerald-50 text-emerald-800">UMROH</span>
               <span class="order-last sm:order-none basis-full sm:basis-0 sm:flex-1 min-w-0">
                 <a :href="${bukaRm} ? '#/admin/patients/' + c.patient_id : null" class="text-[13.5px] font-semibold text-ink${bukaRm ? ' hover:underline' : ''}" x-text="(window.__store.getPatient(c.patient_id) || {}).full_name || 'Pasien'"></a>

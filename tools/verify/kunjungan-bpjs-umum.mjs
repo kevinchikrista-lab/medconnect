@@ -155,6 +155,16 @@ ok('kunjungan milik dokter lain tidak muncul di sini, tapi muncul di halaman adm
 await store.createRecord({ patient_id: 'p_5', doctor_id: 'd_1', diagnosis: 'x', visit_date: '2020-01-01' });
 ok('kunjungan tanggal lain tidak ikut', () => !store.kunjunganHariIni().some(k => k.patient_id === 'p_5'));
 
+// Pasien baru hari ini: yang belum punya kunjungan harus kelihatan.
+const pasienSemula = store.data.patients;
+const kini = new Date().toISOString();
+store.data.patients = [...pasienSemula.map(p => (['p_2', 'p_5'].includes(p.id) ? { ...p, created_at: kini } : p)),
+  { id: 'px_baru', full_name: 'Lupa Kunjungan', created_at: kini }, { id: 'px_lama', full_name: 'Pasien Lama', created_at: '2020-01-01T00:00:00Z' }];
+const baru = Object.fromEntries(store.pasienBaruHariIni().map(b => [b.id, b.berkunjung]));
+ok('pasien baru tanpa kunjungan ditandai belum; pasien lama tidak ikut', () => baru.px_baru === false && !('px_lama' in baru));
+ok('kunjungan ke dokter lain atau bertanggal mundur tetap dihitung sudah berkunjung', () => baru.p_2 === true && baru.p_5 === true);
+store.data.patients = pasienSemula;
+
 // Gagal memuat: dilaporkan, dan yang sudah ada di layar tidak hilang.
 CONFIG.DEMO_MODE = false;
 const semulaFetch = global.fetch, peringatan = console.warn; console.warn = () => {};
