@@ -1,11 +1,16 @@
-// Foto resep dulu, dicocokkan dengan pasiennya belakangan (menu Resep Cepat).
+// Foto resep atau hasil lab dulu, dicocokkan dengan pasiennya belakangan (menu
+// Resep Cepat dan Foto Hasil Lab).
 //
 // Foto disimpan dulu di perangkat yang memotret (IndexedDB) supaya tidak hilang
 // saat sinyal buruk, lalu dikirim ke tabel resep_foto (supabase-resep-foto.sql)
 // supaya muncul di perangkat lain dengan akun yang sama. Foto dari perangkat
 // lain hanya dipegang di memori, tidak ditinggal di perangkat ini. Semuanya
-// dihapus begitu resepnya terkirim atau fotonya dihapus.
+// dihapus begitu resepnya terkirim, hasil labnya tersimpan, atau fotonya dihapus.
+//
+// Jenis fotonya ditandai di awalan id, supaya keduanya memakai tabel yang sama
+// tanpa kolom baru.
 import { siapkanFotoResep, bacaFotoResep } from './foto-resep.js';
+import { bacaFotoLab } from './lab-foto.js';
 import { supabase } from './supabase.js';
 import { CONFIG } from './config.js';
 import { sedangMelihat } from './lihat-akun.js';
@@ -52,11 +57,14 @@ let server = {
   ubah: (id, isi) => supabase.tabel('PATCH', saring(id) + '&select=id', isi),
   hapus: id => supabase.tabel('DELETE', saring(id) + '&select=id'),
 };
-let pembaca = bacaFotoResep, penyiap = siapkanFotoResep;
+const AWALAN_LAB = 'lab-';
+const jenisFoto = id => (String(id).startsWith(AWALAN_LAB) ? 'lab' : 'resep');
+let pembaca = bacaFotoResep, pembacaLab = bacaFotoLab, penyiap = siapkanFotoResep;
+const baca = f => (jenisFoto(f.id) === 'lab' ? pembacaLab : pembaca)(f.dataUrl).catch(e => ({ error: e.message || 'Foto belum terbaca.' }));
 let bolehServer = () => !CONFIG.DEMO_MODE && !sedangMelihat() && !!sessionStorage.getItem('sb_token');
 // Hanya untuk tools/verify: node tidak punya IndexedDB maupun kanvas.
 export function gantiUntukUji(x) {
-  simpanan = x.simpanan; pembaca = x.pembaca; penyiap = x.penyiap;
+  simpanan = x.simpanan; pembaca = x.pembaca; pembacaLab = x.pembacaLab || x.pembaca; penyiap = x.penyiap;
   if (x.server) { server = x.server; bolehServer = () => true; }
   jauh = new Map();
 }
@@ -69,42 +77,46 @@ const jauhKini = () => {
   return jauh;
 };
 // Jumlahnya disimpan supaya menu bisa digambar tanpa menunggu.
-let hitungan = { akun: '', n: 0 };
+let hitungan = { akun: '', resep: 0, lab: 0 };
 const kabari = async () => {
-  try { await daftar(); } catch (e) { /* simpanan tidak tersedia */ }
+  try { await semuaFoto(); } catch (e) { /* simpanan tidak tersedia */ }
   if (window.__segarkanAngkaAcc) window.__segarkanAngkaAcc();
   window.dispatchEvent(new Event('antrean-foto'));
 };
-const jumlah = () => (hitungan.akun === akun() ? hitungan.n : 0);
+const jumlah = (jenis = 'resep') => (hitungan.akun === akun() ? hitungan[jenis] : 0);
 let sedangDibaca = '', berjalan = null;
 
 const lokal = async () => { const a = akun(); return (await simpanan.semua()).filter(f => f.akun === a); };
 
 // Yang dipotret lebih dulu di atas.
-async function daftar() {
+async function semuaFoto() {
   const a = akun(), sini = await lokal().catch(() => []);
   const ada = new Set(sini.map(f => f.id));
   const semua = sini.filter(f => !f.hapus).concat([...jauhKini().values()].filter(f => !ada.has(f.id))).sort((x, y) => x.dibuat - y.dibuat);
-  hitungan = { akun: a, n: semua.length };
+  const lab = semua.filter(f => jenisFoto(f.id) === 'lab').length;
+  hitungan = { akun: a, resep: semua.length - lab, lab };
   return semua.map(f => ({ ...f, dibaca: f.id === sedangDibaca }));
 }
+const daftar = async (jenis = 'resep') => (await semuaFoto()).filter(f => jenisFoto(f.id) === jenis);
 
 async function ambil(id) {
   // Bisa jadi sudah dipakai atau dihapus di perangkat lain. Sinyal buruk tidak
   // boleh menahan formulirnya terlalu lama.
   await Promise.race([sinkron(), new Promise(r => setTimeout(r, 4000))]);
-  return (await daftar()).find(f => f.id === id) || null;
+  return (await semuaFoto()).find(f => f.id === id) || null;
 }
 
 // Mengembalikan pesan galat, atau '' bila semua foto tersimpan.
-async function tambah(files) {
+async function tambah(files, jenis = 'resep', masuk = () => {}) {
   const a = akun();
   let galat = '';
   for (const file of files) {
     const siap = await penyiap(file);
     if (siap.error) { galat = siap.error; continue; }
+    const id = (jenis === 'lab' ? AWALAN_LAB : '') + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     try {
-      await simpanan.taruh({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), akun: a, dibuat: Date.now(), dataUrl: siap.dataUrl, hasil: null, galat: '' });
+      await simpanan.taruh({ id, akun: a, dibuat: Date.now(), dataUrl: siap.dataUrl, hasil: null, galat: '' });
+      masuk(id);
     } catch (e) { galat = 'Foto tidak bisa disimpan di perangkat ini. Kosongkan sebagian memori HP lalu coba lagi.'; break; }
     kabari();
   }
@@ -196,20 +208,20 @@ function bacaSemua() {
 const TUNGGU_JAUH = 3 * 60 * 1000;
 async function putar() {
   for (;;) {
-    const f = (await daftar()).find(x => !x.hasil && !x.galat && (!x.jauh || Date.now() - x.dibuat > TUNGGU_JAUH));
+    const f = (await semuaFoto()).find(x => !x.hasil && !x.galat && (!x.jauh || Date.now() - x.dibuat > TUNGGU_JAUH));
     if (!f) return;
     sedangDibaca = f.id; kabari();
-    const r = await pembaca(f.dataUrl).catch(e => ({ error: e.message || 'Foto belum terbaca.' }));
+    const r = await baca(f);
     await catat(f, r.error ? { galat: r.error } : { hasil: r, galat: '' });
     sedangDibaca = ''; kabari();
   }
 }
 
 async function bacaUlang(id) {
-  const f = (await daftar()).find(x => x.id === id);
+  const f = (await semuaFoto()).find(x => x.id === id);
   if (!f) return;
   sedangDibaca = id; kabari();
-  const r = await pembaca(f.dataUrl).catch(e => ({ error: e.message || 'Foto belum terbaca.' }));
+  const r = await baca(f);
   await catat(f, r.error ? { galat: r.error } : { hasil: r, galat: '' });
   sedangDibaca = ''; await kabari();
 }
@@ -220,7 +232,7 @@ window.__antreanFoto = antreanFoto;
 // Halaman yang menampilkan foto ikut menyegarkan diri: dipotret di HP, muncul
 // di web tanpa memuat ulang.
 if (typeof indexedDB !== 'undefined') {
-  const segarkan = () => { if (document.visibilityState === 'visible' && /^#\/doctor\/(resep-cepat$|dashboard|rm-debt)/.test(location.hash)) sinkron(); };
+  const segarkan = () => { if (document.visibilityState === 'visible' && /^#\/doctor\/(resep-cepat$|lab-cepat|dashboard|rm-debt|emr\/)/.test(location.hash)) sinkron(); };
   setInterval(segarkan, 20000);
   document.addEventListener('visibilitychange', segarkan);
 }

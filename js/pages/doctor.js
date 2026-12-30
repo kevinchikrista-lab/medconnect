@@ -5,6 +5,7 @@ import { CONFIG } from '../config.js';
 import { fotoResepXData, fotoResepTombol, fotoResepModal } from '../foto-resep.js';
 import '../resep.js';
 import '../antrean-foto.js';
+import { labKartu, labFotoModal, labRingkas, tombolFotoLab } from '../lab-foto.js';
 import { ICD10 } from '../icd10.js';
 import { waButton, waHref, waKontrolMsg, waVaksinMsg, waSentBadge, apptResponseBadge, waSapaMsg, waHariIniMsg, waMsgB64, denganSapaWa } from '../wa.js';
 import { calendarTasksSetup, calendarTasksXData, calendarTasksBlock } from './tasks.js';
@@ -674,9 +675,10 @@ function tanggungJawabBlok(doc) {
 // PR dokter: foto resep yang belum dicocokkan dan resep yang belum punya rekam
 // medis. Disebut di dashboard dan Kewajiban RM supaya tidak perlu diingat.
 window.__prResep = (docId, denganResep) => ({
-  foto: window.__antreanFoto.jumlah(), resep: 0,
+  foto: window.__antreanFoto.jumlah(), lab: window.__antreanFoto.jumlah('lab'), resep: 0,
   async muat() {
     try { this.foto = (await window.__antreanFoto.daftar()).length; } catch (e) { this.foto = 0; }
+    this.lab = window.__antreanFoto.jumlah('lab');
     this.hitungResep();
     await window.__store.muatAwal;
     this.hitungResep();
@@ -686,11 +688,15 @@ window.__prResep = (docId, denganResep) => ({
 
 function prResepBlok(doc, denganResep) {
   return `
-        <div data-pr-resep x-data="window.__prResep('${doc?.id || ''}', ${!!denganResep})" x-init="muat(); window.__antreanFoto.sinkron()" @antrean-foto.window="muat()" x-show="foto + resep > 0" x-cloak class="mb-6 px-4 py-3 rounded-2xl bg-amber-50 border-2 border-amber-200">
+        <div data-pr-resep x-data="window.__prResep('${doc?.id || ''}', ${!!denganResep})" x-init="muat(); window.__antreanFoto.sinkron()" @antrean-foto.window="muat()" x-show="foto + lab + resep > 0" x-cloak class="mb-6 px-4 py-3 rounded-2xl bg-amber-50 border-2 border-amber-200">
           <p class="text-sm font-bold text-amber-900">PR Anda: rekam medis yang belum diisi</p>
           <div x-show="foto" class="mt-2 flex items-center justify-between gap-3">
             <p class="text-sm text-amber-900"><b x-text="foto"></b> foto resep belum dicocokkan dengan pasien</p>
             <a href="#/doctor/resep-cepat" class="px-3 py-2 rounded-lg text-xs font-semibold text-white bg-teal-600 shrink-0">Cocokkan</a>
+          </div>
+          <div x-show="lab" class="mt-2 flex items-center justify-between gap-3">
+            <p class="text-sm text-amber-900"><b x-text="lab"></b> foto hasil lab belum disimpan ke pasiennya</p>
+            <a href="#/doctor/lab-cepat" class="px-3 py-2 rounded-lg text-xs font-semibold text-white bg-teal-600 shrink-0">Cocokkan</a>
           </div>
           <div x-show="resep" class="mt-2 flex items-center justify-between gap-3">
             <p class="text-sm text-amber-900"><b x-text="resep"></b> resep belum digabung ke rekam medis</p>
@@ -1172,7 +1178,8 @@ export function doctorEMR(params) {
     ${doctorSidebar('emr')}
     <div class="transition-all duration-300" :class="sideOpen ? 'lg:ml-64' : 'ml-0'">
       ${doctorHeader(doc)}
-      <main class="p-4 lg:p-6 max-w-7xl mx-auto">
+      <main x-data="window.__labFoto({ cara: 'pasien', pasien: '${patient.id}', dokter: '${doc?.id || ''}' })" x-init="labMulai()" @antrean-foto.window="labMuatFoto()" @lab-berubah.window="loadLab()" class="p-4 lg:p-6 max-w-7xl mx-auto">
+        ${labFotoModal()}
         <div class="flex items-center gap-2 mb-4 text-sm text-gray-500"><a href="#/doctor/patients" class="hover:text-teal-600 transition">Pasien</a><span>/</span><span class="text-gray-800 font-medium">${escHtml(patient.full_name)}</span></div>
         <div class="bg-white border border-slate-100 rounded-3xl p-4 mb-6">
           <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
@@ -1239,6 +1246,13 @@ export function doctorEMR(params) {
                   <div><h4 class="font-semibold text-gray-700 mb-1">Terapi Non-Farmakologis</h4><p class="text-gray-600">${r.therapy || '-'}</p></div>
                 </div>
                 ${r.follow_up_date ? `<div class="mt-4 pt-4 border-t border-gray-100"><div class="flex items-start justify-between gap-2 flex-wrap"><div><h4 class="font-semibold text-gray-700 mb-1 text-sm">Jadwal Kontrol Ulang</h4><p class="text-sm text-blue-700 font-medium">${formatDate(r.follow_up_date)}</p>${r.follow_up_notes ? `<p class="text-sm text-gray-500 mt-0.5">${r.follow_up_notes}</p>` : ''}${waSentBadge(r.wa_reminder_count, r.wa_last_sent_at)}</div><div>${waButton(patient.phone, waKontrolMsg(patient.full_name, formatDate(r.follow_up_date), r.follow_up_notes), 'Ingatkan via WA', { logTable: 'medical_records', logId: r.id })}</div></div></div>` : ''}
+                <div data-lab-rm class="mt-4 pt-4 border-t border-gray-100">
+                  <div class="flex flex-wrap items-center justify-between gap-2 mb-2"><h4 class="font-semibold text-gray-700 text-sm">Hasil Penunjang</h4><span class="flex flex-wrap gap-2">${tombolFotoLab('px-3 py-1.5 rounded-lg text-xs font-medium text-teal-700 bg-teal-50 hover:bg-teal-100 transition', r.id)}</span></div>
+                  <p x-show="!labList.some(l => l.record_id === '${r.id}')" class="text-sm text-gray-400">Belum ada hasil lab atau radiologi di kunjungan ini</p>
+                  <template x-for="l in labList.filter(x => x.record_id === '${r.id}')" :key="l.id">
+                    <div class="bg-white border border-gray-100 rounded-xl p-3 mb-2 flex items-start gap-3">${labRingkas}<button type="button" x-show="l.file_path" @click="viewLabFile(l)" class="shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 transition">Lihat Foto</button></div>
+                  </template>
+                </div>
                 <div class="mt-4 pt-4 border-t border-gray-100">
                   <h4 class="font-semibold text-gray-700 mb-2 text-sm">Terapi Farmakologis (E-Resep)</h4>
                   ${drafRx ? drafResepKartu(drafRx, 'Obat kunjungan ini') : ''}
@@ -1605,7 +1619,8 @@ export function doctorEMR(params) {
 
         <!-- PENUNJANG (Lab & Radiologi) -->
         <div x-show="activeTab==='penunjang'" x-cloak>
-          <div class="flex justify-end mb-3">
+          <div class="flex flex-wrap justify-end gap-2 mb-3">
+            ${tombolFotoLab('px-4 py-2 rounded-lg text-sm font-medium text-teal-700 bg-teal-50 hover:bg-teal-100 transition')}
             <button @click="bukaTambahLab()" class="px-4 py-2 rounded-lg text-sm font-medium text-white" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">+ Tambah Hasil Penunjang</button>
           </div>
           <div x-show="labLoading" class="bg-white rounded-3xl border border-slate-100 p-8 text-center text-gray-400 text-sm">Memuat...</div>
@@ -1632,13 +1647,18 @@ export function doctorEMR(params) {
                     <thead><tr class="text-xs text-gray-400 text-left"><th class="py-1 pr-3 font-medium">Parameter</th><th class="py-1 pr-3 font-medium">Hasil</th><th class="py-1 pr-3 font-medium">Satuan</th><th class="py-1 font-medium">Rujukan</th></tr></thead>
                     <tbody>
                       <template x-for="(p,pi) in item.parameters" :key="pi">
-                        <tr class="border-t border-gray-50"><td class="py-1 pr-3 text-gray-700" x-text="p.name"></td><td class="py-1 pr-3 font-semibold" :class="p.flag==='tinggi' || p.flag==='rendah' ? 'text-red-600' : 'text-gray-800'" x-text="p.value + (p.flag==='tinggi' ? ' (Tinggi)' : (p.flag==='rendah' ? ' (Rendah)' : ''))"></td><td class="py-1 pr-3 text-gray-500" x-text="p.unit"></td><td class="py-1 text-gray-500" x-text="p.ref"></td></tr>
+                        <tr class="border-t border-gray-50"><td class="py-1 pr-3 text-gray-700" x-text="p.name"></td><td class="py-1 pr-3 font-semibold" :class="window.__labMerah(p) ? 'text-red-600' : 'text-gray-800'" x-text="p.value + window.__labKet(p)"></td><td class="py-1 pr-3 text-gray-500" x-text="p.unit"></td><td class="py-1 text-gray-500" x-text="p.ref"></td></tr>
                       </template>
                     </tbody>
                   </table>
                 </div>
                 <p x-show="item.interpretation" class="mt-2 text-sm text-gray-700"><span class="font-semibold">Kesan/Interpretasi:</span> <span x-text="item.interpretation"></span></p>
                 <p x-show="item.notes" class="mt-1 text-xs text-gray-500" x-text="'Catatan: '+item.notes"></p>
+                <div x-show="!item.record_id && labRmTujuan.length" class="mt-3 flex flex-wrap items-center gap-2" x-data="{ rm: '' }">
+                  <span class="text-xs font-medium text-amber-800">Belum tergabung ke rekam medis</span>
+                  <select x-model="rm" aria-label="Pilih rekam medis" class="flex-1 min-w-[180px] px-2 py-1.5 border border-gray-200 rounded-lg text-xs bg-white"><option value="">Pilih rekam medis...</option><template x-for="k in labRmTujuan" :key="k.id"><option :value="k.id" x-text="k.label"></option></template></select>
+                  <button type="button" @click="labGabung(item.id, rm)" :disabled="!rm || labSibuk" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-teal-600 disabled:opacity-50">Gabungkan</button>
+                </div>
               </div>
             </template>
           </div>
@@ -2170,6 +2190,8 @@ export function doctorEMRNew(params) {
           }
           if (terpasang) window.__showToast && window.__showToast('Tertaut', 'Rekam medis ini menjadi dasar dokumen tersebut.');
         }
+        const rmLab = String((result || rmVaksin || {}).id || '');
+        if (rmLab && window.__labKunjungan && window.__labKunjungan.labPasien === '${patient.id}') await window.__labKunjungan.sambung(rmLab);
         self.rmBaru = result;
         if (result && self.rxIsi.length) await self.kirimResepKunjungan();
         self.rmTagihan = String((result || rmVaksin || {}).id || '');
@@ -2264,6 +2286,7 @@ export function doctorEMRNew(params) {
           <div x-show="oldPanelOpen" x-cloak class="mt-3">${oldRecordsPanelInner()}</div>
         </div>
         ${suaraCard()}
+        ${labKartu({ pasien: patient.id, dokter: doc?.id || '' })}
         <div class="bg-white border border-slate-100 rounded-3xl p-4 mb-4">
           <h4 class="font-semibold text-gray-800 mb-3">Tipe Kunjungan & Lokasi</h4>
           <div class="grid sm:grid-cols-3 gap-3">
@@ -3050,6 +3073,112 @@ function tombolResepCepat(href) {
   return `<a href="${href}" class="px-4 py-2 rounded-lg text-sm font-medium text-purple-700 bg-purple-50 border border-purple-200 hover:bg-purple-100 transition inline-flex items-center gap-1.5"><span class="ms text-[18px]">bolt</span>Resep Cepat</a>`;
 }
 
+// Rekam medis yang bisa dituju hasil lab; yang di hari pemotretannya dipilihkan.
+window.__labPilihanRm = (patientId, tanggal) => {
+  const doc = getDoctor();
+  return { daftar: pilihanRm(patientId).filter(r => !String(r.id).startsWith('id_')), hariIni: tanggal ? rmSehari(patientId, doc && doc.id, tanggal) : '' };
+};
+
+// FOTO HASIL LAB: dipotret dulu, dicocokkan dengan pasiennya di sini, lalu
+// diperiksa. Tanpa rekam medis pun hasilnya tersimpan di pasiennya, dan
+// ditawarkan sendiri saat Kunjungan Baru pasien itu dibuka.
+export function doctorLabCepat() {
+  const doc = getDoctor();
+  window.__rcAntre = store.kunjunganHariIni({ doctorId: doc?.id }).map(k => k.patient_id);
+  return `
+  <div x-data="{ sideOpen: window.innerWidth > 1024, cari: '', cocok: null, antre: window.__rcAntre,
+    async muat() { await window.__store.muatKunjunganHariIni(); this.antre = window.__store.kunjunganHariIni({ doctorId: '${doc?.id || ''}' }).map(k => k.patient_id); },
+    usul(f) { return f.hasil ? window.__usulPasienFoto(f.hasil.nama) : []; },
+    jamFoto(f) { return new Date(f.dibuat).toLocaleString('id-ID', { weekday: 'long', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); },
+    ket(p) { return [p.birth_date ? 'Lahir ' + window.__store.formatTglLahir(p.birth_date, p.birth_date_estimated) : '', p.gender, p.rm_number ? 'RM ' + p.rm_number : ''].filter(Boolean).join(' · '); },
+    get hasil() {
+      const s = window.__store;
+      if (!this.cari.trim()) return [...new Set(this.antre)].map(id => s.getPatient(id)).filter(Boolean);
+      return s.getPatients().filter(p => s.patientMatches(p, this.cari)).slice(0, 30);
+    }
+  }" x-init="muat()" class="min-h-screen bg-wash">
+    ${doctorSidebar('lab-cepat')}
+    <div class="transition-all duration-300" :class="sideOpen ? 'lg:ml-64' : 'ml-0'">
+      ${doctorHeader(doc)}
+      <main x-data="window.__labFoto({ cara: 'antrean', dokter: '${doc?.id || ''}' })" x-init="labMulai()" @antrean-foto.window="labMuatFoto(); if (cocok && !labFotoAntre.some(f => f.id === cocok.id)) cocok = null" class="p-4 lg:p-6 max-w-2xl mx-auto">
+        <h2 class="text-xl font-bold text-gray-800">Foto Hasil Lab</h2>
+        <p class="text-sm text-gray-500 mt-0.5 mb-4">Foto dulu lembar hasilnya, pasiennya dicocokkan belakangan.</p>
+        <template x-if="labSelesai">
+          <div data-lab-selesai class="mb-4 px-4 py-3 rounded-2xl bg-green-50 border border-green-200">
+            <p class="text-sm font-semibold text-green-800">Hasil lab <span x-text="labSelesai.nama"></span> tersimpan</p>
+            <p class="text-xs text-green-800 mt-0.5" x-text="labSelesai.rm ? 'Sudah digabung ke rekam medis.' : 'Belum ada rekam medisnya. Hasil ini muncul sendiri saat Anda mengisi Kunjungan Baru pasien ini.'"></p>
+            <div class="flex flex-wrap gap-2 mt-2">
+              <a x-show="!labSelesai.rm" :href="'#/doctor/emr/' + labSelesai.id + '/new'" class="px-3 py-2 rounded-lg text-xs font-semibold text-white bg-teal-600">Isi Rekam Medis</a>
+              <a :href="'#/doctor/emr/' + labSelesai.id" class="px-3 py-2 rounded-lg text-xs font-semibold text-teal-700 bg-white border border-teal-200">Buka Pasien</a>
+            </div>
+          </div>
+        </template>
+        <div x-show="!cocok" class="bg-white border border-slate-100 rounded-3xl p-4 mb-4">
+          <label class="w-full min-h-[56px] px-4 py-3 rounded-2xl text-base font-semibold text-white flex items-center justify-center gap-2 cursor-pointer" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)"><span class="ms text-[24px]">photo_camera</span><span x-text="labSimpanFoto ? 'Menyimpan foto...' : labFotoAntre.length ? 'Foto Hasil Lab Berikutnya' : 'Foto Hasil Lab'"></span><input type="file" accept="image/*" capture="environment" class="sr-only" @change="labPotret($event.target)"></label>
+          <label class="mt-2 w-full px-4 py-2.5 rounded-xl text-sm font-medium text-teal-700 bg-teal-50 flex items-center justify-center gap-2 cursor-pointer">Ambil dari galeri, bisa beberapa foto<input type="file" accept="image/*" multiple class="sr-only" @change="labPotret($event.target)"></label>
+          <p x-show="labGalatFoto" x-cloak role="alert" class="mt-2 text-sm text-red-700" x-text="labGalatFoto"></p>
+          <p class="text-xs text-gray-600 mt-2">Satu foto untuk satu lembar. Foto muncul di HP dan web yang masuk dengan akun Anda.</p>
+        </div>
+        <div x-show="!cocok && labFotoAntre.length" x-cloak data-antrean-lab>
+          <p class="text-sm font-semibold text-gray-800 mb-2" x-text="labFotoAntre.length + ' foto menunggu dicocokkan'"></p>
+          <div class="space-y-3">
+            <template x-for="f in labFotoAntre" :key="f.id">
+              <div class="bg-white border border-slate-100 rounded-2xl p-3">
+                <div class="flex items-start gap-3">
+                  <button type="button" aria-label="Perbesar foto" @click="window.__lihatFotoResep(f.dataUrl)" class="shrink-0"><img :src="f.dataUrl" alt="Foto hasil lab" class="w-24 h-32 object-cover rounded-lg bg-slate-100"></button>
+                  <div class="min-w-0 flex-1">
+                    <p class="text-sm font-semibold text-gray-800 break-words" x-text="f.hasil ? (f.hasil.nama || 'Nama tidak terbaca') : f.galat ? 'Belum terbaca' : f.dibaca ? 'Sedang dibaca...' : 'Menunggu dibaca'"></p>
+                    <p x-show="f.hasil" class="text-xs text-gray-700 mt-0.5 break-words" x-text="f.hasil ? [f.hasil.judul, f.hasil.asal, f.hasil.hasil.length ? f.hasil.hasil.length + ' nilai terbaca' : ''].filter(Boolean).join(' · ') : ''"></p>
+                    <p class="text-xs text-gray-500 mt-0.5" x-text="'Difoto ' + jamFoto(f)"></p>
+                    <p x-show="f.galat" class="text-xs text-red-700 mt-1 break-words" x-text="f.galat"></p>
+                    <p x-show="!f.diServer" class="text-xs text-amber-800 mt-1">Belum terkirim ke server, jadi baru terlihat di perangkat ini.</p>
+                  </div>
+                </div>
+                <div x-show="usul(f).length" class="mt-3">
+                  <p class="text-xs text-gray-600 mb-1">Apakah pasiennya ini?</p>
+                  <template x-for="p in usul(f)" :key="p.id">
+                    <button type="button" data-usul-lab @click="labBuka(f, p.id)" class="w-full text-left flex items-center gap-2 px-3 py-2 mb-1.5 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100">
+                      <span class="flex-1 min-w-0"><span class="block text-sm font-semibold text-gray-800 break-words" x-text="p.full_name"></span><span class="block text-xs text-gray-600" x-text="ket(p)"></span></span>
+                      <span class="ms text-[20px] text-teal-700">chevron_right</span>
+                    </button>
+                  </template>
+                </div>
+                <div class="flex flex-wrap gap-2 mt-2">
+                  <button type="button" @click="cocok = f; cari = ''; window.scrollTo(0, 0)" class="px-3 py-2 rounded-lg text-sm font-medium text-white bg-teal-600" x-text="usul(f).length ? 'Pilih Pasien Lain' : 'Cocokkan dengan Pasien'"></button>
+                  <button type="button" x-show="f.galat" @click="window.__antreanFoto.bacaUlang(f.id)" class="px-3 py-2 rounded-lg text-sm font-medium text-teal-700 bg-teal-50">Baca Ulang</button>
+                  <button type="button" @click="labHapusFoto(f)" class="px-3 py-2 rounded-lg text-sm font-medium text-red-600 bg-red-50 ml-auto">Hapus</button>
+                </div>
+              </div>
+            </template>
+          </div>
+        </div>
+        <template x-if="cocok">
+          <div data-pilih-pasien-lab>
+            <div class="flex items-center gap-3 bg-teal-50 border border-teal-200 rounded-2xl p-3 mb-3">
+              <button type="button" aria-label="Perbesar foto" @click="window.__lihatFotoResep(cocok.dataUrl)" class="shrink-0"><img :src="cocok.dataUrl" alt="Foto hasil lab" class="w-20 h-24 object-cover rounded-lg bg-slate-100"></button>
+              <div class="flex-1 min-w-0"><p class="text-sm font-semibold text-gray-800">Pilih pasien untuk foto ini</p><p class="text-xs text-gray-700 break-words" x-text="cocok.hasil && cocok.hasil.nama ? 'Nama di foto: ' + cocok.hasil.nama : jamFoto(cocok)"></p></div>
+              <button type="button" @click="cocok = null" class="px-3 py-2 rounded-lg text-sm font-medium text-gray-600 bg-white border border-gray-200">Kembali</button>
+            </div>
+            <input type="search" x-model="cari" aria-label="Cari pasien" class="w-full px-4 py-3 mb-3 border border-gray-200 rounded-xl text-base bg-white focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="Cari nama, no. RM, atau HP">
+            <p x-show="!cari.trim() && hasil.length" class="text-xs font-semibold text-gray-600 mb-2">Pasien hari ini</p>
+            <div class="bg-white border border-slate-100 rounded-2xl divide-y divide-slate-100 overflow-hidden">
+              <template x-for="p in hasil" :key="p.id">
+                <button type="button" @click="labBuka(cocok, p.id); cocok = null" class="w-full text-left flex items-center gap-3 px-4 py-3 hover:bg-slate-50 transition">
+                  <span class="flex-1 min-w-0"><span class="block text-sm font-semibold text-gray-800 truncate" x-text="p.full_name"></span><span class="block text-xs text-gray-500" x-text="ket(p)"></span></span>
+                  <span class="ms text-[20px] text-slate-300">chevron_right</span>
+                </button>
+              </template>
+              <p x-show="!hasil.length" class="p-6 text-center text-sm text-gray-500" x-text="cari.trim() ? 'Pasien tidak ditemukan.' : 'Ketik nama pasien untuk mencari.'"></p>
+            </div>
+            <p class="text-xs text-gray-600 mt-3">Pasiennya belum terdaftar? <a href="#/doctor/patients" class="font-semibold text-teal-700 underline">Daftarkan dulu di menu Pasien</a>. Fotonya tetap menunggu di sini.</p>
+          </div>
+        </template>
+        ${labFotoModal()}
+      </main>
+    </div>
+  </div>`;
+}
+
 export function doctorResepCepat(params = {}) {
   const doc = getDoctor();
   if (!params.patientId) return resepCepatPilihPasien(doc);
@@ -3764,6 +3893,7 @@ export function doctorEMREdit(params) {
         <p x-show="simpanGalat" x-cloak data-simpan-galat role="alert" class="mb-4 px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm font-medium" x-text="simpanGalat"></p>
         ${drafFormInfo()}
         ${kartuDraf({ pasienId: record.patient_id, rekaman: false })}
+        ${labKartu({ pasien: record.patient_id, rekam: record.id, dokter: doc?.id || '' })}
         <div class="space-y-4">
           <div class="bg-white border border-slate-100 rounded-3xl p-4">
             <div class="grid sm:grid-cols-2 gap-3">
@@ -4698,6 +4828,7 @@ window.__segarkanAngkaAcc = () => {
   pasang('data-acc-count', doc ? store.pendingAccCounts(doc.id).total : 0);
   pasang('data-rm-count', doc ? store.rmDebtCount(doc.id) : 0);
   pasang('data-foto-count', window.__antreanFoto.jumlah());
+  pasang('data-foto-lab-count', window.__antreanFoto.jumlah('lab'));
 };
 
 function doctorSidebar(active) {
@@ -4719,6 +4850,7 @@ function doctorSidebar(active) {
     { id: 'patients', label: 'Pasien', icon: 'groups', href: '#/doctor/patients' },
     { id: 'emr', label: 'Rekam Medis', icon: 'clinical_notes', href: '#/doctor/records' },
     { id: 'resep-cepat', label: 'Resep Cepat', icon: 'bolt', href: '#/doctor/resep-cepat', badge: window.__antreanFoto.jumlah(), hidup: 'data-foto-count' },
+    { id: 'lab-cepat', label: 'Foto Hasil Lab', icon: 'labs', href: '#/doctor/lab-cepat', badge: window.__antreanFoto.jumlah('lab'), hidup: 'data-foto-lab-count' },
     { id: 'prescriptions', label: 'E-Resep', icon: 'prescriptions', href: '#/doctor/prescriptions' },
     { id: 'skd-approval', label: 'Menunggu ACC', icon: 'assignment_turned_in', href: '#/doctor/skd-approval', badge: accMenunggu, hidup: 'data-acc-count' },
     { id: 'rm-debt', label: 'Kewajiban RM', icon: 'assignment_late', href: '#/doctor/rm-debt', badge: rmHutang, hidup: 'data-rm-count' },

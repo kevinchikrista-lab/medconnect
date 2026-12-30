@@ -264,7 +264,7 @@ export function patientHistory() {
                   <thead><tr class="text-xs text-gray-400 text-left"><th class="py-1 pr-3 font-medium">Pemeriksaan</th><th class="py-1 pr-3 font-medium">Hasil</th><th class="py-1 pr-3 font-medium">Satuan</th><th class="py-1 font-medium">Rujukan</th></tr></thead>
                   <tbody>
                     <template x-for="(p, pi) in (item.parameters || [])" :key="pi">
-                      <tr class="border-t border-gray-50"><td class="py-1 pr-3 text-gray-700" x-text="p.name"></td><td class="py-1 pr-3 font-semibold" :class="p.flag==='tinggi' || p.flag==='rendah' ? 'text-red-600' : 'text-gray-800'" x-text="p.value + (p.flag==='tinggi' ? ' (Tinggi)' : (p.flag==='rendah' ? ' (Rendah)' : ''))"></td><td class="py-1 pr-3 text-gray-500" x-text="p.unit"></td><td class="py-1 text-gray-500" x-text="p.ref"></td></tr>
+                      <tr class="border-t border-gray-50"><td class="py-1 pr-3 text-gray-700" x-text="p.name"></td><td class="py-1 pr-3 font-semibold" :class="window.__labMerah(p) ? 'text-red-600' : 'text-gray-800'" x-text="p.value + window.__labKet(p)"></td><td class="py-1 pr-3 text-gray-500" x-text="p.unit"></td><td class="py-1 text-gray-500" x-text="p.ref"></td></tr>
                     </template>
                   </tbody>
                 </table>

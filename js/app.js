@@ -6,7 +6,7 @@ import { loginPage, registerPage, forgotPasswordPage, resetPasswordPage } from '
 import { tasksPage } from './pages/tasks.js';
 import { notesPage } from './pages/notes.js';
 import { adminVaksin, adminVaxSchedule, adminDashboard, adminUsers, adminUsersData, adminServices, adminArticles, adminBookings, adminCalendar, adminConsultations, adminConsultationDetail, adminHomeCareNew, adminHomeCareHistory, adminHomeCareEdit, adminRecap, adminReminders, adminJadwal, adminRmDebt, adminPatients, adminPatientDetail, adminBugs, adminCrm, adminStock, adminLocations, adminTasks, adminUmroh, adminSatusehat, adminKunjunganHariIni } from './pages/admin.js';
-import { doctorVaksin, doctorJadwal, doctorDashboard, doctorPatients, doctorRecords, doctorEMR, doctorEMRNew, doctorEMREdit, doctorPrescriptions, doctorPrescriptionNew, doctorResepCepat, doctorPrescriptionEdit, doctorCalendar, doctorSKDApproval, doctorRmDebt, doctorKunjunganHariIni, doctorVaksinSatusehat } from './pages/doctor.js';
+import { doctorVaksin, doctorJadwal, doctorDashboard, doctorPatients, doctorRecords, doctorEMR, doctorEMRNew, doctorEMREdit, doctorPrescriptions, doctorPrescriptionNew, doctorResepCepat, doctorLabCepat, doctorPrescriptionEdit, doctorCalendar, doctorSKDApproval, doctorRmDebt, doctorKunjunganHariIni, doctorVaksinSatusehat } from './pages/doctor.js';
 import { patientDashboard, patientHistory, patientPrescriptions, patientServices, patientBooking, patientProfile, patientChatList, patientChatThread, patientChatStart } from './pages/patient.js';
 import { pharmacyDashboard, pharmacyPrescriptions, pharmacyCertificates, pharmacyInventory } from './pages/pharmacy.js';
 import { notificationsPage } from './pages/notifications.js';
@@ -373,6 +373,7 @@ router.add('/doctor/resep-cepat', () => render(doctorResepCepat));
 router.add('/doctor/resep-cepat/:patientId', (p) => render(doctorResepCepat, p));
 router.add('/doctor/resep-cepat/:patientId/ketik', (p) => render(doctorResepCepat, { ...p, ketik: true }));
 router.add('/doctor/resep-cepat/:patientId/foto/:fotoId', (p) => render(doctorResepCepat, p));
+router.add('/doctor/lab-cepat', () => render(doctorLabCepat));
 router.add('/doctor/prescriptions', () => render(doctorPrescriptions));
 router.add('/doctor/prescriptions/new/:recordId', (p) => render(doctorPrescriptionNew, p));
 router.add('/doctor/prescriptions/edit/:rxId', (p) => render(doctorPrescriptionEdit, p));
