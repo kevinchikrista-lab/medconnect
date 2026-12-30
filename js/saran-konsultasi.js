@@ -10,6 +10,10 @@ import { store } from './store.js';
 import { teksUsia } from './usia.js';
 
 const MIN_DETIK = 15;
+// Selagi merekam, saran diminta sendiri begitu rekamannya mencapai detik ini.
+// Jaraknya melebar karena tiap permintaan mengirim ulang seluruh rekaman, jadi
+// jarak tetap akan membuat biaya kunjungan panjang membengkak.
+export const JADWAL = [1, 3, 6, 10, 15, 22, 32, 45].map(m => m * 60);
 const HARI_LAB = 90;
 const rapikan = v => (v == null ? '' : String(v).trim());
 const isi = o => Object.fromEntries(Object.entries(o).filter(([, v]) => (Array.isArray(v) ? v.length : v && (typeof v !== 'object' || Object.keys(v).length))));
@@ -55,22 +59,29 @@ async function minta(f, pasienId) {
   if (cukup) kiriman.append('suara', rekaman.suara, 'kunjungan');
   const r = await supabase.invokeBerkas('saran-konsultasi', kiriman, { timeoutMs: 240000 });
   if (r.error || !r.hasil) return { error: r.error || 'Saran tidak diterima. Coba lagi.' };
-  if (!r.hasil.cukup_bahan) return { error: 'Keluhan pasiennya belum cukup jelas. Lanjutkan dulu, lalu minta lagi.' };
+  if (!r.hasil.cukup_bahan) return { belum: true, error: 'Keluhan pasiennya belum cukup jelas. Lanjutkan dulu, lalu minta lagi.' };
   return { hasil: { ...r.hasil, detik: cukup ? rekaman.detik : 0 } };
 }
 
-if (typeof window !== 'undefined') window.__saran = { minta, bahan };
+// terakhir = detik rekaman saat saran terakhir diminta.
+export const waktunya = (detik, terakhir) => JADWAL.some(d => d > terakhir && d <= detik);
+
+if (typeof window !== 'undefined') window.__saran = { minta, bahan, waktunya };
 
 export function saranXData(patientId) {
-  return `saran: null, saranSibuk: false, saranGalat: '',
-    async mintaSaran() {
+  return `saran: null, saranSibuk: false, saranGalat: '', saranDetik: 0,
+    async mintaSaran(otomatis = false) {
       if (this.saranSibuk) return;
-      this.saranSibuk = true; this.saranGalat = '';
+      this.saranSibuk = true; this.saranGalat = ''; this.saranDetik = this.suara.detik;
       let r;
       try { r = await window.__saran.minta(this, '${patientId}'); } catch (e) { console.error(e); r = { error: 'Saran gagal dibuat. Coba lagi.' }; }
       this.saranSibuk = false;
-      if (r.error) { this.saranGalat = r.error; return; }
+      if (r.error) { if (!(otomatis && r.belum)) this.saranGalat = r.error; return; }
       this.saran = r.hasil;
+    },
+    saranBerkala() {
+      if (this.suara.status !== 'merekam' || this.saranSibuk || this.saved || this.visitType === 'vaccination') return;
+      if (window.__saran.waktunya(this.suara.detik, this.saranDetik)) this.mintaSaran(true);
     },
     get saranJam() { const d = (this.saran && this.saran.detik) || 0; return d ? 'Berdasarkan rekaman sampai ' + String(Math.floor(d / 60)).padStart(2, '0') + ':' + String(d % 60).padStart(2, '0') + ' dan isian formulir.' : 'Berdasarkan isian formulir.'; },`;
 }
@@ -82,10 +93,10 @@ export function saranCard() {
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="min-w-0 flex-1 basis-56">
         <h4 class="font-semibold text-gray-800">Saran untuk Dokter</h4>
-        <p x-show="!saranSibuk" class="text-xs text-gray-500 mt-0.5" x-text="saran ? saranJam : 'Bisa diminta selagi merekam. Hasil lab boleh dibacakan supaya ikut dipertimbangkan.'"></p>
+        <p x-show="!saranSibuk" class="text-xs text-gray-500 mt-0.5" x-text="saran ? saranJam : 'Muncul sendiri setelah sekitar 1 menit merekam, lalu diperbarui berkala. Hasil lab boleh dibacakan supaya ikut dipertimbangkan.'"></p>
         <p x-show="saranSibuk" x-cloak class="text-sm text-gray-600 mt-0.5" role="status">Menyusun saran, biasanya kurang dari 1 menit. Rekaman tetap berjalan.</p>
       </div>
-      <button type="button" @click="mintaSaran()" :disabled="saranSibuk || suara.status === 'memproses'" class="px-4 py-2.5 rounded-lg text-sm font-medium text-teal-700 bg-teal-50 border border-teal-200 hover:bg-teal-100 transition disabled:opacity-50" x-text="saran ? 'Perbarui Saran' : 'Minta Saran'"></button>
+      <button type="button" @click="mintaSaran()" :disabled="saranSibuk || suara.status === 'memproses'" class="px-4 py-2.5 rounded-lg text-sm font-medium text-teal-700 bg-teal-50 border border-teal-200 hover:bg-teal-100 transition disabled:opacity-50" x-text="saran ? 'Perbarui Sekarang' : 'Minta Sekarang'"></button>
     </div>
     <p x-show="saranGalat" x-cloak class="mt-2 text-sm font-medium text-red-700" role="alert" x-text="saranGalat"></p>
     <template x-if="saran">
