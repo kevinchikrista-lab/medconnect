@@ -19,6 +19,7 @@ async function bahan(f, pasienId) {
   const p = store.getPatient(pasienId) || {};
   const batas = new Date(Date.now() - HARI_LAB * 86400000).toLocaleDateString('en-CA');
   const lab = (await store.getLabResults(pasienId).catch(() => [])) || [];
+  const kartuLab = window.__labKunjungan;
   return isi({
     jenis_kelamin: rapikan(p.gender),
     umur: p.birth_date ? teksUsia(p.birth_date) + (p.birth_date_estimated ? ' (perkiraan)' : '') : '',
@@ -34,8 +35,9 @@ async function bahan(f, pasienId) {
       tanggal: l.result_date, pemeriksaan: rapikan(l.test_name), kesan: rapikan(l.interpretation),
       hasil: (Array.isArray(l.parameters) ? l.parameters : []).map(x => [x.name, x.value, x.unit, x.ref ? `(rujukan ${x.ref})` : '', x.flag].map(rapikan).filter(Boolean).join(' ')),
     })),
-    // Hasil yang dicentang di kartu Hasil Lab kunjungan ini.
-    lab_kunjungan_ini: rapikan(window.__labKunjungan && window.__labKunjungan.teks()),
+    // Hasil yang dicentang di kartu Hasil Lab. Kartu pasien sebelumnya bisa masih
+    // terpasang di window, jadi pemiliknya dicocokkan dulu.
+    lab_kunjungan_ini: kartuLab && kartuLab.labPasien === pasienId ? rapikan(kartuLab.teks()) : '',
     kunjungan_sebelumnya: (f.oldRecords || []).slice(0, 3).map(r => isi({
       tanggal: r.visit_date, diagnosis: rapikan(r.diagnosis),
       obat: (r.prescriptions || []).flatMap(x => x.items.map(i => rapikan(i.drug_name + ' ' + (i.dosage || '')))),

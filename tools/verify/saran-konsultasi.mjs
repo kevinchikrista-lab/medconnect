@@ -14,6 +14,7 @@ CONFIG.DEMO_MODE = true;
 const { store } = await import('../../js/store.js');
 window.__store = store;
 sessionStorage.setItem('medconnect_user', JSON.stringify({ id: 'u_doc1', role: 'doctor' }));
+const { saranCard } = await import('../../js/saran-konsultasi.js');
 const { suaraXData } = await import('../../js/rekam-suara.js');
 
 let fails = 0;
@@ -50,9 +51,12 @@ ok('Content-Type diserahkan ke browser supaya boundary-nya ada', !('Content-Type
 ok('nama, NIK, telepon, alamat tidak ikut', !/Rahasia|6171000000000001|081200001111/.test(mentah));
 ok('alergi kosong ditulis belum dicatat, bukan tidak ada', data.alergi_obat === 'belum dicatat' && data.riwayat_penyakit === 'Asma');
 ok('hasil lab terbaru ikut, yang lama tidak', data.hasil_lab.length === 1 && data.hasil_lab[0].hasil[0].includes('Hb 9.1 g/dL'));
-window.__labKunjungan = { teks: () => 'GDS 250' };
+window.__labKunjungan = { labPasien: 'p_2', teks: () => 'GDS 250' };
 await f.mintaSaran();
 ok('hasil lab yang dicentang di kunjungan ini ikut', JSON.parse(kiriman.body.get('data')).lab_kunjungan_ini === 'GDS 250');
+window.__labKunjungan.labPasien = 'p_3';
+await f.mintaSaran();
+ok('hasil lab pasien lain tidak pernah ikut', !kiriman.body.get('data').includes('GDS 250'));
 
 console.log('\n=== (2) TIDAK MENGUBAH REKAM MEDIS ===');
 f = formulir(); const sebelum = JSON.stringify([f.form, f.riw, f.secondaries, f.rxIsi]);
@@ -103,8 +107,8 @@ console.log('\n=== (4) HALAMAN ===');
 CONFIG.DEMO_MODE = true;
 const { doctorEMRNew } = await import('../../js/pages/doctor.js');
 const html = doctorEMRNew({ patientId: 'p_2' });
-const kartu = html.slice(html.indexOf('data-saran'), html.indexOf('Tipe Kunjungan & Lokasi'));
-ok('kartu saran ada di Kunjungan Baru', kartu.includes('Minta Saran') || kartu.includes('mintaSaran()'));
+const kartu = saranCard();
+ok('kartu saran ada di Kunjungan Baru', html.includes(kartu) && kartu.includes('mintaSaran()'));
 ok('kartu saran tidak punya jalan menulis ke formulir', !/\bform\.|items\.push|x-model|secondaries/.test(kartu));
 
 console.log('\n' + (fails ? `❌ ${fails} gagal` : '✅ semua lolos'));
