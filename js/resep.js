@@ -2,6 +2,7 @@ import { teksUsia } from './usia.js';
 import { store } from './store.js';
 import { CONFIG } from './config.js';
 import { barisRacik, tanpaJumlah } from './teks-resep.js';
+import { hrefWaBisnis } from './wa.js';
 
 // Kertas resep yang bisa dicetak (kop klinik + format R/ + SIP + QR verifikasi).
 // Sama seperti SKD/sertifikat vaksin: nomor unik dicatat sebagai certificate
@@ -103,16 +104,8 @@ export async function salinTeks(teks) {
   t.remove();
   return ok;
 }
-// Tautan yang membuka WhatsApp Business dengan teksnya; chatnya dipilih di sana.
-// Di Android, WhatsApp biasa dan Business bisa terpasang bersamaan dan wa.me
-// tidak bisa memilih, jadi aplikasinya disebut langsung; bila tidak terpasang,
-// Chrome memakai wa.me. Di komputer dan iPhone wa.me membuka WhatsApp yang ada.
-export function hrefWaBisnis(teks, perangkat = navigator.userAgent) {
-  const isi = 'text=' + encodeURIComponent(teks), biasa = 'https://wa.me/?' + isi;
-  if (!/Android/i.test(perangkat || '')) return biasa;
-  return 'intent://send?' + isi + '#Intent;scheme=whatsapp;package=com.whatsapp.w4b;S.browser_fallback_url=' + encodeURIComponent(biasa) + ';end';
-}
-if (typeof window !== 'undefined') window.__resepWa = { teks: teksResepWa, salin: salinTeks, href: hrefWaBisnis };
+export { hrefWaBisnis };
+if (typeof window !== 'undefined') window.__resepWa = { teks: teksResepWa, salin: salinTeks, href: (teks) => hrefWaBisnis(teks) };
 
 function doctorInitials(name) {
   if (!name) return 'DR';

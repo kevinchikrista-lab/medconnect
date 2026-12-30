@@ -2,6 +2,8 @@
 // official https://wa.me/<number>?text=<message> deep link that opens WhatsApp
 // (app or web) with a pre-composed reminder, ready for staff to hit send.
 
+import { usiaDariTanggal } from './usia.js';
+
 const CLINIC = 'Klinik Kasih Anugerah Prima (Prima Klinik)';
 
 // Normalize an Indonesian phone number to international form for wa.me:
@@ -18,6 +20,49 @@ export function waHref(phone, message) {
   const p = normalizePhoneID(phone);
   if (!p) return '';
   return 'https://wa.me/' + p + '?text=' + encodeURIComponent(message || '');
+}
+
+// Tautan yang membuka WhatsApp Business dengan teksnya. Tanpa nomor, chatnya
+// dipilih di sana. Di Android, WhatsApp biasa dan Business bisa terpasang
+// bersamaan dan wa.me tidak bisa memilih, jadi aplikasinya disebut langsung;
+// bila tidak terpasang, Chrome memakai wa.me. Di komputer dan iPhone wa.me
+// membuka WhatsApp yang ada.
+export function hrefWaBisnis(teks, perangkat = navigator.userAgent, nomor = '') {
+  const p = normalizePhoneID(nomor);
+  const isi = 'text=' + encodeURIComponent(teks), biasa = 'https://wa.me/' + p + '?' + isi;
+  if (!/Android/i.test(perangkat || '')) return biasa;
+  return 'intent://send?' + (p ? 'phone=' + p + '&' : '') + isi + '#Intent;scheme=whatsapp;package=com.whatsapp.w4b;S.browser_fallback_url=' + encodeURIComponent(biasa) + ';end';
+}
+
+// ---------------------------------------------------------------------------
+// SAPAAN PERKENALAN saat nomor HP pasien diketik di formulir data pasien.
+// Hanya membuka chat dengan pesan siap kirim; petugas yang menekan kirim.
+// f = objek formulirnya (full_name, phone, birth_date).
+// ---------------------------------------------------------------------------
+export function waPesanKenalan({ nama, anak, pengirim } = {}) {
+  const n = String(nama || '').trim();
+  const sapa = anak ? `Halo Bapak/Ibu, orang tua/wali dari ${n || 'pasien'}.` : `Halo Bapak/Ibu${n ? ' ' + n : ''}.`;
+  return `${sapa}\n\nPerkenalkan, kami dari ${String(pengirim || '').trim() || CLINIC}. Ini nomor WhatsApp kami.\n\nKalau ada yang ingin ditanyakan, silakan chat di sini ya. Terima kasih. 🙏`;
+}
+
+export const sapaWa = {
+  // Tombolnya baru muncul bila nomornya sudah selengkap nomor HP.
+  siap(f) { return /^(628\d{7,11}|(?!62)[1-9]\d{9,14})$/.test(normalizePhoneID(f && f.phone)); },
+  href(f) {
+    if (!this.siap(f)) return '';
+    const { th } = usiaDariTanggal(f.birth_date);
+    const peran = (() => { try { return JSON.parse(sessionStorage.getItem('medconnect_user') || '{}').role; } catch { return ''; } })();
+    return hrefWaBisnis(waPesanKenalan({
+      nama: f.full_name, anak: th !== '' && th < 17, pengirim: peran === 'pharmacy' ? window.__pharmacyName : '',
+    }), navigator.userAgent, f.phone);
+  },
+};
+if (typeof window !== 'undefined') window.__sapaWa = sapaWa;
+
+// Membungkus isian nomor HP dengan tombol sapaan di sampingnya.
+//   syarat — kapan tombolnya berlaku, mis. "newUser.role==='patient'"
+export function denganSapaWa(f, input, syarat = 'true') {
+  return `<div class="flex flex-wrap items-center gap-1.5"><div class="flex-1 min-w-[8.5rem]">${input}</div><a data-sapa-wa x-show="${syarat} && window.__sapaWa.siap(${f})" x-cloak :href="window.__sapaWa.href(${f})" target="_blank" rel="noopener" title="Kirim sapaan perkenalan lewat WhatsApp" aria-label="Sapa pasien lewat WhatsApp" class="shrink-0 inline-flex items-center gap-1 px-2.5 py-2.5 rounded-lg text-xs font-semibold text-white bg-[#158a54]">${WA_ICON}Sapa WA</a></div>`;
 }
 
 // ---------------------------------------------------------------------------

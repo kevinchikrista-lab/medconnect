@@ -53,6 +53,21 @@ export function teksUsia(tgl, kini = new Date()) {
   return th + ' tahun' + (th < 5 && bln ? ' ' + bln + ' bulan' : '');
 }
 
+// Usia hari ini untuk ditampilkan di samping tanggal yang diketik. Tahunnya
+// bisa baru setengah diketik (0002, 0199), jadi yang tidak masuk akal kosong.
+export function usiaKini(tgl, kini = new Date()) {
+  const t = String(tgl || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) return '';
+  const [y, m, d] = t.split('-').map(Number);
+  const hari = Math.round((Date.UTC(kini.getFullYear(), kini.getMonth(), kini.getDate()) - Date.UTC(y, m - 1, d)) / 86400000);
+  if (hari < 0) return 'Belum lahir?';
+  const total = (kini.getFullYear() - y) * 12 + kini.getMonth() + 1 - m - (kini.getDate() < d ? 1 : 0);
+  const th = Math.floor(total / 12), bln = total % 12;
+  if (th > 120) return '';
+  if (total === 0) return hari + ' hari';
+  return [th && th + ' tahun', bln && bln + ' bulan'].filter(Boolean).join(' ');
+}
+
 // Dipanggil dari isian di bawah. f = objek formulirnya.
 export const usiaForm = {
   aktif(f) { return f.usia_saja === undefined ? !!f.birth_date_estimated : !!f.usia_saja; },
@@ -91,7 +106,11 @@ export const usiaForm = {
     return 'Tercatat ' + d + '/' + m + '/' + y + ' (perkiraan).' + (th < 5 && this.bln(f) === '' ? ' Untuk balita, isi juga bulannya.' : '');
   },
 };
-if (typeof window !== 'undefined') window.__usiaForm = usiaForm;
+if (typeof window !== 'undefined') { window.__usiaForm = usiaForm; window.__usiaKini = usiaKini; }
+
+export function labelUsia(tgl) {
+  return `<span data-usia x-show="window.__usiaKini(${tgl})" x-cloak x-text="window.__usiaKini(${tgl})" class="text-xs font-semibold text-teal-700 whitespace-nowrap"></span>`;
+}
 
 // Kolom 'Tanggal Lahir' dengan pilihan 'Usia saja'.
 //   f     — nama objek formulir di komponen Alpine, mis. 'newPatient'
@@ -105,7 +124,10 @@ export function kolomTanggalLahir(f, { ubah = '', opsional = false, cincin = 'fo
       <span class="text-xs text-gray-600">Lahir${opsional ? ' <span class="text-gray-400">(opsional)</span>' : ''}</span>
       <span class="inline-flex p-0.5 rounded-lg bg-gray-100">${tab('false', 'Tanggal')}${tab('true', 'Usia saja')}</span>
     </div>
-    <input x-show="!${U}.aktif(${f})" type="date" aria-label="Tanggal lahir" x-model="${f}.birth_date" @change="${U}.tanggal(${f}); ${ubah}" class="w-full ${kelas}">
+    <div x-show="!${U}.aktif(${f})" class="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <input type="date" aria-label="Tanggal lahir" x-model="${f}.birth_date" @change="${U}.tanggal(${f}); ${ubah}" class="flex-1 min-w-[8.5rem] ${kelas}">
+      ${labelUsia(f + '.birth_date')}
+    </div>
     <div x-show="${U}.aktif(${f})" x-cloak>
       <div class="flex items-center gap-1.5">
         <input type="number" inputmode="numeric" min="0" max="120" aria-label="Usia tahun" :value="${U}.th(${f})" @input="${U}.isi(${f}, $event.target.value, ${U}.bln(${f})); ${ubah}" class="min-w-0 flex-1 ${kelas}"><span class="text-xs text-gray-500">th</span>
