@@ -41,7 +41,7 @@ const LANJUTAN = /^(?:no\b|jml\b|jumlah\b|#|\d|tab\b|tablet\b|caps?\b|kapsul\b|t
 const CATATAN_PAKAI = /^(?:\(|habiskan|dihabiskan|bila|jika|kalau|sebelum|sesudah|setelah|saat|selama|iter|tiap|setiap|oles|dioles|kocok|minum|diminum|[ap]\.?c\b|h\.?s\b|prn\b)/i;
 const JUDUL = /^(?:r\/?|racikan|puyer|resep|obat|terapi|therapy)\s*:?$/i;
 const BUKAN_NAMA = /\b(?:tolong|mohon|minta|resep|obat|berikut|racikan|puyer|terapi|dokter|dr|alergi|diagnos\w*|dx)\b/i;
-const KETERANGAN = /^(?:umur|usia|bb|tb|alamat|tgl|tanggal|alergi|dx|diagnos\w*|no\.?\s*rm|dokter|dr|catatan|dikirim ke|pengambilan)\b/i;
+const KETERANGAN = /^(?:umur|usia|bb|tb|alamat|tgl|tanggal|alergi|dx|diagnos\w*|no\.?\s*rm|(?:no\.?\s*)?hp|dokter|dr|catatan|dikirim ke|pengambilan)\b/i;
 
 // Jasa dan biaya yang ikut ditulis di resep: "Jasa dokter 50rb", "Ongkir Rp 10.000".
 const AWAL_BIAYA = /^(?:jasa|jasdok|konsul\w*|biaya|tindakan|admin\w*|ongkir|ongkos)\b/i;

@@ -77,7 +77,7 @@ function signatura(item) {
 // dibaca Tempel Teks (js/teks-resep.js), jadi bisa ditempel balik.
 // Jasa selalu ditulis, Rp0 bila tidak ada, supaya penerimanya tidak menebak.
 // ambilSendiri: obatnya tidak diantar, jadi alamatnya tidak ditulis.
-export function teksResepWa({ nomor, pasien, umur, items, catatan, jasa, alamat, ambilSendiri, dokter }) {
+export function teksResepWa({ nomor, pasien, umur, hp, items, catatan, jasa, alamat, ambilSendiri, dokter }) {
   const obat = (items || []).filter(i => i.drug_name || i.compound_details).map(i => {
     const qty = i.quantity ? 'No. ' + toRoman(i.quantity) : '';
     const bebas = i.frequency === 'Sesuai petunjuk dokter' && i.instructions;
@@ -90,7 +90,7 @@ export function teksResepWa({ nomor, pasien, umur, items, catatan, jasa, alamat,
     return 'R/ ' + isi + '\n' + signa.filter(Boolean).join(', ')
       + (i.is_compound && i.drug_name && i.drug_name !== 'Obat Racikan' && i.compound_details ? '\n(' + i.drug_name + ')' : '');
   });
-  const kepala = [nomor ? '*E-Resep ' + nomor + '*' : '*Resep*', 'Nama: ' + (pasien || '-'), umur && 'Umur: ' + umur];
+  const kepala = [nomor ? '*E-Resep ' + nomor + '*' : '*Resep*', 'Nama: ' + (pasien || '-'), umur && 'Umur: ' + umur, 'No. HP: ' + (String(hp || '').trim() || 'belum diisi')];
   const tujuan = String(alamat || '').split(/\r?\n/).map(b => b.trim()).filter(Boolean).join(', ');
   const kaki = ['Jasa dokter: Rp' + Math.max(0, parseInt(jasa) || 0).toLocaleString('id-ID'),
     ambilSendiri ? 'Pengambilan: diambil sendiri di klinik/apotek' : 'Alamat pengantaran: ' + (tujuan || 'belum diisi'),

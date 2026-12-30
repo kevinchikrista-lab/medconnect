@@ -71,7 +71,8 @@ ok('jasa selalu tertulis, 0 bila kosong; alamat pengantaran ikut', () => {
   return ['', 0, undefined, 'abc'].every(jasa => t({ jasa }).includes('\nAlamat pengantaran: belum diisi') && t({ jasa }).includes('Jasa dokter: Rp0\n'))
     && t({ alamat: 'Jl. Contoh No. 5\nRT 1' }).includes('Alamat pengantaran: Jl. Contoh No. 5, RT 1') && t({ ambilSendiri: true, alamat: 'Jl. X' }).includes('Pengambilan: diambil sendiri') && !t({ ambilSendiri: true, alamat: 'Jl. X' }).includes('Jl. X');
 });
-ok('jasa 0 dan alamat tidak terbaca sebagai obat atau biaya', () => { const b = baca(teksResepWa({ items: item, alamat: 'Jl. Contoh No. 5' })); return b.obat.length === 4 && !b.biaya.length && !b.catatan.includes('Jasa'); });
+ok('nomor HP selalu tertulis', () => teksResepWa({ items: item, hp: '081234567890' }).includes('\nNo. HP: 081234567890\n') && teksResepWa({ items: item }).includes('No. HP: belum diisi'));
+ok('jasa 0, nomor HP, dan alamat tidak terbaca sebagai obat atau biaya', () => { const b = baca(teksResepWa({ items: item, hp: '081234567890 (Ibu)', alamat: 'Jl. Contoh No. 5' })); return b.obat.length === 4 && !b.biaya.length && !b.catatan.includes('Jasa'); });
 ok('Android membuka WhatsApp Business, selain itu wa.me', () => {
   const a = hrefWaBisnis('A; #1\nB', 'Mozilla/5.0 (Linux; Android 14)'), w = hrefWaBisnis('A', 'Windows NT 10.0');
   return a.startsWith('intent://send?text=A%3B%20%231%0AB#Intent;scheme=whatsapp;package=com.whatsapp.w4b;') && a.endsWith(';end') && w === 'https://wa.me/?text=A';

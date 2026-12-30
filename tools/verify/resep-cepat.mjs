@@ -126,6 +126,12 @@ ok('server menjawab tanpa mengubah apa pun: dilaporkan gagal', !!kosong.error &&
   ok('isinya diperiksa dulu, belum masuk daftar', f.fotoOpen && f.fotoObat.length === 1 && !f.items[0].drug_name);
   f.pakaiFoto();
   ok('jasa dokter ikut terisi dan ada di teks WA', f.items[0].drug_name === 'Pamol' && f.serviceFeeEnabled && f.serviceFee === '50000' && f.teksWa().includes('Jasa dokter: Rp50.000') && f.waResep.startsWith('https://wa.me/?text='));
+  const px = store.getPatient(P), semula = { ...px };
+  Object.assign(px, { phone: '', family_phone: '0800111', family_relation: 'Ibu' }); doctorResepCepat({ patientId: P });
+  ok('pasien tanpa nomor memakai nomor keluarga', f.teksWa().includes('No. HP: 0800111 (Ibu)'));
+  Object.assign(px, { phone: '0800222' }); doctorResepCepat({ patientId: P });
+  ok('nomor pasien didahulukan', f.teksWa().includes('No. HP: 0800222\n'));
+  Object.assign(px, semula);
   f.rxTarget = 'luar'; await f.kirim();
   ok('terkirim: ketikannya dibuang', !!f.terkirim && !window.__ketikResep.ambil().teks);
 }
