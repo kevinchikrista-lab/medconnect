@@ -8,6 +8,7 @@
 import { CONFIG } from './config.js';
 import { supabase } from './supabase.js';
 import { sedangMelihat } from './lihat-akun.js';
+import { saranXData, saranCard } from './saran-konsultasi.js';
 import { taruhPotongan, hapusRekaman, daftarRekaman, ambilSuara } from './simpanan-rekaman.js';
 
 const MAKS_DETIK = 60 * 60;
@@ -156,6 +157,13 @@ async function kirim() {
   blob = null;
   ubah({ status: 'siap', detik: 0, bisaUlang: false });
   if (pendengar) pendengar.hasil(r.hasil); else hasilTertunda = r.hasil;
+}
+
+// Rekaman pasien ini sampai detik ini, tanpa menghentikan perekamnya.
+function cuplikan(pasien) {
+  if (sesi.pasien !== pasien) return null;
+  const b = blob || (potongan.length ? new Blob(potongan, { type: jenis.split(';')[0] || 'audio/webm' }) : null);
+  return b && b.size ? { suara: b, detik: sesi.detik } : null;
 }
 
 // Rekaman dibuang atas permintaan dokternya: simpanannya ikut dihapus.
@@ -312,7 +320,7 @@ function tuang(f, h) {
 }
 
 if (typeof window !== 'undefined') {
-  window.__suara = { mulai, jeda, selesai, kirim, buang, pasang, tuang, belumDiringkas, tulis,
+  window.__suara = { mulai, jeda, selesai, kirim, buang, pasang, tuang, cuplikan, belumDiringkas, tulis,
     hapusSimpanan: id => (info && info.id === id ? (buang(), antreTulis) : hapusRekaman(id)),
     merekam: () => !!perekam,
     // Hanya di memori: hilang kalau aplikasinya ditutup.
@@ -335,9 +343,10 @@ export function suaraXData(patientId) {
   return `suara: { status: 'siap', detik: 0, pesan: '', galat: '', bisaUlang: false, adaLain: false }, suaraTanya: false, suaraHasil: null,
     get suaraSibuk() { return ['izin', 'merekam', 'jeda', 'memproses'].includes(this.suara.status); },
     get suaraJam() { const d = this.suara.detik; return String(Math.floor(d / 60)).padStart(2, '0') + ':' + String(d % 60).padStart(2, '0'); },
-    pasangSuara() { window.__suara.pasang('${patientId}', s => { this.suara = s; }, h => { window.__jaga.tandai(); this.suaraHasil = window.__suara.tuang(this, h); return window.__jaga.tulis(); }); },
+    pasangSuara() { window.__suara.pasang('${patientId}', s => { this.suara = s; }, h => { window.__jaga.tandai(); this.suaraHasil = window.__suara.tuang(this, h); const aman = window.__jaga.tulis(); if (!this.saran) this.mintaSaran(); return aman; }); },
     mulaiSuara() { this.suaraTanya = false; this.suaraHasil = null; window.__suara.mulai('${patientId}'); },
-    buangSuara() { if (confirm('Hapus rekaman ini? Isinya tidak bisa dikembalikan.')) window.__suara.buang(); },`;
+    buangSuara() { if (confirm('Hapus rekaman ini? Isinya tidak bisa dikembalikan.')) window.__suara.buang(); },
+    ${saranXData(patientId)}`;
 }
 
 export function suaraCard() {
@@ -365,7 +374,7 @@ export function suaraCard() {
     </div>
     <div x-show="suaraTanya && suara.status === 'siap'" x-cloak class="mt-3 p-3 rounded-lg bg-slate-50 border border-slate-200">
       <p class="text-sm font-medium text-gray-800">Pasien sudah setuju percakapannya direkam?</p>
-      <p class="text-xs text-gray-600 mt-1">Suaranya dikirim ke Google Gemini untuk diringkas dan tidak disimpan di server MedConnect. Selama belum diringkas, rekamannya disimpan sementara di perangkat ini.</p>
+      <p class="text-xs text-gray-600 mt-1">Suaranya dikirim ke Google Gemini untuk diringkas dan dibuatkan saran, bersama umur, isian formulir, hasil lab, dan riwayatnya tanpa nama. Suaranya tidak disimpan di server MedConnect. Selama belum diringkas, rekamannya disimpan sementara di perangkat ini.</p>
       <p x-show="suara.adaLain" class="text-xs font-medium text-amber-800 mt-1">Rekaman pasien lain yang belum diringkas akan terhapus.</p>
       <div class="flex flex-wrap gap-2 mt-3">
         <button type="button" @click="mulaiSuara()" class="${utama}">Sudah Setuju, Rekam</button>
@@ -383,5 +392,6 @@ export function suaraCard() {
         </ul>
       </div>
     </template>
-  </div>`;
+  </div>
+  ${saranCard()}`;
 }

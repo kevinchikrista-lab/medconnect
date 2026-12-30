@@ -1,5 +1,5 @@
 // Bump this on every deploy that changes app code so the old cache is dropped.
-const CACHE_NAME = 'medconnect-v33';
+const CACHE_NAME = 'medconnect-v34';
 const STATIC_ASSETS = [
   './',
   'index.html',
@@ -9,6 +9,8 @@ const STATIC_ASSETS = [
   'js/router.js',
   'js/jaga-draf.js',
   'js/simpanan-rekaman.js',
+  'js/rekam-suara.js',
+  'js/saran-konsultasi.js',
   'js/lihat-akun.js',
   'js/app.js',
   'js/foto-resep.js',
