@@ -2076,6 +2076,15 @@ export function doctorEMRNew(params) {
     ${drafFormXData()}
     simpanGalat: '', vaksinTercatat: false,
     saving: false, saved: false, hutangRm: window.__rmDebt || [], tautGalat: '', resepSudahAda: ${resepSudahAda},
+    // Resep hari ini yang dikirim dari perangkat lain sesudah halaman ini
+    // terbuka. Tidak dicari kalau tujuannya sudah dipilih dari alamatnya.
+    resepSusulan: [], pisahSusulan: false, susulanDiingatkan: false,
+    async cekResepSusulan() {
+      if (${!doc || !!params.debtKind} || this.saved) return;
+      await window.__store.muatResepPasienHariIni('${patient.id}').catch(() => false);
+      this.resepSusulan = window.__store.rmDebtsForVisit('${doc?.id}', '${patient.id}').filter(h => !this.hutangRm.some(x => x.id === h.id));
+    },
+    get susulanIkut() { return this.pisahSusulan ? [] : this.resepSusulan.filter(h => h.date === this.visitDate); },
     updateDoseSchedule() {
       const currentDose = parseInt(this.vaxForm.dose_number) || 1;
       const totalDoses = parseInt(this.vaxForm.total_doses) || 1;
@@ -2117,14 +2126,21 @@ export function doctorEMRNew(params) {
       if (this.rxIsi.length && !this.rxAlergiSetuju()) return;
       this.saving = true; this.simpanGalat = '';
       const self = this;
-      const gagal = function(r) {
+      const gagal = function(r, bukanInternet) {
         if (!r || !r.error) return false;
         self.saving = false; self.kirimOpen = false;
-        self.simpanGalat = r.error + ' Isiannya masih ada di sini. Periksa internet, lalu tekan Simpan lagi.';
+        self.simpanGalat = r.error + (bukanInternet ? '' : ' Isiannya masih ada di sini. Periksa internet, lalu tekan Simpan lagi.');
         window.scrollTo(0, 0);
         return true;
       };
       setTimeout(async function() {
+        if (self.visitType !== 'vaccination') await self.cekResepSusulan();
+        // Obat di formulir ini akan menjadi resep kedua: dokternya harus tahu dulu.
+        if (!self.susulanDiingatkan && self.visitType !== 'vaccination' && self.susulanIkut.length && self.rxIsi.length) {
+          self.susulanDiingatkan = true;
+          gagal({ error: 'Pasien ini sudah punya resep hari ini dari perangkat lain (lihat kotak kuning). Belum ada yang disimpan. Kosongkan obat di bawah kalau sama, atau tekan Simpan lagi untuk mengirim resep tambahan.' }, true);
+          return;
+        }
         // Riwayat yang diketik tapi belum disimpan ikut disimpan di sini. Kalau
         // gagal, rekam medisnya tetap disimpan dan dokternya diberi tahu.
         if (!(await self.simpanRiwayat())) window.__showToast && window.__showToast('Riwayat belum tersimpan', self.riw.galat);
@@ -2163,8 +2179,9 @@ export function doctorEMRNew(params) {
         // Melunasi kewajiban rekam medis: tautkan resep/suratnya sekarang juga.
         if (savedId) {
           let terpasang = 0;
-          for (const h of self.hutangRm) {
+          for (const h of [...self.hutangRm, ...self.susulanIkut]) {
             const t = await window.__store.linkRecordTo(h.kind, h.id, result.id);
+            if (!(t && t.error) && h.kind === 'rx') self.resepSudahAda = true;
             if (t && t.error) { self.tautGalat = t.error; window.__showToast && window.__showToast('Belum tertaut', t.error); }
             else terpasang++;
           }
@@ -2213,12 +2230,13 @@ export function doctorEMRNew(params) {
         isi: d => { const { riw, tgIsi, ...lain } = d; Object.assign(this, lain); },
       });
       this.cekKedatangan();
+      this.cekResepSusulan();
       this.muatRiwayat().then(() => { if (draf && draf.riw) { this.riw.alergi = draf.riw.alergi; if (!this.riw.galatMuat) this.riw.penyakit = draf.riw.penyakit; this.riw.edit = true; } });
       this.pasangSuara();
       const tagihan = ${resepSudahAda ? `window.__store.tagihanResepHariIni('${patient.id}', '${doc?.id}')` : 'Promise.resolve(null)'};
       tagihan.then(t => { this.tgMulai(t); if (draf && draf.tgIsi.length && !this.tgTerkunci()) this.tgIsi = draf.tgIsi; });
     }
-  }" x-init="mulaiHalaman()" class="min-h-screen bg-wash">
+  }" x-init="mulaiHalaman()" @focus.window="saving || cekResepSusulan()" class="min-h-screen bg-wash">
     ${doctorSidebar('emr')}
     <div class="transition-all duration-300" :class="sideOpen ? 'lg:ml-64' : 'ml-0'">
       ${doctorHeader(doc)}
@@ -2247,6 +2265,12 @@ export function doctorEMRNew(params) {
           <p class="text-[12px] text-amber-800 leading-relaxed mt-0.5">${resepSudahAda ? 'Resepnya tersambung ke rekam medis ini saat disimpan dan tidak dikirim ulang.' : 'Tautannya dipasang otomatis begitu tersimpan.'}</p>
           ${resepSudahAda && !params.debtKind ? `<a href="#/doctor/emr/${patient.id}/new/terpisah/0" class="inline-block mt-1.5 text-[12px] font-semibold text-amber-900 underline">Ini kunjungan lain, jangan sambungkan</a>` : ''}
         </div>` : ''}
+        <div x-show="resepSusulan.length && !saved" x-cloak data-resep-susulan class="mb-4 px-4 py-3 rounded-2xl bg-amber-50 border-2 border-amber-200">
+          <p class="text-sm font-bold text-amber-900">Resep pasien ini sudah dikirim hari ini</p>
+          <template x-for="h in resepSusulan" :key="h.id"><p class="text-[12.5px] text-amber-900 leading-relaxed mt-0.5 break-words"><b x-text="h.label"></b>: <span x-text="h.detail"></span></p></template>
+          <p class="text-[12px] text-amber-800 leading-relaxed mt-0.5" x-text="susulanIkut.length ? 'Resepnya tersambung ke rekam medis ini saat disimpan. Tidak perlu ditulis lagi di bawah.' : 'Resep ini tidak akan disambungkan ke rekam medis ini.'"></p>
+          <label class="mt-1.5 flex items-center gap-2 text-[12px] font-semibold text-amber-900 cursor-pointer"><input type="checkbox" x-model="pisahSusulan" class="accent-amber-700"> Ini kunjungan lain, jangan sambungkan</label>
+        </div>
         ${hutangLama.length ? `
         <div data-hutang-lama class="mb-4 px-4 py-3 rounded-2xl bg-amber-50 border border-amber-200">
           <p class="text-sm font-bold text-amber-900">Pasien ini masih punya kewajiban rekam medis</p>

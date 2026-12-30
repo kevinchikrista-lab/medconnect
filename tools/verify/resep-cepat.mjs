@@ -52,6 +52,35 @@ await simpan(rm);
 ok('resep tersambung ke rekam medis baru, tidak terkirim ulang', rx.record_id === rm.rmBaru.id && store.data.prescriptions.length === 1);
 ok('kewajiban lunas dan kunjungannya selesai', !store.rmDebtsForDoctor(dok).some(h => h.id === rx.id) && status() === 'selesai');
 
+// Halaman sudah terbuka di laptop, lalu resepnya dikirim dari HP
+{
+  const semula = [...store.data.prescriptions];
+  const kirimHp = async id => { store.muatResepPasienHariIni = async () => { if (!store.data.prescriptions.some(r => r.id === id)) store.data.prescriptions.push({ id, rx_number: id, patient_id: P, doctor_id: dok, status: 'sent', created_at: new Date().toISOString() }); return true; }; };
+  const ambil = id => store.data.prescriptions.find(r => r.id === id);
+  let { f: l } = bukaRm();
+  await kirimHp('rx_hp1'); await simpan(l);
+  ok('resep dari perangkat lain ikut tersambung saat disimpan', l.saved && ambil('rx_hp1').record_id === l.rmBaru.id && l.resepSudahAda);
+  ({ f: l } = bukaRm());
+  await kirimHp('rx_hp2'); await l.cekResepSusulan(); l.pisahSusulan = true; await simpan(l);
+  ok('dipilih kunjungan lain: tidak disambungkan', l.saved && !ambil('rx_hp2').record_id);
+  ambil('rx_hp2').record_id = 'lain';
+  ({ f: l } = bukaRm());
+  l.items = [obat('Cetirizine')]; l.rxTarget = 'luar';
+  await kirimHp('rx_hp3'); const nRm = store.data.medical_records.length; await simpan(l);
+  ok('obat juga ditulis di sini: ditahan dulu, belum ada yang tersimpan', !l.saved && !l.saving && l.simpanGalat.includes('sudah punya resep') && store.data.medical_records.length === nRm);
+  await simpan(l);
+  ok('ditekan Simpan lagi: keduanya di rekam medis yang sama', l.saved && ambil('rx_hp3').record_id === l.rmBaru.id && l.rxTerkirim.record_id === l.rmBaru.id);
+  delete store.muatResepPasienHariIni;
+  // Pemuatannya sendiri
+  CONFIG.DEMO_MODE = false; const ss = supabase.selectStrict;
+  supabase.selectStrict = async (tb, eq) => tb === 'prescriptions' ? { rows: [{ id: 'rx_srv', patient_id: eq.patient_id, doctor_id: dok, status: 'sent', created_at: new Date().toISOString() }] } : { rows: [{ id: 'it_srv', prescription_id: eq.prescription_id, drug_name: 'Sanmol' }] };
+  await store.muatResepPasienHariIni(P);
+  supabase.selectStrict = async () => ({ error: 'putus' }); const putus = await store.muatResepPasienHariIni(P);
+  CONFIG.DEMO_MODE = true; supabase.selectStrict = ss;
+  ok('resep dan obatnya diambil dari server, putus dilaporkan', store.rmDebtsForVisit(dok, P).some(h => h.id === 'rx_srv' && h.detail === 'Sanmol') && putus === false);
+  store.data.prescriptions = semula;
+}
+
 // Diisi keesokan harinya
 const kemarin = new Date(); kemarin.setDate(kemarin.getDate() - 1); kemarin.setHours(0, 30, 0, 0);
 const tgl = kemarin.toLocaleDateString('en-CA');
