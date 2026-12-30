@@ -14,6 +14,7 @@ import { vaxAnakXData, vaxAnakBody } from './vaksin.js';
 import { saranPasienDropdown } from '../saran-pasien.js';
 import { kolomTanggalLahir } from '../usia.js';
 import { suaraXData, suaraCard } from '../rekam-suara.js';
+import { kurangXData, wajib, wajibKet, OBAT_MERAH } from '../kolom-kurang.js';
 import { kfaBlok } from '../kfa.js';
 import { kartuDraf, drafFormXData, drafFormInfo, drafFormJam } from '../jaga-draf.js';
 import '../paspor.js';
@@ -2070,7 +2071,7 @@ export function doctorEMRNew(params) {
   const asalTanggal = hutangIni ? ({ rx: 'resep', skd: 'surat', datang: 'kedatangan' })[hutangIni.kind] : '';
   rxSetup(doc, patient, locations[0]);
   // Dua tombol simpan (atas & bawah): formulirnya panjang dan resepnya di ujung.
-  const tombolSimpan = `<button type="button" data-simpan @click="rxIsi.length ? kirimOpen = true : saveRecord()" :disabled="saving || saved || suaraSibuk || kurang.length > 0" class="px-4 py-2 rounded-lg text-sm font-medium text-white disabled:opacity-50" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)"><span x-show="!saving && !saved" x-text="!rxIsi.length ? 'Simpan Rekam Medis' : 'Simpan dan Kirim E-Resep'"></span><span x-show="saving" x-cloak>Menyimpan...</span><span x-show="saved" x-cloak>Tersimpan!</span></button>`;
+  const tombolSimpan = `<button type="button" data-simpan @click="belumLengkap() || (rxIsi.length ? kirimOpen = true : saveRecord())" :disabled="saving || saved" class="px-4 py-2 rounded-lg text-sm font-medium text-white disabled:opacity-50" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)"><span x-show="!saving && !saved" x-text="!rxIsi.length ? 'Simpan Rekam Medis' : 'Simpan dan Kirim E-Resep'"></span><span x-show="saving" x-cloak>Menyimpan...</span><span x-show="saved" x-cloak>Tersimpan!</span></button>`;
   return `
   <div x-data="{
     sideOpen: window.innerWidth > 1024,
@@ -2304,7 +2305,7 @@ export function doctorEMRNew(params) {
             ${pilihAtasNama("form.location === 'Home Care'", 'sm:col-span-3')}
             <div x-show="form.location === 'Home Care'" x-cloak class="sm:col-span-3">
               <label class="block text-xs text-gray-500 mb-1">Alamat Home Care (rumah yang dikunjungi) *</label>
-              <input type="text" x-model="form.location_detail" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="Alamat lengkap tempat kunjungan">
+              <input type="text" x-model="form.location_detail" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="Alamat lengkap tempat kunjungan" ${wajib('alamat Home Care')}>${wajibKet('alamat Home Care')}
               <template x-if="homeCareAddrChoices.length > 1">
                 <div class="flex flex-wrap items-center gap-1.5 mt-1.5">
                   <span class="text-[11px] text-gray-400">Alamat lain milik pasien:</span>
@@ -2338,14 +2339,14 @@ export function doctorEMRNew(params) {
             <div class="space-y-4">
               <div class="bg-white border border-slate-100 rounded-3xl p-4">
                 <h4 class="font-semibold text-gray-800 mb-3">Anamnesis *</h4>
-                <textarea x-model="form.anamnesis" rows="4" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50 resize-none" placeholder="Keluhan utama, riwayat penyakit sekarang, riwayat penyakit dahulu..."></textarea>
+                <textarea x-model="form.anamnesis" rows="4" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50 resize-none" placeholder="Keluhan utama, riwayat penyakit sekarang, riwayat penyakit dahulu..." ${wajib('anamnesis')}></textarea>${wajibKet('anamnesis')}
               </div>
               <div class="grid lg:grid-cols-2 gap-4">
                 <div class="bg-white border border-slate-100 rounded-3xl p-4">
                   <h4 class="font-semibold text-gray-800 mb-3 flex items-center gap-2"><svg class="w-4 h-4 text-teal-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg> Diagnosis Utama (ICD-10) *</h4>
                   <div class="relative" @click.away="icdOpen=false">
                     <div class="relative"><svg class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
-                    <input type="text" x-model="icdSearch" @input="searchICD(icdSearch,1)" @focus="searchICD(icdSearch,1)" class="w-full pl-9 pr-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="Cari kode ICD-10 atau nama penyakit..."></div>
+                    <input type="text" x-model="icdSearch" @input="searchICD(icdSearch,1)" @focus="searchICD(icdSearch,1)" class="w-full pl-9 pr-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="Cari kode ICD-10 atau nama penyakit..." ${wajib('diagnosis utama')}></div>${wajibKet('diagnosis utama', 'Belum diisi. Pilih diagnosisnya dari daftar.')}
                     <div x-show="icdOpen" x-cloak class="absolute z-20 w-full mt-1 bg-white border border-gray-200 rounded-xl shadow-lg max-h-56 overflow-y-auto">
                       <template x-for="item in icdResults" :key="item.code">
                         <button type="button" @mousedown.prevent="selectICD(item,1)" class="w-full text-left px-3 py-2.5 hover:bg-teal-50 transition border-b border-gray-50">
@@ -2395,7 +2396,7 @@ export function doctorEMRNew(params) {
                 </div>
               </div>
               <div class="grid grid-cols-2 lg:grid-cols-3 gap-3">
-                <div><label class="block text-xs text-gray-500 mb-1">Nama Vaksin *</label><input type="text" x-model="vaxForm.vaccine_name" @change="cekPolaVaksin()" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-400/50" placeholder="HPV, Influenza, Hepatitis B..."></div>
+                <div><label class="block text-xs text-gray-500 mb-1">Nama Vaksin *</label><input type="text" x-model="vaxForm.vaccine_name" @change="cekPolaVaksin()" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-400/50" placeholder="HPV, Influenza, Hepatitis B..." ${wajib('nama vaksin')}>${wajibKet('nama vaksin')}</div>
                 <div><label class="block text-xs text-gray-500 mb-1">Merk Vaksin *</label><input type="text" x-model="vaxForm.vaccine_brand" @change="cekPolaVaksin()" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-400/50" placeholder="Gardasil 9, Influvac..."></div>
                 <div><label class="block text-xs text-gray-500 mb-1">Batch Number *</label><input type="text" x-model="vaxForm.batch_number" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-400/50" placeholder="GRD9-2026-XX"></div>
                 <!-- Seri Dosis Fields -->
@@ -2685,7 +2686,8 @@ function rxSetup(doc, patient, tempat) {
 // items & notes = ekspresi isi awal; alergi = ekspresi teks alergi pasien.
 function rxXData({ doc, patient, items, notes, alergi }) {
   const pharmacies = store.getPharmacies();
-  return `items: ${items},
+  return `${kurangXData()}
+    items: ${items},
     pharmacy_id: '${pharmacies.length === 1 ? pharmacies[0].id : ''}', notes: ${notes}, delivery_method: 'pickup', delivery_address: '${qAttr(patient.address)}',
     // Sengaja belum terpilih: dokter yang menentukan apotek atau resep luar.
     rxTarget: '', kirimOpen: false,
@@ -2801,11 +2803,11 @@ function rxDaftarObat({ bolehKosong = false } = {}) {
               <div class="flex items-center justify-between mb-2"><span class="text-sm font-semibold text-gray-600" x-text="'R/ '+(index+1)"></span><button @click="items.splice(index,1)" ${bolehKosong ? '' : 'x-show="items.length > 1"'} class="text-red-400 hover:text-red-600 text-xs transition">Hapus</button></div>
               <div class="flex items-center gap-2 mb-2"><input type="checkbox" x-model="item.is_compound" class="w-4 h-4 rounded border-gray-300 text-purple-600 focus:ring-purple-400/50"><label class="text-xs text-purple-700 font-medium">Obat Racikan / Compound</label></div>
               <div class="grid grid-cols-2 lg:grid-cols-4 gap-2">
-                <div><label class="block text-xs text-gray-500 mb-1" x-text="item.is_compound ? 'Nama Tampil Pasien *' : 'Nama Obat *'"></label><input type="text" x-model="item.drug_name" required class="w-full px-2 py-1.5 border rounded text-sm focus:outline-none focus:ring-2" :class="drugAllergyHit(item) ? 'border-red-400 focus:ring-red-400/50 bg-red-50' : 'border-gray-200 focus:ring-teal-400/50'" :placeholder="item.is_compound ? 'cth: Obat Batuk Pilek' : 'Nama obat'"><p x-show="drugAllergyHit(item)" x-cloak class="text-xs text-red-600 font-medium mt-1" x-text="'⚠️ Cocok alergi pasien: '+drugAllergyHit(item)"></p>${kfaBlok('item')}</div>
+                <div><label class="block text-xs text-gray-500 mb-1" x-text="item.is_compound ? 'Nama Tampil Pasien *' : 'Nama Obat *'"></label><input type="text" x-model="item.drug_name" required class="w-full px-2 py-1.5 border rounded text-sm focus:outline-none focus:ring-2" :class="[drugAllergyHit(item) ? 'border-red-400 focus:ring-red-400/50 bg-red-50' : 'border-gray-200 focus:ring-teal-400/50', obatMerah(item, 'drug_name') && '${OBAT_MERAH}']" :placeholder="item.is_compound ? 'cth: Obat Batuk Pilek' : 'Nama obat'"><p x-show="drugAllergyHit(item)" x-cloak class="text-xs text-red-600 font-medium mt-1" x-text="'⚠️ Cocok alergi pasien: '+drugAllergyHit(item)"></p>${kfaBlok('item')}</div>
                 <div x-show="!item.is_compound"><label class="block text-xs text-gray-500 mb-1">Dosis</label><input type="text" x-model="item.dosage" class="w-full px-2 py-1.5 border border-gray-200 rounded text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="500mg"></div>
                 <div><label class="block text-xs text-gray-500 mb-1">Jumlah</label><input type="number" x-model="item.quantity" class="w-full px-2 py-1.5 border border-gray-200 rounded text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
                 <div><label class="block text-xs text-gray-500 mb-1">Satuan</label><select x-model="item.unit" class="w-full px-2 py-1.5 border border-gray-200 rounded text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50">${CONFIG.DRUG_UNITS.map(u=>`<option>${u}</option>`).join('')}</select></div>
-                <div><label class="block text-xs text-gray-500 mb-1">Signa (Frekuensi)</label><select x-model="item.frequency" class="w-full px-2 py-1.5 border rounded text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" :class="item.frequency ? 'border-gray-200' : 'border-amber-400 bg-amber-50'"><option value="" disabled>Pilih signa</option>${CONFIG.SIGNA_OPTIONS.map(s=>`<option>${s}</option>`).join('')}</select></div>
+                <div><label class="block text-xs text-gray-500 mb-1">Signa (Frekuensi)</label><select x-model="item.frequency" class="w-full px-2 py-1.5 border rounded text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" :class="[item.frequency ? 'border-gray-200' : 'border-amber-400 bg-amber-50', obatMerah(item, 'frequency') && '${OBAT_MERAH}']"><option value="" disabled>Pilih signa</option>${CONFIG.SIGNA_OPTIONS.map(s=>`<option>${s}</option>`).join('')}</select></div>
                 <div><label class="block text-xs text-gray-500 mb-1">Waktu</label><select x-model="item.time" class="w-full px-2 py-1.5 border border-gray-200 rounded text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"><option value="">Tidak ditentukan</option>${CONFIG.SIGNA_TIME.map(s=>`<option>${s}</option>`).join('')}</select></div>
                 <div><label class="block text-xs text-gray-500 mb-1">Durasi</label><input type="text" x-model="item.duration" class="w-full px-2 py-1.5 border border-gray-200 rounded text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="5 hari"></div>
                 <div><label class="block text-xs text-gray-500 mb-1">Instruksi</label><input type="text" x-model="item.instructions" class="w-full px-2 py-1.5 border border-gray-200 rounded text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="Opsional"></div>
@@ -3295,7 +3297,7 @@ export function doctorResepCepat(params = {}) {
         </div>
         <div class="flex flex-wrap items-center justify-end gap-3">
           <p x-show="kurang.length" class="text-xs text-gray-600" x-text="'Belum diisi: ' + kurang.join(', ')"></p>
-          <button type="button" data-simpan @click="kirimOpen = true" :disabled="sending || !!terkirim || !!kurang.length" class="w-full sm:w-auto px-5 py-3 rounded-xl text-sm font-semibold text-white disabled:opacity-50" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">Kirim E-Resep</button>
+          <button type="button" data-simpan @click="belumLengkap() || (kirimOpen = true)" :disabled="sending || !!terkirim" class="w-full sm:w-auto px-5 py-3 rounded-xl text-sm font-semibold text-white disabled:opacity-50" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)">Kirim E-Resep</button>
         </div>
 
         ${rxRiwayatModal()}
@@ -3811,7 +3813,7 @@ export function doctorEMREdit(params) {
   // ditulis ulang di sini: menyimpan rekam medis tidak boleh mengirimnya lagi.
   const resepAda = store.getPrescriptionsByRecord(record.id);
   const adaResepBerlaku = resepAda.some(rx => rx.status !== 'cancelled' && store.rxApprovalStatus(rx) !== 'rejected');
-  const tombolSimpan = `<button type="button" data-simpan @click="rxIsi.length ? kirimOpen = true : saveEdit()" :disabled="saving || saved || kurang.length > 0" class="px-4 py-2 rounded-lg text-sm font-medium text-white disabled:opacity-50" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)"><span x-show="!saving && !saved" x-text="!rxIsi.length ? 'Simpan Perubahan' : 'Simpan dan Kirim E-Resep'"></span><span x-show="saving" x-cloak>Menyimpan...</span><span x-show="saved" x-cloak>Tersimpan!</span></button>`;
+  const tombolSimpan = `<button type="button" data-simpan @click="belumLengkap() || (rxIsi.length ? kirimOpen = true : saveEdit())" :disabled="saving || saved" class="px-4 py-2 rounded-lg text-sm font-medium text-white disabled:opacity-50" style="background:linear-gradient(135deg,#2b7ee0,#0f4c9e)"><span x-show="!saving && !saved" x-text="!rxIsi.length ? 'Simpan Perubahan' : 'Simpan dan Kirim E-Resep'"></span><span x-show="saving" x-cloak>Menyimpan...</span><span x-show="saved" x-cloak>Tersimpan!</span></button>`;
   return `
   <div x-data="{
     ${drafFormXData()}
@@ -3901,7 +3903,7 @@ export function doctorEMREdit(params) {
               ${pilihAtasNama("form.location === 'Home Care'", 'sm:col-span-2')}
               <div x-show="form.location === 'Home Care'" x-cloak class="sm:col-span-2">
                 <label class="block text-xs text-gray-500 mb-1">Alamat Home Care (rumah yang dikunjungi) *</label>
-                <input type="text" x-model="form.location_detail" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="Alamat lengkap tempat kunjungan">
+                <input type="text" x-model="form.location_detail" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="Alamat lengkap tempat kunjungan" ${wajib('alamat Home Care')}>${wajibKet('alamat Home Care')}
                 <template x-if="homeCareAddrChoices.length > 1">
                   <div class="flex flex-wrap items-center gap-1.5 mt-1.5">
                     <span class="text-[11px] text-gray-400">Alamat lain milik pasien:</span>
@@ -3914,12 +3916,12 @@ export function doctorEMREdit(params) {
               <div><label class="block text-xs text-gray-500 mb-1">Jadwal Kontrol</label><input type="date" x-model="form.follow_up_date" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50"></div>
             </div>
           </div>
-          <div class="bg-white border border-slate-100 rounded-3xl p-4"><h4 class="font-semibold text-gray-800 mb-3">Anamnesis *</h4><textarea x-model="form.anamnesis" rows="4" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50 resize-none"></textarea></div>
+          <div class="bg-white border border-slate-100 rounded-3xl p-4"><h4 class="font-semibold text-gray-800 mb-3">Anamnesis *</h4><textarea x-model="form.anamnesis" rows="4" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50 resize-none" ${wajib('anamnesis')}></textarea>${wajibKet('anamnesis')}</div>
           ${physicalExamCard()}
           <div class="grid lg:grid-cols-2 gap-4">
             <div class="bg-white border border-slate-100 rounded-3xl p-4">
               <h4 class="font-semibold text-gray-800 mb-3">Diagnosis (ICD-10) *</h4>
-              <div class="relative" @click.away="icdOpen=false"><input type="text" x-model="icdSearch" @input="searchICD(icdSearch,1)" @focus="searchICD(icdSearch,1)" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="Cari ICD-10...">
+              <div class="relative" @click.away="icdOpen=false"><input type="text" x-model="icdSearch" @input="searchICD(icdSearch,1)" @focus="searchICD(icdSearch,1)" class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-400/50" placeholder="Cari ICD-10..." ${wajib('diagnosis utama')}>${wajibKet('diagnosis utama', 'Belum diisi. Pilih diagnosisnya dari daftar.')}
                 <div x-show="icdOpen" x-cloak class="absolute z-20 w-full mt-1 bg-white border border-gray-200 rounded-xl shadow-lg max-h-56 overflow-y-auto"><template x-for="item in icdResults" :key="item.code"><button type="button" @mousedown.prevent="selectICD(item,1)" class="w-full text-left px-3 py-2 hover:bg-teal-50 transition border-b border-gray-50"><span class="px-1.5 py-0.5 rounded bg-teal-100 text-teal-700 text-xs font-mono font-bold" x-text="item.code"></span> <span class="text-sm text-gray-800" x-text="item.name_id"></span></button></template>
                 ${icdBaruBox(1)}</div>
               </div>

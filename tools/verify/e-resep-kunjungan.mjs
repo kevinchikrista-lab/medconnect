@@ -36,6 +36,20 @@ ok('tujuan dan kop hanya ada di jendela Kirim E-Resep, di ketiga halaman', [html
 ({ f } = buka());
 f.items = [obat('', { dosage: '5 mg' })];
 ok('obat tanpa nama menahan penyimpanan', f.kurang.includes('nama obat'));
+{
+  // Menekan Simpan selagi ada yang kosong: ditolak, ditandai, dan dilompati ke sana.
+  const { f } = buka(), lompat = []; f.$nextTick = fn => fn(); window.__keKolom = s => lompat.push(s);
+  f.items = [window.__obatKosong(), obat('', { dosage: '5 mg' })]; f.form.location = 'Home Care'; f.form.location_detail = ' ';
+  ok('belum ditekan: tidak ada yang merah', !f.kolomMerah('alamat Home Care') && !f.obatMerah(f.items[1], 'drug_name'));
+  ok('Simpan ditolak dan kolom kosongnya merah', f.belumLengkap() && f.kolomMerah('alamat Home Care') && !f.kolomMerah('anamnesis') && lompat[0] === '.kolom-kurang');
+  ok('baris obat kosong yang tidak dipakai tidak ikut merah', f.obatMerah(f.items[1], 'drug_name') && !f.obatMerah(f.items[0], 'drug_name'));
+  f.form.location_detail = 'Jl. A'; f.items = [];
+  ok('begitu diisi merahnya hilang dan bisa disimpan', !f.kolomMerah('alamat Home Care') && !f.belumLengkap());
+  f.suara = { status: 'jeda' };
+  ok('rekaman belum selesai: ditolak dengan alasannya', f.belumLengkap() && f.rekamanMenahan && lompat.at(-1) === '[data-rekaman-menahan]');
+  const h = doctorEMRNew({ patientId: 'p_1' });
+  ok('tombol simpan atas dan bawah memeriksa dulu', (h.match(/data-simpan @click="belumLengkap\(\)/g) || []).length === 2 && !/data-simpan[^>]*kurang\.length/.test(h));
+}
 f.items = [obat('Penisilin V')]; jawab = false; a = jumlahRm();
 f.saveRecord();
 ok('peringatan alergi ditolak: tidak ada yang tersimpan', tanya.length === 1 && !f.saving && jumlahRm() === a);

@@ -344,7 +344,7 @@ export function suaraXData(patientId) {
     get suaraSibuk() { return ['izin', 'merekam', 'jeda', 'memproses'].includes(this.suara.status); },
     get suaraJam() { const d = this.suara.detik; return String(Math.floor(d / 60)).padStart(2, '0') + ':' + String(d % 60).padStart(2, '0'); },
     pasangSuara() { window.__suara.pasang('${patientId}', s => { this.suara = s; this.saranBerkala(); }, h => { window.__jaga.tandai(); this.suaraHasil = window.__suara.tuang(this, h); const aman = window.__jaga.tulis(); this.mintaSaran(true); return aman; }); },
-    mulaiSuara() { this.suaraTanya = false; this.suaraHasil = null; this.saranDetik = 0; window.__suara.mulai('${patientId}'); },
+    mulaiSuara() { this.suaraTanya = false; this.rekamanMenahan = false; this.suaraHasil = null; this.saranDetik = 0; window.__suara.mulai('${patientId}'); },
     buangSuara() { if (confirm('Hapus rekaman ini? Isinya tidak bisa dikembalikan.')) window.__suara.buang(); },
     ${saranXData(patientId)}`;
 }
@@ -381,6 +381,7 @@ export function suaraCard() {
         <button type="button" @click="suaraTanya = false" class="${biasa}">Batal</button>
       </div>
     </div>
+    <p data-rekaman-menahan x-show="rekamanMenahan && suaraSibuk" x-cloak class="mt-2 px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-sm font-medium text-red-700" role="alert" x-text="suara.status === 'memproses' ? 'Rekam medis belum disimpan. Tunggu ringkasannya selesai, lalu tekan Simpan lagi.' : 'Rekam medis belum disimpan karena rekamannya belum selesai. Tekan Selesai & Isi Formulir dulu.'"></p>
     <p x-show="suara.pesan" x-cloak class="mt-2 text-xs font-medium text-amber-800" x-text="suara.pesan"></p>
     <p x-show="suara.galat" x-cloak class="mt-2 text-sm font-medium text-red-700" role="alert" x-text="suara.galat"></p>
     <template x-if="suaraHasil">
